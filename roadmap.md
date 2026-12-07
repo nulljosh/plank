@@ -28,3 +28,6 @@ Proven 2026-11-20: Apple `cc` compiles Plank's `plank emit` IR plus the C runtim
 - [ ] **Plank**: Add graphs gifs etc to book
   - Add benchmarks if we don’t have them
   - Or work on benchmarks
+
+## Ingested 2026-12-07
+- [ ] V10 should be an AI native language: you can just write in native English. All languages supported, and you can write in between languages. One .pl file can compile from markdown, C, Swift, whatever it analyzes in the document, even English instructions. Needs a crazy parser with its own compiler, which it has. "Will be a crazy project but it's a cool idea."
