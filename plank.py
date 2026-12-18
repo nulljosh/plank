@@ -1483,7 +1483,10 @@ static void pk_collect_from(char *sp) {
 
 __attribute__((noinline)) void pk_collect(void) {
     if (pk_hold) { fputs("plank: collector guard unbalanced, this is a Plank bug\n", stderr); abort(); }
-    jmp_buf regs;  /* setjmp spills the callee-saved registers into regs, where the stack scan finds them */
+    /* put every callee-saved register on the stack, where the scan finds it. setjmp alone is not enough: glibc
+       scrambles rbp in the jmp_buf, and without a frame pointer rbp can be the only place a live pointer is */
+    __builtin_unwind_init();
+    jmp_buf regs;
     setjmp(regs);
     pk_collect_from((char *)regs);
 }
