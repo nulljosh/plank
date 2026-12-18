@@ -66,7 +66,7 @@ button { font: inherit; }
 .chapter p, .chapter ul, .chapter ol { margin: 0 0 18px; }
 .chapter ul, .chapter ol { padding-left: 1.3em; }
 .chapter li { margin-bottom: 6px; }
-.chapter :not(pre) > code { font-size: .82em; background: var(--bg2); border: 1px solid var(--rule); border-radius: 4px; padding: .05em .3em; }
+.chapter :not(pre) > code { font-size: .82em; background: var(--bg2); border: 1px solid var(--rule); border-radius: 4px; padding: .05em .3em; overflow-wrap: anywhere; }
 .edit { display: inline-block; margin-top: 8px; font: 14px var(--font); color: var(--text2); }
 
 /* boxes: a Note between two rules, a Try It Yourself on a shaded panel */
