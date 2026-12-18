@@ -62,7 +62,7 @@ plank ast file.pk            the tree the parser builds
 
 ## Toward 5.0
 
-Plank is learning to compile itself. `compiler/plank.pk` is the compiler written in Plank; today it lexes and parses every file in the repo exactly as `plank.py` does, and compiles the programs that stick to numbers, text, functions and loops. `test.py` holds it to that. When it can build itself, Plank needs nothing but clang. Steps in `roadmap.md`.
+Plank is learning to compile itself. `compiler/plank.pk` is the compiler written in Plank; today it lexes and parses every file in the repo exactly as `plank.py` does, and compiles about half of them to native programs, including the calculator and the Game of Life in `apps/`. `test.py` holds it to that. When it can build itself, Plank needs nothing but clang. Steps in `roadmap.md`.
 
 ## Develop
 

@@ -48,7 +48,7 @@ Writing a code generator for every processor is the part of a compiler that take
 - Appendix A is the reference: every rule of the language on one page. It is `docs/SPEC.md`, printed here.
 - Appendix B maps `plank.py`, section by section. It is `docs/ARCHITECTURE.md`, printed here.
 - `apps/calc.pk` is a calculator with its own tokenizer and parser, written in Plank. It is the same four steps in miniature.
-- `compiler/plank.pk` is Plank's compiler written in Plank. It has the lexer and parser from this chapter and a code generator that handles numbers, text, functions and loops, and it grows a step per release until it can compile itself.
+- `compiler/plank.pk` is Plank's compiler written in Plank. It has the lexer and parser from this chapter and a code generator that handles everything up to chapter 8, and it grows a step per release until it can compile itself.
 
 Change something. Add a built-in, make an error message friendlier, add a case to `match`. Run `python3 test.py`. That is how every feature in this book got there.
 

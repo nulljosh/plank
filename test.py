@@ -189,7 +189,9 @@ if not ok:
 
 # and it compiles: whatever `emit` takes must run exactly like plank.py's build, whatever it refuses must say "not yet".
 # The list is the floor. It only grows, until every program is on it (roadmap.md, 5.0).
-CAN = {"examples/" + n + ".pk" for n in ("fib", "fizzbuzz", "hello", "loops", "primes", "sqrt", "strings", "text")} | {"tests/basics.pk"}
+CAN = {f"examples/{n}.pk" for n in "closures collections dicts enums equality errors fib fizzbuzz hello lists loops optionals primes sqrt strings structs text textkit".split()}
+CAN |= {f"apps/{n}.pk" for n in "calc ledger life maze".split()}
+CAN |= {f"tests/{n}.pk" for n in "basics collections control dicts equality lists strings types".split()}
 tmp = tempfile.mkdtemp()
 rt_c, rt_o = os.path.join(tmp, "runtime.c"), os.path.join(tmp, "runtime.o")
 with open(rt_c, "w") as f:

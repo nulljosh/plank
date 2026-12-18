@@ -6,11 +6,11 @@ A `/loop` that takes Plank to 5.0, where it compiles itself. The plan past that,
 
 ## Where things stand
 
-4.10.0: `compiler/plank.pk` is split into `lexer.pk`, `parser.pk`, `codegen.pk` and `plank.pk` (the command line), and `emit` compiles ints, floats, bools, strings, functions, `if`, `while` and `for`. It builds 9 of the repo's 61 programs and they run exactly like plank.py's builds. `CAN` in `test.py` is the list; the test fails if a program starts working and is not added.
+4.11.0: `compiler/codegen.pk` compiles 30 of the repo's 61 programs and they run exactly like plank.py's builds, under GC stress too, and 41 of the 59 error messages match. `CAN` in `test.py` is the list; the test fails if a program starts working and is not added. `types.pk` reads type names, the start of the checker for 6.
 
 ## Next, in order
 
-4.11, in this order since each one unlocks the next: lists, structs with methods, optionals, dicts, enums and match, closures. Then 4.12: string and list methods, tuples, try, generics, imports, the prelude types (`Json`, `Set`, `Result`), `extern fn`, `tool fn`. Then the 5.0 fixed point, which also needs the C runtime in a place the native `plank` can read. `codegen.pk` follows plank.py's `Codegen` method by method, so port by reading the matching `s_` or `e_` method.
+4.12: generic functions, generic structs and enums, imports and `import as`, the prelude types (`Json`, `Set`, `Result`, their Plank source is in plank.py), `extern fn`, `tool fn`, and the built-ins in `unported()`. Then the 5.0 fixed point, which also needs the C runtime in a place the native `plank` can read. `codegen.pk` follows plank.py's `Codegen` method by method, so port by reading the matching `s_`, `e_` or `b_` method.
 
 The quick check while porting: build `compiler/plank.pk`, then run `emit` on the program and link it with clang and the runtime, the way `self_run` in `test.py` does. The whole suite is slow on the iMac, so let CI run it.
 

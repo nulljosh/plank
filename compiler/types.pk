@@ -1,0 +1,125 @@
+# Types are text, the way you write them: "int", "[str]", "[str: int]", "(int, str)", "fn(int) -> str", "Point", "int?".
+# These read that text.
+# split on the commas that are not inside brackets; the > of a -> closes nothing
+fn split_top(text: str) -> [str] {
+  let parts = none()
+  if text == "" {
+    return parts
+  }
+  var depth = 0
+  var cur = ""
+  var prev = ""
+  for c in text.chars() {
+    if c == "," and depth == 0 {
+      parts.append(cur.trim())
+      cur = ""
+    } else {
+      if c in "<[(" {
+        depth += 1
+      } else if c in "])" or (c == ">" and prev != "-") {
+        depth -= 1
+      }
+      cur += c
+    }
+    prev = c
+  }
+  parts.append(cur.trim())
+  return parts
+}
+
+fn is_opt(ty: str) -> bool {
+  return ty.ends_with("?")
+}
+
+# "int" for "int?"
+fn inside(ty: str) -> str {
+  return ty[..-1]
+}
+
+# ["str", "int"] for "[str: int]", empty for anything that is not a dict
+fn kv_of(ty: str) -> [str] {
+  if ty == "[:]" or not ty.starts_with("[") or is_opt(ty) or not (":" in ty) {
+    return none()
+  }
+  var depth = 0
+  for i, c in ty[1..-1].chars() {
+    if c in "[(" {
+      depth += 1
+    } else if c in "])" {
+      depth -= 1
+    } else if c == ":" and depth == 0 {
+      return [ty[1..i + 1], ty[i + 3..-1]]
+    }
+  }
+  return none()
+}
+
+fn is_dict(ty: str) -> bool {
+  return len(kv_of(ty)) > 0
+}
+
+fn is_list(ty: str) -> bool {
+  return ty.starts_with("[") and ty != "[:]" and not is_opt(ty) and not is_dict(ty)
+}
+
+# "int" for "[int]"
+fn elem_of(ty: str) -> str {
+  return ty[1..-1]
+}
+
+# ["int", "str"] for "(int, str)", empty for anything else
+fn tuple_parts(ty: str) -> [str] {
+  if not ty.starts_with("(") or not ty.ends_with(")") {
+    return none()
+  }
+  return split_top(elem_of(ty))
+}
+
+# ["int", "str", "bool"] for "fn(int, str) -> bool": the parameters, then what it returns. Empty for anything else
+fn fn_parts(ty: str) -> [str] {
+  if not ty.starts_with("fn(") or is_opt(ty) {
+    return none()
+  }
+  var depth = 0
+  for i, c in ty.chars() {
+    if c in "([" {
+      depth += 1
+    } else if c in ")]" {
+      depth -= 1
+      if depth == 0 and c == ")" {
+        let parts = split_top(ty[3..i])
+        parts.append(ty[i + 5..])
+        return parts
+      }
+    }
+  }
+  return none()
+}
+
+fn fn_type(params: [str], ret: str) -> str {
+  return "fn(" + params.join(", ") + ") -> " + ret
+}
+
+# can a value of type got go where want is expected?
+fn fits(got: str, want: str) -> bool {
+  if is_opt(want) and (got == "nil" or fits(got, inside(want))) {
+    return true
+  }
+  return got == want or (got == "[]" and is_list(want)) or (got == "[:]" and is_dict(want))
+}
+
+# bytes one item takes in a list
+fn size_of(ty: str) -> int {
+  return if ty == "bool" { 1 } else { 8 }
+}
+
+# the LLVM type; i32 is there for C. Anything that is not a number is a pointer
+fn ll(ty: str) -> str {
+  match ty {
+    "int" { return "i64" }
+    "float" { return "double" }
+    "bool" { return "i1" }
+    "void", "i32" { return ty }
+    else { return "ptr" }
+  }
+}
