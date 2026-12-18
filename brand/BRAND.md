@@ -14,13 +14,21 @@ A cream plank on an ink tile. No text, no outline, no gradient.
 | Role | Light | Dark |
 |---|---|---|
 | Accent, links, focus | `#a33d18` rust | `#ff8a5c` |
-| Band, frame | `#8f3517`, `#b3461f` | `#6e2810`, `#b3461f` |
+| Text on the accent | `#ffffff` | `#1d0c05` |
+| Background | `#ffffff` | `#0f1012` |
+| Card | `#f3f4f6` | `#191b1f` |
+| Wide tiles | `#e6edf8` | `#16233f` |
+| Text | `#16181d` | `#f1f2f4` |
+| Second text | `#565b66` | `#a3a8b3` |
+| Lines | `#e3e5e9` | `#2a2d33` |
+| Hero sky, terminals | `#0c1f47` navy | same |
+| Plank orange on navy | `#ffb48a` | same |
 | Icon | `#f3efe4` plank on `#1c1a17` ink | same |
-| Text | `#1a1a1a` | `#f2f2f0` |
-| Background | `#fafafa` | `#111110` |
-| Surface | `#f0f0f0` | `#1c1b19` |
 
-Plank wears paper and ink. Rust is the one colour it owns, for links, the band and focus. Never purple or teal.
+White and cool greys, navy from the print, and rust as the one colour Plank owns. Never purple or teal, never a beige page.
+
+## Art
+One picture: Hokusai's sawyers, *In the Mountains of Totomi Province*, about 1830 (The Met, CC0). `../tools/hero-art.py` cuts it from the museum file. It opens the landing and the book, and nothing else competes with it.
 
 ## Type
 System sans only, nothing to download. Code is SF Mono, then Menlo.

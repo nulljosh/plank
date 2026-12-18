@@ -159,14 +159,16 @@ if undocumented:
 # the score typed on the landing page must match the scorecard
 import re
 score = re.search(r"(\d+) of (\d+)\.", open("docs/COMPARE.md").read()).groups()
-ok = f"<b>{score[0]}/{score[1]}</b>" in open("site/index.html").read()
+ok = f"{score[0]} of {score[1]} everyday things" in open("site/index.html").read()
 print(("ok   " if ok else "FAIL ") + f"landing shows the {score[0]}/{score[1]} scorecard")
 if not ok:
     sys.exit(1)
 
-# phone layout: a section.copy rule must not zero the .wrap side padding (text sat flush left on iPhone)
-page = open("site/index.html").read()
-ok = not re.search(r"section\.copy\s*\{[^}]*padding:\s*\d+px\s+0", page) and "repeat(2, minmax(0, 1fr))" in page
+# phone layout: sections keep their 20px side padding (text once sat flush left on iPhone) and the grids fall to one clip-proof column
+css = open("site/landing.css").read()
+phone = "\n".join(re.findall(r"@media \(max-width: 640px\) \{.*?(?=\n@media|\n/\*|\Z)", css, re.S))
+ok = bool(re.search(r"\.sec \{[^}]*padding: 72px 20px", css)) and ".sec { padding: " not in phone
+ok = ok and all(f"{g} {{ grid-template-columns: minmax(0, 1fr); }}" in phone for g in (".wall", ".panes", ".grid"))
 print(("ok   " if ok else "FAIL ") + "landing keeps side padding and clip-proof grid on phones")
 if not ok:
     sys.exit(1)
