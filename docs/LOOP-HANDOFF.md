@@ -2,22 +2,22 @@
 
 ## What the loop is
 
-A `/loop` that takes Plank to 5.0, where it compiles itself. The plan past that, up to 100, is in `roadmap.md`; the loop stops at 5.0 because nothing after it has a finish line a test can check yet.
+A `/loop` that takes Plank to 5.0, where the `plank` you install is written in Plank. The plan past that, up to 100, is in `roadmap.md`; the loop stops at 5.0 because nothing after it has a finish line a test can check yet.
 
 ## Where things stand
 
-4.11.0: `compiler/codegen.pk` compiles 30 of the repo's 61 programs and they run exactly like plank.py's builds, under GC stress too, and 41 of the 59 error messages match. `CAN` in `test.py` is the list; the test fails if a program starts working and is not added. `types.pk` reads type names, the start of the checker for 6.
+4.12.0: Plank compiles itself. `compiler/plank.pk` builds every program in the repo with the same output and the same error messages as plank.py, and the copy it makes of itself writes the same IR it does. `test.py` checks all of that on macOS and Linux. `compiler/embed.pk` is made from plank.py by `tools/gen-embed.py`; run it after editing the runtime, the built-in types or the version.
 
 ## Next, in order
 
-4.12: generic functions, generic structs and enums, imports and `import as`, the prelude types (`Json`, `Set`, `Result`, their Plank source is in plank.py), `extern fn`, `tool fn`, and the built-ins in `unported()`. Then the 5.0 fixed point, which also needs the C runtime in a place the native `plank` can read. `codegen.pk` follows plank.py's `Codegen` method by method, so port by reading the matching `s_`, `e_` or `b_` method.
+5.0 is the rest of the command line in Plank: `run` with arguments, `build --static`, `test`, `doc` (the `DOCS` table), `fmt` (`Fmt` in plank.py, about 340 lines, needs the comments the lexer now drops), `repl`. Then `test.py` runs the native binary through the same checks as `./plank`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
 
-The quick check while porting: build `compiler/plank.pk`, then run `emit` on the program and link it with clang and the runtime, the way `self_run` in `test.py` does. The whole suite is slow on the iMac, so let CI run it.
+The whole suite is slow on the iMac, so let CI run it. Read a check's result before pushing: `cmd1; cmd2` pushes past a failure, `cmd1 && cmd2` does not.
 
 Book items sit in `roadmap.md` under "Next". The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
 
 ## Restart prompt
 
 ```
-/loop Take Plank to 5.0, one release per pass, following docs/LOOP-HANDOFF.md: port the next piece of plank.py's Codegen to compiler/codegen.pk, grow CAN in test.py, update docs/ARCHITECTURE.md, push, watch CI to green, then tools/release.sh "title" "notes". Stop at 5.0, or when the session passes 85% usage, and rewrite docs/LOOP-HANDOFF.md either way.
+/loop Take Plank to 5.0, one release per pass, following docs/LOOP-HANDOFF.md: port the next command from plank.py to compiler/, test it against plank.py in test.py, update docs/ARCHITECTURE.md, push, watch CI to green, then tools/release.sh "title" "notes". Stop at 5.0, or when the session passes 85% usage, and rewrite docs/LOOP-HANDOFF.md either way.
 ```

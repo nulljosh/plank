@@ -1,25 +1,86 @@
-# Plank, written in Plank. The road to 5.0 (roadmap.md): this grows into a whole compiler that prints LLVM IR
-# and hands it to cc, until it can compile itself. lexer.pk makes tokens, parser.pk makes the tree, codegen.pk
-# makes the IR, and this file is the command line.
+# Plank, written in Plank. The road to 5.0 (roadmap.md): this prints LLVM IR and hands it to clang. lexer.pk makes
+# tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, and this file is the
+# command line. embed.pk carries the C runtime.
 #
 #   plank run compiler/plank.pk tokens file.pk ...   the tokens, one per line, exactly as `plank tokens` prints them
 #   plank run compiler/plank.pk ast file.pk ...      the parse tree, one item per line, exactly as `plank ast` prints it
-#   plank run compiler/plank.pk emit file.pk         the LLVM IR; clang builds it with the C runtime from plank.py
+#   plank run compiler/plank.pk emit file.pk         the LLVM IR
+#   plank run compiler/plank.pk build file.pk -o x   a native binary; clang links the IR with the runtime
 #
 # test.py runs tokens and ast on every .pk in the repo and diffs them, so the two front ends can never drift apart.
-# It also builds and runs everything emit can compile so far, and diffs the output.
+# It also builds and runs every program, and diffs the output.
 import "codegen.pk"
+
+fn fail(text: str) {
+  run("printf '%s\\n' \(quote(text)) >&2; exit 1")
+  exit(1)
+}
+
+# "12: what went wrong" with the file and the real line in front
+fn explain(err: str, files: [str]) -> str {
+  let n = err.split(":")[0]
+  if not n.matches("^[0-9]+$") {
+    return err
+  }
+  let (path, line) = locate(int(n), files)
+  return "\(path):\(line):" + err[len(n) + 1..]
+}
+
+fn emit(path: str, src: str) -> str {
+  let prog = Program([path])
+  try {
+    load(prog, src)
+    return Gen(prog.files).program(prog)
+  } catch err {
+    throw explain(err, prog.files)
+  }
+}
+
+# clang turns the IR and the runtime into one binary
+fn build(path: str, src: str, out: str) {
+  let ir = emit(path, src)
+  let dir = run("mktemp -d").trim()
+  write_file(dir + "/prog.ll", ir)
+  write_file(dir + "/runtime.c", runtime_c())
+  let libs = env("PLANK_LIBS") ?? ""
+  let said = run("clang -O2 -w \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
+  let bad = status() != 0
+  remove_file(dir + "/prog.ll")
+  remove_file(dir + "/runtime.c")
+  remove_file(dir)
+  if bad {
+    let gone = said.captures("\"?_([A-Za-z0-9_]+)\"?, referenced from") ?? said.captures("undefined reference to [^A-Za-z0-9_]*([A-Za-z0-9_]+)")
+    if let name = gone {
+      throw "\(path):0: the C library has no function called \(name[-1]); check the extern fn name, or set PLANK_LIBS=\"-lsomething\" for another library"
+    }
+    throw "linking failed, this is a Plank bug, please report it:\n" + said.trim()
+  }
+}
 
 fn main() {
   let a = args()
-  if len(a) < 2 or not (a[0] in ["tokens", "ast", "emit"]) {
-    print("usage: plank run compiler/plank.pk tokens|ast|emit file.pk ...")
+  if len(a) < 2 or not (a[0] in ["tokens", "ast", "emit", "build"]) or (a[0] == "build" and (len(a) != 4 or a[2] != "-o")) {
+    print("usage: plank run compiler/plank.pk tokens|ast|emit file.pk ... or build file.pk -o out")
     exit(2)
   }
-  for path in a[1..] {
-    if a[0] != "emit" {
-      print("== " + path)
+  if a[0] == "build" or a[0] == "emit" {
+    let src = read_file(a[1])
+    if src == nil {
+      fail("cannot read " + a[1])
     }
+    try {
+      if a[0] == "emit" {
+        print(emit(a[1], src!))
+      } else {
+        build(a[1], src!, a[3])
+      }
+    } catch err {
+      fail(err)
+    }
+    return
+  }
+  for path in a[1..] {
+    print("== " + path)
     let src = read_file(path)
     if src == nil {
       print("cannot read " + path)
@@ -31,12 +92,10 @@ fn main() {
         for t in toks {
           print(dump(t))
         }
-      } else if a[0] == "ast" {
+      } else {
         for item in Parser(toks).program() {
           print(dump_ast(item))
         }
-      } else {
-        print(Gen(path).program(Parser(toks).program()))
       }
     } catch err {
       print(path + ":" + err)

@@ -1,5 +1,7 @@
 # Types are text, the way you write them: "int", "[str]", "[str: int]", "(int, str)", "fn(int) -> str", "Point", "int?".
 # These read that text.
+import "parser.pk"
+
 # split on the commas that are not inside brackets; the > of a -> closes nothing
 fn split_top(text: str) -> [str] {
   let parts = none()
@@ -122,4 +124,49 @@ fn ll(ty: str) -> str {
     "void", "i32" { return ty }
     else { return "ptr" }
   }
+}
+
+# a type with every name in binds replaced: T by int, Point by shapes.Point. ai.Model is one name, not two
+fn swap_names(ty: str, binds: [str: str]) -> str {
+  if len(binds) == 0 {
+    return ty
+  }
+  var out = ""
+  var word = ""
+  for c in ty.chars() {
+    if is_word(c) or c == "." {
+      word += c
+    } else {
+      out += binds.get(word, word) + c
+      word = ""
+    }
+  }
+  return out + binds.get(word, word)
+}
+
+# does a type mention one of these type parameters that has no real type yet?
+fn still_open(ty: str, tparams: [str], binds: [str: str]) -> bool {
+  let marks: [str: str] = [:]
+  for t in tparams {
+    if not (t in binds) {
+      marks[t] = "?" + t
+    }
+  }
+  return swap_names(ty, marks) != ty
+}
+
+# ["Stack", "int"] for "Stack<int>": the name, then what is inside the < >. Empty for anything else
+fn generic_parts(ty: str) -> [str] {
+  if not ty.ends_with(">") or not ("<" in ty) {
+    return none()
+  }
+  let base = ty.split("<")[0]
+  if not upper(base.split(".")[-1]) or ty[0] in "[(" or ty.starts_with("fn(") {
+    return none()
+  }
+  let parts = [base]
+  for p in split_top(ty[len(base) + 1..-1]) {
+    parts.append(p)
+  }
+  return parts
 }

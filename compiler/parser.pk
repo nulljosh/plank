@@ -906,7 +906,7 @@ struct Parser {
 
 # the expression inside \( ), parsed on its own; every token takes the string's line
 fn hole(src: str, line: int) -> Ast {
-  let toks = lex(src)
+  let toks = lex(src, line)
   for t in toks {
     t.line = line
   }

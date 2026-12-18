@@ -7,6 +7,7 @@ v=$(./plank --version | awk '{print $2}')
 title="${1:?usage: tools/release.sh \"title\" \"notes\"}"
 notes="${2:?usage: tools/release.sh \"title\" \"notes\"}"
 
+python3 tools/gen-embed.py >/dev/null
 python3 tools/gen-demo.py >/dev/null
 if ! python3 test.py >/tmp/plank-test.log; then
     grep -v '^ok' /tmp/plank-test.log

@@ -172,6 +172,10 @@ if not ok:
     sys.exit(1)
 
 # self-hosting, step by step: compiler/plank.pk lexes and parses every .pk in the repo, itself included, exactly as plank.py does
+stale = subprocess.run([sys.executable, "tools/gen-embed.py", "--check"], capture_output=True, text=True)
+print(("FAIL " if stale.returncode else "ok   ") + "compiler/embed.pk is current")
+if stale.returncode:
+    print(stale.stderr); sys.exit(1)
 selfc = os.path.join(tempfile.mkdtemp(), "plankc")
 built = subprocess.run(["./plank", "build", "compiler/plank.pk", "-o", selfc], capture_output=True, text=True)
 files = sorted(glob.glob("**/*.pk", recursive=True))
@@ -188,11 +192,7 @@ if not ok:
     print("".join(list(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "plank.py", "plank.pk"))[:40]))
     sys.exit(1)
 
-# and it compiles: whatever `emit` takes must run exactly like plank.py's build, whatever it refuses must say "not yet".
-# The list is the floor. It only grows, until every program is on it (roadmap.md, 5.0).
-CAN = {f"examples/{n}.pk" for n in "closures collections dicts enums equality errors fib fizzbuzz hello lists loops optionals primes sqrt strings structs text textkit".split()}
-CAN |= {f"apps/{n}.pk" for n in "calc ledger life maze".split()}
-CAN |= {f"tests/{n}.pk" for n in "basics collections control dicts equality lists strings types".split()}
+# and it compiles: every program runs exactly like plank.py's build, and every bad program gets the same error
 tmp = tempfile.mkdtemp()
 rt_c, rt_o = os.path.join(tmp, "runtime.c"), os.path.join(tmp, "runtime.o")
 with open(rt_c, "w") as f:
@@ -200,10 +200,10 @@ with open(rt_c, "w") as f:
 subprocess.run(["clang", "-O2", "-w", "-c", rt_c, "-o", rt_o], check=True)
 
 def self_run(i, src, text=None, env={}):
-    """Compile src with plank.pk and run it: (state, what it said), where state is "not yet", "refused" or the exit code."""
+    """Compile src with plank.pk and run it: (state, what it said), where state is "refused", "bad IR" or the exit code."""
     out = subprocess.run([selfc, "emit", src], input=text, capture_output=True, text=True, env={**os.environ, **env})
     if out.returncode:
-        return ("not yet" if ": not yet: " in out.stdout else "refused"), out.stdout + out.stderr
+        return "refused", out.stdout + out.stderr
     ll, exe = os.path.join(tmp, f"{i}.ll"), os.path.join(tmp, f"{i}")
     with open(ll, "w") as f:
         f.write(out.stdout)
@@ -221,21 +221,31 @@ def self_program(job):
 
 def self_error(job):
     i, (src, want) = job
+    if "C library" in want:  # only the link can know
+        out = subprocess.run([selfc, "build", "/dev/stdin", "-o", os.path.join(tmp, "bad")], input=src, capture_output=True, text=True)
+        return want, "link", out.returncode == 1 and want in out.stderr, out.stderr
     state, got = self_run(f"bad{i}", "/dev/stdin", src)
-    return want, state, state == "not yet" or (state in ("refused", 1) and want in got), got
+    return want, state, state in ("refused", 1) and want in got, got
 
 with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
     ran = list(pool.map(self_program, enumerate([(p, e) for p in programs for e in ({}, {"PLANK_GC": "4000"})])))
     bad = list(pool.map(self_error, enumerate(BAD)))
-wrong = [(src, state, got) for src, state, ok, got in ran if not ok and (state != "not yet" or src in CAN)]
-wrong += [("error" + want, state, got) for want, state, ok, got in bad if not ok]
-done = {src for src, _, ok, _ in ran if ok}
-if done - CAN:
-    wrong.append(("test.py", "CAN is behind, add", ", ".join(sorted(done - CAN))))
-print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk compiles {len(done)} of {len(programs)} programs and gets {sum(s != 'not yet' for _, s, _, _ in bad)} of {len(BAD)} errors right")
+wrong = [(src, state, got) for src, state, ok, got in ran if not ok] + [("error" + want, state, got) for want, state, ok, got in bad if not ok]
+print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk compiles {len(programs)} programs, twice, and gets {len(BAD)} errors right")
 for name, state, got in wrong:
     print(f"  {name}: {state}\n{got[:600]}")
 if wrong:
+    sys.exit(1)
+
+# the fixed point: plank.py builds plank.pk, that builds plank.pk, and that one writes the same IR the first did
+stage2 = os.path.join(tmp, "stage2")
+made = subprocess.run([selfc, "build", "compiler/plank.pk", "-o", stage2], capture_output=True, text=True)
+first = subprocess.run([selfc, "emit", "compiler/plank.pk"], capture_output=True, text=True).stdout
+again = subprocess.run([stage2, "emit", "compiler/plank.pk"], capture_output=True, text=True).stdout if made.returncode == 0 else made.stderr
+ok = made.returncode == 0 and len(first) > 100000 and first == again
+print(("ok   " if ok else "FAIL ") + f"compiler/plank.pk compiles itself, and the copy writes the same {first.count(chr(10))} lines of IR")
+if not ok:
+    print(again[:600])
     sys.exit(1)
 
 # every program in the book compiles, prints what the book says, and is formatted; the book page is current

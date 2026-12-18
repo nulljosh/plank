@@ -127,7 +127,7 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
   return (parts, holes)
 }
 
-fn lex(src: str) -> [Tok] {
+fn lex(src: str, first: int = 1) -> [Tok] {
   let cs = src.chars()
   let n = len(cs)
   let toks: [Tok] = []
@@ -135,7 +135,7 @@ fn lex(src: str) -> [Tok] {
   let two = ops2()
   let one = ops1()
   var pos = 0
-  var line = 1
+  var line = first
   var depth = 0
   var docs = none()  # the comment lines just above
   var bare = true  # whether this line has had a token yet

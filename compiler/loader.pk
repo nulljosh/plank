@@ -1,0 +1,274 @@
+# Finding the whole program: the file you name, every file it imports once each, and the types written in Plank
+# (Json, Set, Result) when something mentions them. A port of plank.py's load, qualify and expand_tools.
+import "parser.pk"
+
+import "types.pk"
+
+import "embed.pk"
+
+# the k-th file's lines are numbered from k million, so one number says the file and the line
+fn stride() -> int {
+  return 1000000
+}
+
+fn locate(line: int, files: [str]) -> (str, int) {
+  let k = line / stride()
+  let n = line % stride()
+  if k >= 900 {
+    let name = if k == 900 { "Json" } else if k == 901 { "Set" } else { "Result" }
+    return ("<built-in \(name)>", n)
+  }
+  return (files[min(k, len(files) - 1)], n)
+}
+
+# one top-level piece of the program. binds says what names mean inside it: a module's own names get the module in
+# front, and a type parameter gets its real type
+struct Item {
+  a: Ast
+  key: str
+  binds: [str: str]
+  own: str = ""
+}
+
+struct Program {
+  files: [str]
+  items: [Item] = []
+  modules: [str: bool] = [:]
+}
+
+struct Source {
+  text: str
+  at: str
+  alias: str
+}
+
+# a/b/../c.pk as a/c.pk
+fn tidy(path: str) -> str {
+  let parts = none()
+  for p in path.split("/") {
+    if p == ".." and len(parts) > 0 and parts[-1] != ".." and parts[-1] != "" {
+      parts.pop()
+    } else if p != "." and (p != "" or len(parts) == 0) {
+      parts.append(p)
+    }
+  }
+  return parts.join("/")
+}
+
+fn folder_of(path: str) -> str {
+  let parts = path.split("/")
+  if len(parts) == 1 {
+    return ""
+  }
+  return parts[..-1].join("/") + "/"
+}
+
+fn cache() -> str {
+  return (env("HOME") ?? "") + "/.plank/pkg/"
+}
+
+# import "github.com/user/repo@v1/dir/file.pk": where that file lives in the cache, or nil for a plain path
+fn package_path(path: str, line: int) -> str? {
+  if not path.starts_with("github.com/") {
+    return nil
+  }
+  let p = path.split("/")
+  if len(p) < 4 or not path.ends_with(".pk") or p[1] == "" or p[2] == "" {
+    throw "\(line): a package import looks like \"github.com/user/repo@tag/path/file.pk\", not '\(path)'"
+  }
+  if not ("@" in p[2]) {
+    p[2] += "@main"
+  }
+  return cache() + p.join("/")
+}
+
+# download one file of a package into the cache, by the path it will live at
+fn fetch_package(target: str, line: int) {
+  let p = target.replace(cache(), "").split("/")
+  if len(p) < 4 or not ("@" in p[2]) {
+    throw "\(line): cannot work out where to fetch \(target) from"
+  }
+  let at = p[2].split("@")
+  let url = "https://raw.githubusercontent.com/\(p[1])/\(at[0])/\(at[1])/\(p[3..].join("/"))"
+  let part = quote(target + ".part")
+  run("mkdir -p \(quote(folder_of(target))) && curl -sfL \(quote(url)) -o \(part) && mv \(part) \(quote(target))")
+  if status() != 0 {
+    throw "\(line): cannot fetch \(url): not found, or no network; check the user, repo, tag and path"
+  }
+}
+
+fn load(prog: Program, src: str) {
+  let files = prog.files
+  let todo = [Source(src, files[0], "")]
+  let seen = [tidy(files[0])]
+  let uses: [str: bool] = [:]
+  while len(todo) > 0 {
+    let f = todo.remove_at(0)
+    let toks = lex(f.text, files.index_of(f.at)! * stride() + 1)
+    for t in toks {
+      if t.kind == "name" {
+        uses[t.text] = true
+      }
+    }
+    let found = expand_tools(Parser(toks).program())
+    let binds: [str: str] = [:]
+    if f.alias != "" {
+      prog.modules[f.alias] = true
+      for a in found {
+        if a.kind != "Import" {
+          binds[a.kids[0].text] = f.alias + "." + a.kids[0].text
+        }
+      }
+    }
+    for a in found {
+      if a.kind != "Import" {
+        let name = a.kids[0].text
+        prog.items.append(Item(a, binds.get(name, name), binds))
+        continue
+      }
+      let path = a.kids[0].text
+      let alias = if a.kids[1].kind == "s" { a.kids[1].text } else { "" }
+      let target = package_path(path, a.line) ?? tidy(if path.starts_with("/") { path } else { folder_of(f.at) + path })
+      if target in seen {
+        if alias != "" and not (alias in prog.modules) and not (alias in todo.map(fn(t) => t.alias)) {
+          throw "\(a.line): \(path) is already imported; use the name it has"
+        }
+        continue
+      }
+      if not exists(target) and target.starts_with(cache()) {
+        fetch_package(target, a.line)
+      }
+      let text = if exists(target) { read_file(target) } else { nil }
+      if text == nil {
+        throw "\(a.line): cannot import '\(path)': no file at \(target)"
+      }
+      todo.append(Source(text!, target, alias))
+      seen.append(target)
+      files.append(target)
+    }
+  }
+  if "Json" in uses or "json_parse" in uses {
+    built_in(prog, json_src() + json_reader(), 900)
+  }
+  if "Set" in uses or "set_of" in uses {
+    built_in(prog, set_src(), 901)
+  }
+  if "Result" in uses or "attempt" in uses {
+    built_in(prog, result_src(), 902)
+  }
+}
+
+fn built_in(prog: Program, src: str, k: int) {
+  let binds: [str: str] = [:]
+  for a in Parser(lex(src, k * stride() + 1)).program() {
+    prog.items.append(Item(a, a.kids[0].text, binds))
+  }
+}
+
+# reads one JSON value from the runtime's cursor. plank.py writes this one straight in IR; here it is Plank
+fn json_reader() -> str {
+  return [
+    "extern fn pk_json_next() -> int",
+    "extern fn pk_json_null()",
+    "extern fn pk_json_bool() -> int",
+    "extern fn pk_json_number() -> float",
+    "extern fn pk_json_string() -> str",
+    "extern fn pk_json_expect(c: int)",
+    "fn pk_json_read() -> Json {",
+    "  let c = pk_json_next()",
+    "  match c {",
+    "    110 {",
+    "      pk_json_null()",
+    "      return Json.null",
+    "    }",
+    "    116, 102 { return Json.bool(pk_json_bool() != 0) }",
+    "    34 { return Json.string(pk_json_string()) }",
+    "    91 {",
+    "      let items: [Json] = []",
+    "      pk_json_expect(91)",
+    "      while pk_json_next() != 93 {",
+    "        items.append(pk_json_read())",
+    "        if pk_json_next() == 44 { pk_json_expect(44) }",
+    "      }",
+    "      pk_json_expect(93)",
+    "      return Json.array(items)",
+    "    }",
+    "    123 {",
+    "      let fields: [str: Json] = [:]",
+    "      pk_json_expect(123)",
+    "      while pk_json_next() != 125 {",
+    "        let key = pk_json_string()",
+    "        pk_json_expect(58)",
+    "        fields[key] = pk_json_read()",
+    "        if pk_json_next() == 44 { pk_json_expect(44) }",
+    "      }",
+    "      pk_json_expect(125)",
+    "      return Json.object(fields)",
+    "    }",
+    "    else {",
+    "      if c == 45 or (c >= 48 and c <= 57) { return Json.number(pk_json_number()) }",
+    "      pk_json_expect(118)",
+    "      throw \"not JSON\"",
+    "    }",
+    "  }",
+    "}",
+    "",
+  ].join("\n")
+  # fails with "expected v": a value
+}
+
+# `tool fn f(a: int) -> str`: besides f, a function f_tool() that wraps it as an ai.Tool, with the schema read off
+# the signature
+fn expand_tools(items: [Ast]) -> [Ast] {
+  let out = noasts()
+  var ai: Ast? = nil
+  for a in items {
+    if a.kind == "Import" and (a.kids[0].text == "ai.pk" or a.kids[0].text.ends_with("/ai.pk")) and ai == nil {
+      ai = a
+    }
+  }
+  for f in items {
+    out.append(f)
+    if f.kind != "Fn" or f.kids[7].text != "true" {
+      continue
+    }
+    if ai == nil {
+      throw "\(f.line): tool fn needs import \"lib/ai.pk\" (it builds an ai.Tool)"
+    }
+    if len(f.kids[4].kids) > 0 or len(f.kids[5].kids) > 0 {
+      throw "\(f.line): a tool fn takes no defaults or type parameters"
+    }
+    let ret = f.kids[2].text
+    if not (ret in ["str", "int", "float", "bool"]) {
+      throw "\(f.line): a tool fn returns str, int, float or bool, not \(ret)"
+    }
+    let name = f.kids[0].text
+    let gets = ["str": ".str()", "int": ".int()", "float": ".num()", "bool": ".truth()"]
+    let schema = none()
+    let args = none()
+    for p in f.kids[1].kids {
+      let n = p.kids[0].text
+      let t = p.kids[1].text
+      if not (t in gets) {
+        throw "\(f.line): tool fn parameter \(n) is \(t); the model can pass str, int, float or bool"
+      }
+      schema.append("\(json_quote(n)): \(json_quote(t))")
+      args.append("args.get(\(json_quote(n)))" + gets[t])
+    }
+    let alias = ai!.kids[1]
+    let dot = if alias.kind == "s" { alias.text + "." } else { "" }
+    let call = name + "(" + args.join(", ") + ")"
+    let text = if ret == "str" { call } else { "str(\(call))" }
+    let about = if f.kids[8].text == "" { name } else { f.kids[8].text }
+    let dict = if len(schema) == 0 { ":" } else { schema.join(", ") }
+    let src = "fn \(name)_tool() -> \(dot)Tool { return \(dot)tool(\(json_quote(name)), \(json_quote(about)), [\(dict)], fn(args: Json) -> str { return \(text) }) }"
+    let p = Parser(lex(src, f.line))
+    if alias.kind == "s" {
+      p.aliases = [alias.text]
+    }
+    for made in p.program() {
+      out.append(made)
+    }
+  }
+  return out
+}
