@@ -1,0 +1,886 @@
+# The code generator: the tree in, LLVM IR out as text. A port of plank.py's Codegen, one piece at a time.
+# 4.10 does ints, floats, bools, strings, functions, if, while and for. Anything past that stops with "not yet".
+#
+# The IR is plain on purpose. Every variable is a stack slot, every value goes through a fresh %t, and LLVM turns
+# that into registers. Pointers are all `ptr`, so clang 15 or newer reads it.
+import "parser.pk"
+
+# a computed value: what to write in the IR, and its Plank type
+struct Val {
+  v: str
+  ty: str
+}
+
+struct Var {
+  ptr: str
+  ty: str
+  mutable: bool
+}
+
+struct Sig {
+  names: [str]
+  types: [str]
+  ret: str
+  defaults: Ast
+}
+
+# where continue and break go, and whether a break was seen
+struct Loop {
+  next: str
+  done: str
+  broke: bool = false
+}
+
+fn later(line: int, what: str) -> str {
+  return "\(line): not yet: compiler/plank.pk cannot compile \(what); plank.py can"
+}
+
+# the LLVM type for a Plank type; i32 is there for C
+fn ll(ty: str) -> str {
+  match ty {
+    "int" { return "i64" }
+    "float" { return "double" }
+    "bool" { return "i1" }
+    "str" { return "ptr" }
+    else { return ty }
+  }
+}
+
+# a type written in the source: one we have, one for later, or a mistake
+fn known(ty: str, line: int) {
+  if ty in ["int", "float", "bool", "str", "void"] {
+    return
+  }
+  for mark in ["[", "(", "<", "?", "Json", "Set", "Result"] {
+    if mark in ty {
+      throw later(line, "the type \(ty)")
+    }
+  }
+  throw "\(line): unknown type '\(ty)'"
+}
+
+# text as the inside of an LLVM c"..." string, and its size with the closing zero. URL encoding is already bytes in
+# hex behind a %, and LLVM wants the same behind a backslash.
+fn bytes(text: str) -> (str, int) {
+  let e = url_encode(text)
+  let hex = len(e.split("%")) - 1
+  return (e.replace("%", "\\").replace("\\20", " ") + "\\00", len(e) - 2 * hex + 1)
+}
+
+# LLVM wants a point in every float, and 1e+20 has none
+fn float_text(t: str) -> str {
+  if "." in t {
+    return t
+  }
+  if "e" in t {
+    return t.replace("e", ".0e")
+  }
+  return t + ".0"
+}
+
+fn int_op(op: str) -> str {
+  match op {
+    "+" { return "add" }
+    "-" { return "sub" }
+    "*" { return "mul" }
+    "/" { return "sdiv" }
+    else { return "srem" }
+  }
+}
+
+fn float_op(op: str) -> str {
+  match op {
+    "+" { return "fadd" }
+    "-" { return "fsub" }
+    "*" { return "fmul" }
+    "/" { return "fdiv" }
+    else { return "frem" }
+  }
+}
+
+# == != < > <= >= as LLVM spells them; ints are signed, floats ordered
+fn cmp_op(op: str, ty: str) -> str {
+  var name = ""
+  match op {
+    "==" { name = "eq" }
+    "!=" { name = "ne" }
+    "<" { name = "lt" }
+    ">" { name = "gt" }
+    "<=" { name = "le" }
+    else { name = "ge" }
+  }
+  if ty == "float" {
+    return "fcmp o" + name
+  }
+  if name == "eq" or name == "ne" {
+    return "icmp " + name
+  }
+  return "icmp s" + name
+}
+
+# every built-in plank.py has that this file does not, so a missing one says "not yet" and a typo says "unknown"
+fn unported() -> [str] {
+  return ["input", "args", "read_file", "write_file", "run", "status", "quote", "json_quote", "http", "json_parse", "read_stdin", "env", "zip", "exists", "is_dir", "mkdir", "remove_file", "append_file", "list_dir", "cwd", "clock", "parse_time", "url_encode", "sleep", "time", "random", "set_of", "attempt"]
+}
+
+struct Gen {
+  path: str
+  fns: [str: Sig] = [:]
+  strings: [str: str] = [:]
+  globals: [str] = []
+  cfns: [str: str] = [:]
+  slots: [str] = []
+  code: [str] = []
+  scopes: [[str: Var]] = []
+  loops: [Loop] = []
+  fn_ret: str = ""
+  block: str = ""
+  live: bool = false
+  count: int = 0
+
+  # -- writing IR
+  fn fresh(prefix: str) -> str {
+    self.count += 1
+    return prefix + str(self.count)
+  }
+
+  fn put(text: str) {
+    self.code.append("  " + text)
+  }
+
+  fn op(text: str) -> str {
+    let t = self.fresh("%t")
+    self.put("\(t) = \(text)")
+    return t
+  }
+
+  # start a block; from here on code is reachable again
+  fn label(name: str) {
+    self.code.append(name + ":")
+    self.block = name
+    self.live = true
+  }
+
+  # end a block: a branch, a return or unreachable
+  fn stop(text: str) {
+    self.put(text)
+    self.live = false
+  }
+
+  fn jump(to: str) {
+    self.stop("br label %\(to)")
+  }
+
+  fn branch(cond: str, yes: str, no: str) {
+    self.stop("br i1 \(cond), label %\(yes), label %\(no)")
+  }
+
+  fn cstr(text: str) -> str {
+    if not (text in self.strings) {
+      let name = "@.str\(len(self.strings))"
+      let (data, size) = bytes(text)
+      self.globals.append("\(name) = private unnamed_addr constant [\(size) x i8] c\"\(data)\"")
+      self.strings[text] = name
+    }
+    return self.strings[text]
+  }
+
+  # call a C function from libc, libm or the runtime, declared on first use
+  fn call_c(name: str, ret: str, args: [Val]) -> Val {
+    let types = args.map(fn(a) => ll(a.ty)).join(", ")
+    self.cfns[name] = "declare \(ll(ret)) @\(name)(\(types))"
+    return self.call("@" + name, ret, args)
+  }
+
+  fn call(target: str, ret: str, args: [Val]) -> Val {
+    let text = "call \(ll(ret)) \(target)(" + args.map(fn(a) => ll(a.ty) + " " + a.v).join(", ") + ")"
+    if ret == "void" {
+      self.put(text)
+      return Val("", "void")
+    }
+    return Val(self.op(text), ret)
+  }
+
+  # the file and line a runtime error names
+  fn at(line: int) -> [Val] {
+    return [Val(self.cstr(self.path), "str"), Val(str(line), "int")]
+  }
+
+  fn panic(line: int, msg: Val) {
+    let a = self.at(line)
+    a.append(msg)
+    self.call_c("pk_panic", "void", a)
+    self.stop("unreachable")
+  }
+
+  # -- variables
+  fn find(name: str) -> Var? {
+    for scope in self.scopes.reversed() {
+      if name in scope {
+        return scope[name]
+      }
+    }
+    return nil
+  }
+
+  fn lookup(name: str, line: int) -> Var {
+    if let v = self.find(name) {
+      return v
+    }
+    throw "\(line): unknown variable '\(name)'"
+  }
+
+  fn declare(name: str, val: Val, mutable: bool, line: int) -> str {
+    let scope = self.scopes[len(self.scopes) - 1]
+    if name in scope {
+      throw "\(line): '\(name)' already declared in this scope"
+    }
+    let ptr = self.fresh("%v")
+    self.slots.append("  \(ptr) = alloca \(ll(val.ty))")
+    scope[name] = Var(ptr, val.ty, mutable)
+    self.store(val, ptr)
+    return ptr
+  }
+
+  fn store(val: Val, ptr: str) {
+    self.put("store \(ll(val.ty)) \(val.v), ptr \(ptr)")
+  }
+
+  fn load(ptr: str, ty: str) -> Val {
+    return Val(self.op("load \(ll(ty)), ptr \(ptr)"), ty)
+  }
+
+  fn open() {
+    let scope: [str: Var] = [:]
+    self.scopes.append(scope)
+  }
+
+  fn close() {
+    self.scopes.pop()
+  }
+
+  # -- program
+  fn program(items: [Ast]) -> str {
+    for f in items {
+      if f.kind != "Fn" {
+        throw later(f.line, f.kind.lower())
+      }
+      self.sign(f)
+    }
+    let main = self.fns.get("main")
+    if main == nil or len(main!.names) > 0 or main!.ret != "void" {
+      throw "1: need a `fn main()` with no parameters and no return type"
+    }
+    let out = none()
+    for f in items {
+      out.append(self.function(f))
+    }
+    self.cfns["pk_set_args"] = "declare void @pk_set_args(i32, ptr)"
+    out.append("define i32 @main(i32 %argc, ptr %argv) {\n  call void @pk_set_args(i32 %argc, ptr %argv)\n  call void @\"pk.main\"()\n  ret i32 0\n}\n")
+    return self.globals.join("\n") + "\n\n" + self.cfns.values().join("\n") + "\n\n" + out.join("\n")
+  }
+
+  # a function's signature, known before any body so order in the file never matters
+  fn sign(f: Ast) {
+    let name = f.kids[0].text
+    if len(f.kids[5].kids) > 0 {
+      throw later(f.line, "generic functions")
+    }
+    if f.kids[6].text == "true" {
+      throw later(f.line, "extern fn")
+    }
+    if f.kids[7].text == "true" {
+      throw later(f.line, "tool fn")
+    }
+    if name in self.fns {
+      throw "\(f.line): function '\(name)' defined twice"
+    }
+    if name in ["print", "int", "float", "str", "len", "input", "assert"] {
+      throw "\(f.line): '\(name)' is a built-in or a struct, pick another name"
+    }
+    let names = none()
+    let types = none()
+    for p in f.kids[1].kids {
+      known(p.kids[1].text, f.line)
+      names.append(p.kids[0].text)
+      types.append(p.kids[1].text)
+    }
+    known(f.kids[2].text, f.line)
+    self.fns[name] = Sig(names, types, f.kids[2].text, f.kids[4])
+  }
+
+  fn function(f: Ast) -> str {
+    let name = f.kids[0].text
+    let sig = self.fns[name]
+    self.fn_ret = sig.ret
+    self.slots = none()
+    self.code = none()
+    self.scopes = []
+    self.block = "entry"
+    self.live = true
+    self.open()
+    let params = none()
+    for i, p in sig.names {
+      params.append("\(ll(sig.types[i])) %a\(i)")
+      self.declare(p, Val("%a\(i)", sig.types[i]), false, f.line)
+    }
+    self.stmts(f.kids[3].kids)
+    if self.live {
+      if sig.ret != "void" {
+        throw "\(f.line): function '\(name)' can reach its end without returning"
+      }
+      self.stop("ret void")
+    }
+    self.slots.append(self.code.join("\n"))
+    return "define internal \(ll(sig.ret)) @\"pk.\(name)\"(" + params.join(", ") + ") {\nentry:\n" + self.slots.join("\n") + "\n}\n"
+  }
+
+  # -- statements
+  fn stmts(body: [Ast]) {
+    self.open()
+    for x in body {
+      self.stmt(x)
+      if not self.live {
+        break
+      }
+    }
+    self.close()
+  }
+
+  fn stmt(x: Ast) {
+    let k = x.kids
+    match x.kind {
+      "Let" { self.let_stmt(x) }
+      "Assign" { self.assign(x) }
+      "ExprStmt" { self.any(k[0]) }
+      "Return" { self.give(x) }
+      "If" { self.if_stmt(x) }
+      "While" { self.while_stmt(x) }
+      "For" { self.for_stmt(x) }
+      "Break" {
+        let l = self.loop(x)
+        l.broke = true
+        self.jump(l.done)
+      }
+      "Continue" { self.jump(self.loop(x).next) }
+      "Throw" {
+        let v = self.expr(k[0])
+        if v.ty != "str" {
+          throw "\(x.line): throw takes a str message, got \(v.ty)"
+        }
+        self.panic(x.line, v)
+      }
+      else { throw later(x.line, x.kind.lower()) }
+    }
+  }
+
+  fn loop(x: Ast) -> Loop {
+    if len(self.loops) == 0 {
+      throw "\(x.line): \(x.kind.lower()) outside a loop"
+    }
+    return self.loops[len(self.loops) - 1]
+  }
+
+  fn let_stmt(x: Ast) {
+    let name = x.kids[0].text
+    let typed = x.kids[1].kind == "s"
+    if typed {
+      known(x.kids[1].text, x.line)
+    }
+    let v = self.expr(x.kids[2])
+    if typed and v.ty != x.kids[1].text {
+      throw "\(x.line): '\(name)' is declared \(x.kids[1].text) but assigned \(v.ty)"
+    }
+    self.declare(name, v, x.kids[3].text == "true", x.line)
+  }
+
+  fn assign(x: Ast) {
+    let target = x.kids[0]
+    if target.kind != "Name" {
+      let t = self.expr(target.kids[0])
+      if t.ty == "str" {
+        throw "\(x.line): strings cannot be changed in place"
+      }
+      throw later(x.line, "assigning to part of a value")
+    }
+    let name = target.kids[0].text
+    let slot = self.lookup(name, x.line)
+    if not slot.mutable {
+      throw "\(x.line): '\(name)' is a let, use var to reassign it"
+    }
+    let v = self.expr(x.kids[1])
+    if v.ty != slot.ty {
+      throw "\(x.line): cannot assign \(v.ty) to '\(name)' which holds \(slot.ty)"
+    }
+    self.store(v, slot.ptr)
+  }
+
+  fn give(x: Ast) {
+    if x.kids[0].kind == "r" {
+      if self.fn_ret != "void" {
+        throw "\(x.line): return needs a \(self.fn_ret) value"
+      }
+      self.stop("ret void")
+      return
+    }
+    let v = self.any(x.kids[0])
+    if self.fn_ret == "void" {
+      if v.ty != "void" {
+        throw "\(x.line): this function returns nothing, so return cannot carry a \(v.ty)"
+      }
+      self.stop("ret void")
+      return
+    }
+    if v.ty != self.fn_ret {
+      throw "\(x.line): returning \(v.ty) from a function that returns \(self.fn_ret)"
+    }
+    self.stop("ret \(ll(v.ty)) \(v.v)")
+  }
+
+  fn cond(e: Ast) -> str {
+    let v = self.expr(e)
+    if v.ty != "bool" {
+      throw "\(e.line): condition must be bool, got \(v.ty)"
+    }
+    return v.v
+  }
+
+  fn if_stmt(x: Ast) {
+    let yes = self.fresh("then")
+    let no = self.fresh("else")
+    let done = self.fresh("endif")
+    self.branch(self.cond(x.kids[0]), yes, no)
+    self.label(yes)
+    self.stmts(x.kids[1].kids)
+    let a = self.live
+    if a {
+      self.jump(done)
+    }
+    self.label(no)
+    self.stmts(x.kids[2].kids)
+    let b = self.live
+    if b {
+      self.jump(done)
+    }
+    self.label(done)
+    if not a and not b {
+      self.stop("unreachable")
+    }
+  }
+
+  fn while_stmt(x: Ast) {
+    let top = self.fresh("while")
+    let body = self.fresh("body")
+    let l = Loop(top, self.fresh("endwhile"))
+    self.jump(top)
+    self.label(top)
+    self.branch(self.cond(x.kids[0]), body, l.done)
+    self.label(body)
+    self.loops.append(l)
+    self.stmts(x.kids[1].kids)
+    self.loops.pop()
+    if self.live {
+      self.jump(top)
+    }
+    self.label(l.done)
+    let c = x.kids[0]
+    if c.kind == "Bool" and c.kids[0].text == "true" and not l.broke {
+      self.stop("unreachable")  # `while true` with no break never ends
+    }
+  }
+
+  fn for_stmt(x: Ast) {
+    let from = self.expr(x.kids[1])
+    let to = self.expr(x.kids[2])
+    if from.ty != "int" or to.ty != "int" {
+      throw "\(x.line): for ranges are int..int"
+    }
+    self.open()
+    let i = self.declare(x.kids[0].text, from, false, x.line)
+    let top = self.fresh("for")
+    let body = self.fresh("body")
+    let l = Loop(self.fresh("step"), self.fresh("endfor"))
+    self.jump(top)
+    self.label(top)
+    self.branch(self.op("icmp slt i64 \(self.load(i, "int").v), \(to.v)"), body, l.done)
+    self.label(body)
+    self.loops.append(l)
+    self.stmts(x.kids[3].kids)
+    self.loops.pop()
+    if self.live {
+      self.jump(l.next)
+    }
+    self.label(l.next)
+    self.store(Val(self.op("add i64 \(self.load(i, "int").v), 1"), "int"), i)
+    self.jump(top)
+    self.label(l.done)
+    self.close()
+  }
+
+  # -- expressions
+  fn expr(e: Ast) -> Val {
+    let v = self.any(e)
+    if v.ty == "void" {
+      throw "\(e.line): this call returns nothing, it cannot be used as a value"
+    }
+    return v
+  }
+
+  # an expression that may return nothing, like a call on its own line
+  fn any(e: Ast) -> Val {
+    let k = e.kids
+    match e.kind {
+      "Num" { return Val(if k[1].text == "float" { float_text(k[0].text) } else { k[0].text }, k[1].text) }
+      "Str" { return Val(self.cstr(k[0].text), "str") }
+      "Bool" { return Val(k[0].text, "bool") }
+      "Interp" { return self.interp(e) }
+      "Name" {
+        if self.find(k[0].text) == nil and k[0].text in self.fns {
+          throw later(e.line, "a function used as a value")
+        }
+        let slot = self.lookup(k[0].text, e.line)
+        return self.load(slot.ptr, slot.ty)
+      }
+      "Unary" { return self.unary(e) }
+      "Binary" { return self.binary(e) }
+      "IfExpr" { return self.if_expr(e) }
+      "Call" { return self.call_expr(e) }
+      else { throw later(e.line, e.kind.lower()) }
+    }
+  }
+
+  fn to_str(v: Val) -> Val {
+    if v.ty == "str" {
+      return v
+    }
+    if v.ty == "bool" {
+      let yes = self.cstr("true")
+      let no = self.cstr("false")
+      return Val(self.op("select i1 \(v.v), ptr \(yes), ptr \(no)"), "str")
+    }
+    return self.call_c("pk_str_" + v.ty, "str", [v])
+  }
+
+  fn interp(e: Ast) -> Val {
+    var out: Val? = nil
+    for part in e.kids[0].kids {
+      if part.kind == "Str" and part.kids[0].text == "" {
+        continue
+      }
+      let v = self.to_str(self.expr(part))
+      if let so_far = out {
+        out = self.call_c("pk_concat", "str", [so_far, v])
+      } else {
+        out = v
+      }
+    }
+    return out ?? Val(self.cstr(""), "str")
+  }
+
+  fn unary(e: Ast) -> Val {
+    let v = self.expr(e.kids[1])
+    if e.kids[0].text == "not" {
+      if v.ty != "bool" {
+        throw "\(e.line): not needs a bool, got \(v.ty)"
+      }
+      return Val(self.op("xor i1 \(v.v), true"), "bool")
+    }
+    if v.ty == "int" {
+      return Val(self.op("sub i64 0, \(v.v)"), "int")
+    }
+    if v.ty == "float" {
+      return Val(self.op("fneg double \(v.v)"), "float")
+    }
+    throw "\(e.line): cannot negate \(v.ty)"
+  }
+
+  fn binary(e: Ast) -> Val {
+    let op = e.kids[0].text
+    if op == "and" or op == "or" {
+      return self.short_circuit(e, op)
+    }
+    if op == "in" or op == "??" {
+      throw later(e.line, op)
+    }
+    let a = self.expr(e.kids[1])
+    let b = self.expr(e.kids[2])
+    let ty = a.ty
+    if ty != b.ty {
+      let fix = if ty == "str" or b.ty == "str" { "str()" } else { "int() or float()" }
+      throw "\(e.line): \(ty) \(op) \(b.ty): types must match, use \(fix)"
+    }
+    if op in ["==", "!=", "<", ">", "<=", ">="] {
+      if ty == "str" {
+        let diff = self.call_c("strcmp", "i32", [a, b])
+        return Val(self.op("\(cmp_op(op, "int")) i32 \(diff.v), 0"), "bool")
+      }
+      if ty == "bool" and op != "==" and op != "!=" {
+        throw "\(e.line): cannot compare bool with \(op)"
+      }
+      return Val(self.op("\(cmp_op(op, ty)) \(ll(ty)) \(a.v), \(b.v)"), "bool")
+    }
+    if ty == "str" and op == "+" {
+      return self.call_c("pk_concat", "str", [a, b])
+    }
+    if ty == "float" {
+      return Val(self.op("\(float_op(op)) double \(a.v), \(b.v)"), ty)
+    }
+    if ty != "int" {
+      throw "\(e.line): \(op) is not defined for \(ty)"
+    }
+    if op == "/" or op == "%" {
+      let zero = self.fresh("zero")
+      let fine = self.fresh("fine")
+      self.branch(self.op("icmp eq i64 \(b.v), 0"), zero, fine)
+      self.label(zero)
+      self.call_c("pk_div_panic", "void", self.at(e.line))
+      self.stop("unreachable")
+      self.label(fine)
+    }
+    return Val(self.op("\(int_op(op)) i64 \(a.v), \(b.v)"), ty)
+  }
+
+  # `and` and `or` only look at the right side when the left did not settle it
+  fn short_circuit(e: Ast, op: str) -> Val {
+    let a = self.cond(e.kids[1])
+    let from = self.block
+    let right = self.fresh(op)
+    let done = self.fresh("end" + op)
+    if op == "and" {
+      self.branch(a, right, done)
+    } else {
+      self.branch(a, done, right)
+    }
+    self.label(right)
+    let b = self.cond(e.kids[2])
+    let right_end = self.block
+    self.jump(done)
+    self.label(done)
+    return Val(self.op("phi i1 [ \(op == "or"), %\(from) ], [ \(b), %\(right_end) ]"), "bool")
+  }
+
+  fn if_expr(e: Ast) -> Val {
+    let yes = self.fresh("yes")
+    let no = self.fresh("no")
+    let done = self.fresh("endif")
+    self.branch(self.cond(e.kids[0]), yes, no)
+    self.label(yes)
+    let a = self.expr(e.kids[1])
+    let a_end = self.block
+    self.jump(done)
+    self.label(no)
+    let b = self.expr(e.kids[2])
+    let b_end = self.block
+    self.jump(done)
+    if a.ty != b.ty {
+      throw "\(e.line): the two sides of this if are \(a.ty) and \(b.ty); they need to be the same type"
+    }
+    self.label(done)
+    return Val(self.op("phi \(ll(a.ty)) [ \(a.v), %\(a_end) ], [ \(b.v), %\(b_end) ]"), a.ty)
+  }
+
+  # -- calls
+  fn call_expr(e: Ast) -> Val {
+    let name = e.kids[0].text
+    if self.find(name) != nil {
+      throw later(e.line, "calling a closure")
+    }
+    if name in self.fns {
+      let sig = self.fns[name]
+      return self.call("@\"pk.\(name)\"", sig.ret, self.arrange(e, name + "()", sig))
+    }
+    for l in e.kids[2].kids {
+      if l.kind == "s" {
+        throw "\(e.line): \(name)() does not take labels"
+      }
+    }
+    if name in unported() or upper(name) or "." in name or "<" in name {
+      throw later(e.line, name)
+    }
+    if not (name in ["print", "str", "len", "int", "float", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "pow", "fixed", "assert", "exit"]) {
+      throw "\(e.line): unknown function '\(name)'"
+    }
+    let args: [Val] = []
+    for a in e.kids[1].kids {
+      args.append(self.expr(a))
+    }
+    return self.builtin(e.line, name, args)
+  }
+
+  # positional and labeled arguments in the order of the parameters, with the defaults filled in
+  fn arrange(e: Ast, what: str, sig: Sig) -> [Val] {
+    let given: [str: Val] = [:]
+    let total = len(sig.names)
+    for i, arg in e.kids[1].kids {
+      let l = e.kids[2].kids[i]
+      if l.kind != "s" and i >= total {
+        let es = if total == 1 { "" } else { "s" }
+        throw "\(e.line): \(what) takes \(total) argument\(es), got \(len(e.kids[1].kids))"
+      }
+      let name = if l.kind == "s" { l.text } else { sig.names[i] }
+      if not (name in sig.names) {
+        throw "\(e.line): \(what) has no parameter called '\(name)'"
+      }
+      if name in given {
+        throw "\(e.line): \(what) got '\(name)' twice"
+      }
+      given[name] = self.expr(arg)
+    }
+    let out: [Val] = []
+    for i, name in sig.names {
+      if not (name in given) {
+        given[name] = self.default_for(e, what, sig, name)
+      }
+      let v = given[name]
+      if v.ty != sig.types[i] {
+        throw "\(e.line): \(what) '\(name)' should be \(sig.types[i]), got \(v.ty)"
+      }
+      out.append(v)
+    }
+    return out
+  }
+
+  # a default cannot see the caller's variables
+  fn default_for(e: Ast, what: str, sig: Sig, name: str) -> Val {
+    let d = sig.defaults.kids
+    var i = 0
+    while i < len(d) {
+      if d[i].text == name {
+        let scopes = self.scopes
+        self.scopes = []
+        self.open()
+        let v = self.expr(d[i + 1])
+        self.scopes = scopes
+        return v
+      }
+      i += 2
+    }
+    throw "\(e.line): \(what) is missing '\(name)'"
+  }
+
+  fn arity(line: int, name: str, args: [Val], want: int) {
+    if len(args) != want {
+      let es = if want == 1 { "" } else { "s" }
+      throw "\(line): \(name)() takes \(want) argument\(es), got \(len(args))"
+    }
+  }
+
+  fn builtin(line: int, name: str, args: [Val]) -> Val {
+    match name {
+      "print" { return self.print_call(args) }
+      "assert" { return self.assert_call(line, args) }
+      "abs", "min", "max" { return self.pick(line, name, args) }
+      "str" {
+        self.arity(line, name, args, 1)
+        return self.to_str(args[0])
+      }
+      "len" {
+        self.arity(line, name, args, 1)
+        if args[0].ty != "str" {
+          throw "\(line): len() needs a str, a list or a dict, got \(args[0].ty)"
+        }
+        return self.call_c("pk_len", "int", args)
+      }
+      "int", "float" {
+        self.arity(line, name, args, 1)
+        return self.convert(line, args[0], name)
+      }
+      "exit" {
+        self.arity(line, name, args, 1)
+        if args[0].ty != "int" {
+          throw "\(line): exit() takes int, got \(args[0].ty)"
+        }
+        return self.call_c("pk_exit", "void", args)
+      }
+      "fixed" {
+        self.arity(line, name, args, 2)
+        if args[0].ty != "float" or args[1].ty != "int" {
+          throw "\(line): fixed(x, digits) takes a float and an int: fixed(3.14159, 2) is \"3.14\""
+        }
+        return self.call_c("pk_fixed", "str", args)
+      }
+      else {
+        self.arity(line, name, args, if name == "pow" { 2 } else { 1 })
+        for a in args {
+          if a.ty != "float" {
+            throw "\(line): \(name)() needs float, got \(a.ty); wrap it in float()"
+          }
+        }
+        return self.call_c(name, "float", args)
+      }
+    }
+  }
+
+  fn print_call(args: [Val]) -> Val {
+    let spec = none()
+    let bits = none()
+    for a in args {
+      spec.append(if a.ty == "int" { "%lld" } else if a.ty == "float" { "%.15g" } else { "%s" })
+      let v = if a.ty == "bool" { self.to_str(a) } else { a }
+      bits.append(", \(ll(v.ty)) \(v.v)")
+    }
+    self.cfns["printf"] = "declare i32 @printf(ptr, ...)"
+    self.op("call i32 (ptr, ...) @printf(ptr \(self.cstr(spec.join(" ") + "\n"))\(bits.join("")))")
+    return Val("", "void")
+  }
+
+  fn assert_call(line: int, args: [Val]) -> Val {
+    if len(args) == 0 or len(args) > 2 or args[0].ty != "bool" or (len(args) == 2 and args[1].ty != "str") {
+      throw "\(line): assert(cond) or assert(cond, message): the condition is a bool, the message a str"
+    }
+    let bad = self.fresh("failed")
+    let fine = self.fresh("fine")
+    self.branch(args[0].v, fine, bad)
+    self.label(bad)
+    let text = if len(args) == 2 { args[1] } else { Val(self.cstr(""), "str") }
+    self.panic(line, self.call_c("pk_concat", "str", [Val(self.cstr("assertion failed: "), "str"), text]))
+    self.label(fine)
+    return Val("", "void")
+  }
+
+  # abs, min and max: a comparison and a select
+  fn pick(line: int, name: str, args: [Val]) -> Val {
+    let want = if name == "abs" { 1 } else { 2 }
+    self.arity(line, name, args, want)
+    let ty = args[0].ty
+    if (ty != "int" and ty != "float") or args[want - 1].ty != ty {
+      let needs = if want == 2 { "numbers of one type" } else { "an int or a float" }
+      throw "\(line): \(name)() needs \(needs), got \(args.map(fn(a) => a.ty).join(", "))"
+    }
+    let a = args[0].v
+    if name == "abs" {
+      if ty == "float" {
+        return self.call_c("fabs", "float", args)
+      }
+      let minus = self.op("sub i64 0, \(a)")
+      let below = self.op("icmp slt i64 \(a), 0")
+      return Val(self.op("select i1 \(below), i64 \(minus), i64 \(a)"), ty)
+    }
+    let b = args[1].v
+    let first = self.op("\(cmp_op(if name == "min" { "<" } else { ">" }, ty)) \(ll(ty)) \(a), \(b)")
+    return Val(self.op("select i1 \(first), \(ll(ty)) \(a), \(ll(ty)) \(b)"), ty)
+  }
+
+  fn convert(line: int, v: Val, to: str) -> Val {
+    if v.ty == to {
+      return v
+    }
+    if v.ty == "str" {
+      let a = [v]
+      for w in self.at(line) {
+        a.append(w)
+      }
+      return self.call_c("pk_parse_" + to, to, a)
+    }
+    if to == "int" and v.ty == "float" {
+      return Val(self.op("fptosi double \(v.v) to i64"), to)
+    }
+    if to == "int" and v.ty == "bool" {
+      return Val(self.op("zext i1 \(v.v) to i64"), to)
+    }
+    if to == "float" and v.ty == "int" {
+      return Val(self.op("sitofp i64 \(v.v) to double"), to)
+    }
+    throw "\(line): cannot convert \(v.ty) to \(to)"
+  }
+}

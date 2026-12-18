@@ -11,12 +11,27 @@
 
 ## Ingested 2026-11-14
 
+## The road to 100
+Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It is smaller, and it has a collector where Swift counts references. Each number below is one idea finished, not a date. Nothing past 10 starts until something real needs it.
+
+- **5** compiles itself: `compiler/plank.pk` builds itself twice and the output matches. Needs only clang
+- **6** a type checker of its own, before codegen, so one run shows every error instead of the first
+- **7** editor support: a language server on that checker, and a VS Code extension
+- **8** threads and channels, dict keys of any type
+- **9** package versions with a lockfile, and a benchmark page against Python, Ruby, Swift and C
+- **10** plain English in a `.pk` file. The model writes Plank, the Plank is saved next to the file and checked in, and builds use the saved copy, so the same source always gives the same program
+- **20** runs in a browser (WebAssembly), so the landing and the book run code live
+- **30** runs with no OS underneath, enough to write a Joshua Tree app or driver
+- **50** Joshua's own tools are written in it
+- **100** stable: code from 5.0 still compiles, and the language has stopped changing
+
+How it is built: `plank.py` stays one readable file and becomes the bootstrap after 5.0, fixed but not grown. The Plank compiler is split by job in `compiler/`: lexer, parser, codegen and the command line now, checker at 6.
+
 ## 5.0: its own compiler
 Proven 2026-11-20: Apple `cc` compiles Plank's `plank emit` IR plus the C runtime with output identical to plank.py's build (fib, closures, structs, enums, optionals, collections, results), and recursive enums work, so an AST fits in Plank. A compiler written in Plank only has to print IR text and call `cc`: no Python, uv or llvmlite.
-- [ ] 4.10 codegen subset: ints, strings, functions, if, while, for; hello, fib, fizzbuzz, primes match their `.out`
 - [ ] 4.11 structs, enums, match, optionals, lists, dicts, closures, the collector
 - [ ] 4.12 everything else, until every example and app matches under both compilers
-- [ ] 5.0 fixed point: plank.py builds plank.pk (stage 1), stage 1 builds it (stage 2), stage 2 builds it (stage 3), stage 2 IR == stage 3 IR. Homebrew ships the native `plank`; the only dependency is a C compiler
+- [ ] 5.0 fixed point: plank.py builds plank.pk (stage 1), stage 1 builds it (stage 2), stage 2 builds it (stage 3), stage 2 IR == stage 3 IR. Homebrew ships the native `plank`; the only dependency is clang
 - After 5.0: threads, channels, any-key dicts, fmt comments inside expressions, freestanding target
 
 ## Ingested 2026-11-16

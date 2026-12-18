@@ -187,6 +187,54 @@ if not ok:
     print("".join(list(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "plank.py", "plank.pk"))[:40]))
     sys.exit(1)
 
+# and it compiles: whatever `emit` takes must run exactly like plank.py's build, whatever it refuses must say "not yet".
+# The list is the floor. It only grows, until every program is on it (roadmap.md, 5.0).
+CAN = {"examples/" + n + ".pk" for n in ("fib", "fizzbuzz", "hello", "loops", "primes", "sqrt", "strings", "text")} | {"tests/basics.pk"}
+tmp = tempfile.mkdtemp()
+rt_c, rt_o = os.path.join(tmp, "runtime.c"), os.path.join(tmp, "runtime.o")
+with open(rt_c, "w") as f:
+    f.write(re.search(r'^RUNTIME = r"""(.*?)"""', open("plank.py").read(), re.S | re.M).group(1))
+subprocess.run(["clang", "-O2", "-w", "-c", rt_c, "-o", rt_o], check=True)
+
+def self_run(i, src, text=None, env={}):
+    """Compile src with plank.pk and run it: (state, what it said), where state is "not yet", "refused" or the exit code."""
+    out = subprocess.run([selfc, "emit", src], input=text, capture_output=True, text=True, env={**os.environ, **env})
+    if out.returncode:
+        return ("not yet" if ": not yet: " in out.stdout else "refused"), out.stdout + out.stderr
+    ll, exe = os.path.join(tmp, f"{i}.ll"), os.path.join(tmp, f"{i}")
+    with open(ll, "w") as f:
+        f.write(out.stdout)
+    link = subprocess.run(["clang", "-O2", "-w", ll, rt_o, "-o", exe, "-lm"], capture_output=True, text=True)
+    if link.returncode:
+        return "bad IR", link.stderr
+    ran = subprocess.run([exe], capture_output=True, text=True, env={**os.environ, **env})
+    return ran.returncode, ran.stdout + ran.stderr
+
+def self_program(job):
+    i, (src, env) = job
+    state, got = self_run(i, src, env=env)
+    want = open(src[:-3] + ".out").read() if not src.startswith("tests/") else "ok\n"
+    return src, state, state == 0 and got == want, got
+
+def self_error(job):
+    i, (src, want) = job
+    state, got = self_run(f"bad{i}", "/dev/stdin", src)
+    return want, state, state == "not yet" or (state in ("refused", 1) and want in got), got
+
+with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+    ran = list(pool.map(self_program, enumerate([(p, e) for p in programs for e in ({}, {"PLANK_GC": "4000"})])))
+    bad = list(pool.map(self_error, enumerate(BAD)))
+wrong = [(src, state, got) for src, state, ok, got in ran if not ok and (state != "not yet" or src in CAN)]
+wrong += [("error" + want, state, got) for want, state, ok, got in bad if not ok]
+done = {src for src, _, ok, _ in ran if ok}
+if done - CAN:
+    wrong.append(("test.py", "CAN is behind, add", ", ".join(sorted(done - CAN))))
+print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk compiles {len(done)} of {len(programs)} programs and gets {sum(s != 'not yet' for _, s, _, _ in bad)} of {len(BAD)} errors right")
+for name, state, got in wrong:
+    print(f"  {name}: {state}\n{got[:600]}")
+if wrong:
+    sys.exit(1)
+
 # every program in the book compiles, prints what the book says, and is formatted; the book page is current
 book = subprocess.run([sys.executable, "tools/gen-book.py", "--check"], capture_output=True, text=True)
 print(("ok   " if book.returncode == 0 else "FAIL ") + "the book: " + book.stdout.strip().splitlines()[-1])

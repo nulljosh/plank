@@ -1,0 +1,59 @@
+# The part of the language compiler/plank.pk can compile itself, so both compilers run this one.
+fn greet(name: str, mark: str = "!", times: int = 1) -> str {
+  var out = "hi " + name
+  for i in 0..times {
+    out += mark
+  }
+  return out
+}
+
+fn sign(n: int) -> str {
+  if n < 0 { return "minus" } else if n == 0 { return "zero" }
+  return "plus"
+}
+
+fn loud(flag: bool) -> bool {
+  assert(flag, "the right side of and/or ran when it should not")
+  return true
+}
+
+fn early(n: int) {
+  if n > 1 { return }
+  assert(n <= 1)
+}
+
+fn main() {
+  assert(greet("ada") == "hi ada!")
+  assert(greet("ada", times: 3) == "hi ada!!!")
+  assert(greet(mark: "?", name: "bob") == "hi bob?")
+  assert(sign(-4) + sign(0) + sign(9) == "minuszeroplus")
+  assert(not (false and loud(false)) and (true or loud(false)))
+  early(5)
+
+  let n = 7
+  assert("\(n) \(n * 2 == 14) \"q\" 世界 100%" == "7 true \"q\" 世界 100%")
+  assert(len("世界 \\ ok") == 7)
+  assert(-7 / 2 == -3 and -7 % 2 == -1)
+  assert(7.5 % 2.0 == 1.5 and 1e20 > 1.0e19)
+  assert(int("42") + int(2.9) + int(true) == 45)
+  assert(float(" 2.5 ") * float(2) == 5.0)
+  assert(abs(-3) == 3 and abs(-2.5) == 2.5 and min(3, 9) == 3 and max(2.5, 1.0) == 2.5)
+  assert(fixed(3.14159, 2) == "3.14" and pow(2.0, 10.0) == 1024.0)
+  assert((if n > 5 { "big" } else { "small" }) == "big")
+  assert("apple" < "banana" and "b" >= "b" and "a" != "b")
+
+  var total = 0
+  for a in 0..10 {
+    if a == 3 { continue }
+    if a == 6 { break }
+    total += a
+  }
+  assert(total == 12, "0+1+2+4+5, got \(total)")
+  let total2 = total
+  if true {
+    let total = 1.5
+    assert(total == 1.5)
+  }
+  assert(total2 == 12)
+  print("ok")
+}
