@@ -912,7 +912,7 @@ class Parser:
 
 
 def interp_expr(src, line):
-    p = Parser([Tok(t.kind, t.val, line) for t in lex(src)])
+    p = Parser([Tok(t.kind, t.val, line) for t in lex(src, line)])  # the line goes in too, for a string inside the string
     e = p.expr()
     if not p.at("nl"):
         raise PlankError(line, f"cannot read \\({src}) as one expression")
