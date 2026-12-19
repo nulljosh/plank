@@ -5,7 +5,7 @@ fails = 0
 # every example and app, diffed against its .out; every tests/*.pk must print ok.
 # Then all of it again with the collector running every 4KB, so a missed root shows up here and not in a user's program.
 programs = sorted(glob.glob("examples/*.pk")) + sorted(glob.glob("apps/*.pk")) + sorted(glob.glob("tests/*.pk"))
-jobs = [(src, env_name, env) for env_name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"})) for src in programs]
+rounds = [[(src, env_name, env) for src in programs] for env_name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"}))]
 
 def run_one(job):
     src, env_name, env = job
@@ -14,12 +14,14 @@ def run_one(job):
     ok = got.returncode == 0 and got.stdout == want
     return ok, ("ok   " if ok else "FAIL ") + src + env_name + ("" if ok else "\n" + got.stdout + got.stderr)
 
-# every program compiles and links on its own, so they run side by side; the output keeps the list's order
+# every program compiles and links on its own, so they run side by side; the output keeps the list's order. One round
+# ends before the next starts: some programs keep a scratch file in /tmp, and two copies at once would share it
 from concurrent.futures import ThreadPoolExecutor
 with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-    for ok, line in pool.map(run_one, jobs):
-        fails += not ok
-        print(line)
+    for jobs in rounds:
+        for ok, line in pool.map(run_one, jobs):
+            fails += not ok
+            print(line)
 
 # bad programs fail with a line number, not a traceback, at compile time and at run time
 BAD = [
@@ -267,7 +269,9 @@ def self_error(job):
     return want, state, state in ("refused", 1) and want in got, got
 
 with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-    ran = list(pool.map(self_program, enumerate([(p, e) for p in programs for e in ({}, {"PLANK_GC": "4000"})])))
+    ran = []
+    for env in ({}, {"PLANK_GC": "4000"}):  # a round at a time, as above
+        ran += pool.map(self_program, enumerate([(p, env) for p in programs], len(ran)))
     bad = list(pool.map(self_error, enumerate(BAD)))
 wrong = [(src, state, got) for src, state, ok, got in ran if not ok] + [("error" + want, state, got) for want, state, ok, got in bad if not ok]
 print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk compiles {len(programs)} programs, twice, and gets {len(BAD)} errors right")
