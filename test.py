@@ -127,6 +127,12 @@ for path, hope in ((("tests/contracts.pk"), want), (odd, {"danger": "skip", "nev
         print(said)
         sys.exit(1)
 
+# the same file gets the same answer every time
+ok = verdicts("tests/contracts.pk") == verdicts("tests/contracts.pk")
+print(("ok   " if ok else "FAIL ") + "plank check says the same thing twice")
+if not ok:
+    sys.exit(1)
+
 # a static build runs; on Linux it carries libc, on macOS it is a normal binary with a note
 import tempfile
 exe = os.path.join(tempfile.mkdtemp(), "hello")

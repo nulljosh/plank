@@ -118,8 +118,8 @@ This one has a bug. Run `plank check` on the file and Plank makes up arguments u
 ```
 $ plank check share.pk
 FAIL share
-     share(-1, 2)
-     share() ensures this, gave 0 for total = -1, people = 2
+     share(-2, 4)
+     share() ensures this, gave 0 for total = -2, people = 4
 ```
 
 Nobody thought about a negative total. Dividing rounds toward zero, so the promise was wrong. Add `requires { total >= 0 }` and the check passes.

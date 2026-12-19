@@ -331,7 +331,7 @@ Conditions must be `bool`. The `for` variable is an `int` and is a `let` inside 
 | `write_file(path, text)` | Writes the file, `true` if it worked. |
 | `read_stdin()` | Everything on standard input, as one string. |
 | `env(name)` | An environment variable as a `str?`. |
-| `random(lo, hi)`, `random()` | An int from `lo` to `hi` inclusive, or a float from 0 up to 1. |
+| `random(lo, hi)`, `random()` | An int from `lo` to `hi` inclusive, or a float from 0 up to 1. Different each run, unless `PLANK_SEED` is set to a number. |
 | `time()` | Seconds since 1970 as a float, good for timing. |
 | `sleep(seconds)` | Waits that long, a float. |
 | `clock()`, `clock(fmt)`, `clock(fmt, at)` | The local time as text, `2026-10-01 18:30:00`, in any `strftime` layout, or for another moment `at` in seconds since 1970. |
@@ -401,7 +401,7 @@ Each clause holds one bool expression, and there can be any number of them. `req
 
 A broken clause is an ordinary error, so `try` catches it. It names the clause's line and the plain arguments: `divide() requires this, got a = 1, b = 0`. A throw out of the body skips the `ensures`. Contracts work on functions, methods and generics, not on `extern fn`. `requires`, `ensures` and `old` are ordinary names everywhere else.
 
-`plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts and optionals. It skips, and says so: methods, generic functions, functions that take anything else, and functions that can reach files, the shell, the network, the terminal or C. A pass means nothing broke in 200 tries. It is not a proof.
+`plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts and optionals. It skips, and says so: methods, generic functions, functions that take anything else, and functions that can reach files, the shell, the network, the terminal or C. The arguments are the same every time, so a check that passes keeps passing until the code changes; set `PLANK_SEED` to another number to try different ones. A pass means nothing broke in 200 tries. It is not a proof.
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs.
 

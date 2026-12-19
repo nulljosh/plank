@@ -2216,7 +2216,9 @@ double pk_time(void) {
 }
 
 static unsigned long long pk_seed;
-static unsigned long long pk_next(void) {  /* xorshift64*, seeded from the clock and the process id */
+static unsigned long long pk_next(void) {  /* xorshift64*, seeded from PLANK_SEED, or the clock and the process id */
+    const char *said = pk_seed ? 0 : getenv("PLANK_SEED");
+    if (said) pk_seed = (strtoull(said, 0, 10) * 0x9E3779B97F4A7C15ULL) | 1;
     if (!pk_seed) pk_seed = ((unsigned long long)(pk_time() * 1e6) ^ ((unsigned long long)getpid() << 32)) | 1;
     pk_seed ^= pk_seed >> 12; pk_seed ^= pk_seed << 25; pk_seed ^= pk_seed >> 27;
     return pk_seed * 2685821657736338717ULL;
@@ -5546,7 +5548,8 @@ def check_file(path):
         exe = build(path, os.path.join(tempfile.mkdtemp(), "check"), src=whole)
         for k, f in enumerate(jobs):
             try:
-                got = subprocess.run([exe, str(k)], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL)
+                got = subprocess.run([exe, str(k)], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL,
+                                     env={"PLANK_SEED": "1", **os.environ})  # the same file gets the same answer every time
                 verdict, _, said = got.stdout.rpartition("\nplank: ")[2].partition("\n")
             except subprocess.TimeoutExpired:
                 verdict, said = "slow", ""

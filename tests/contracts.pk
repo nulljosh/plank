@@ -28,7 +28,7 @@ fn biggest<T>(xs: [T], before: fn(T, T) -> bool) -> T
 fn push(xs: [int], x: int)
   ensures { len(xs) == old(len(xs)) + 1 and xs[-1] == x }
 {
-  if x == 13 { return }
+  if x < 0 { return }
   xs.append(x)
 }
 
@@ -93,11 +93,11 @@ fn main() {
   assert(xs == [1, 2])
   var said = ""
   try {
-    push(xs, 13)
+    push(xs, -1)
   } catch e {
     said = e
   }
-  assert(said.ends_with("push() ensures this for x = 13"), said)
+  assert(said.ends_with("push() ensures this for x = -1"), said)
   assert(quarter(8).value() == 2 and quarter(6).error()! == "odd")
   let a = Account(10)
   assert(a.take(4) == 6)
