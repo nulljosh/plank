@@ -4,7 +4,7 @@
 
 # Plank
 
-A small compiled language whose whole compiler is one Python file. Write structs, enums, closures, lists and dicts; get a native binary. LLVM does the optimizing, the file does the rest, and you can read it in an evening.
+A small compiled language, written in itself. Write structs, enums, closures, lists and dicts; get a native binary. LLVM does the optimizing. The first compiler, one Python file, is still here, and you can read it in an evening.
 
 ```
 enum Shape {
@@ -37,7 +37,9 @@ $ plank run shapes.pk
 brew install nulljosh/tap/plank-lang
 ```
 
-Or clone the repo and run `./plank`. You need a C compiler (`cc`) for linking; the first run fetches llvmlite through `uv`.
+It needs clang 15 or newer and nothing else. macOS has it once the command line tools are in. Without Homebrew, take `plank-VERSION.tar.gz` from the [latest release](https://github.com/nulljosh/plank/releases/latest), then `make` and `make install`.
+
+From a clone, `./plank` runs the Python compiler, which fetches llvmlite through `uv` the first time.
 
 ## Use
 
@@ -82,14 +84,15 @@ The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the compiler, file by file.
 - [`docs/COMPARE.md`](docs/COMPARE.md): how it stacks up against Python, Ruby and Swift.
 
-## Toward 5.0
+## Two compilers
 
-Plank is learning to compile itself. `compiler/plank.pk` is the compiler written in Plank; today it lexes and parses every file in the repo exactly as `plank.py` does, and compiles all of them, itself included: the copy it makes writes the same code it does. `test.py` holds it to that. The copy does every command too, `repl` and `check` included. What is left for 5.0 is to make that copy the `plank` you install; then Plank needs nothing but clang. Steps in `roadmap.md`.
+The `plank` you install is written in Plank: `compiler/` holds it, about 6,000 lines. It builds itself, and the copy writes exactly the same code. `plank.py` is where it started, one Python file that does the same job. It builds the first copy, and it is the one to read. `test.py` holds the two to the same output, errors and exit codes. What comes next is in `roadmap.md`.
 
 ## Develop
 
 ```
 python3 test.py          # every example, app, test and book program, then all of it again under GC stress
+python3 test.py PLANK    # the same, for another plank, like the one tools/pack.sh makes
 python3 tools/gen-book.py  # rebuild the book page after editing book/*.md
 ```
 

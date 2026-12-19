@@ -25,6 +25,12 @@ fn none() -> [str] {
   return xs
 }
 
+# what a \0 in a string is until codegen.pk cuts the text there, since a C string cannot hold one: two private-use
+# characters, U+E000 and U+E001. They are apart here, or the compiler would cut this too when it compiles itself
+fn nul() -> str {
+  return "" + ""
+}
+
 # one character, or "" past the end, so lookahead never needs a bounds check
 fn at(cs: [str], i: int) -> str {
   if i < len(cs) {
@@ -116,6 +122,8 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
         c = "\t"
       } else if e == "\"" or e == "\\" {
         c = e
+      } else if e == "0" {
+        c = nul()
       } else {
         throw "\(line): unknown escape \\\(e)"
       }
@@ -266,7 +274,7 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
 
 # ---------------------------------------------------------------- the token dump, same format as `plank tokens`
 fn show(s: str) -> str {
-  return "\"" + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\"", "\\\"") + "\""
+  return "\"" + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\"", "\\\"").replace(nul(), "\\0") + "\""
 }
 
 fn dump(t: Tok) -> str {

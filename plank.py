@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "4.16.0"
+VERSION = "5.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -5589,7 +5589,7 @@ def check_files(paths):
 
 def show_text(s):
     """A string as one quoted line, so a token dump never spans lines."""
-    return '"' + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace('"', '\\"') + '"'
+    return '"' + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace('"', '\\"').replace("\0", "\\0") + '"'
 
 
 def show_tokens(paths):

@@ -2,7 +2,7 @@
 
 This book teaches Plank from the first line to the last stage of the compiler. You do not need to have written a compiler before. You need to have written a little code in something, Python or JavaScript or Swift, and to be curious about what happens after you press run.
 
-Plank is a small language that compiles to real machine code. Its whole compiler is one Python file, `plank.py`. That fact shapes the book. The first half teaches you to write Plank. The second half opens the compiler and shows you how it turns your programs into binaries, so that by the end there is nothing about the language you have to take on trust.
+Plank is a small language that compiles to real machine code. Its first compiler is one Python file, `plank.py`, and the one you install is the same thing written in Plank. That fact shapes the book. The first half teaches you to write Plank. The second half opens the compiler and shows you how it turns your programs into binaries, so that by the end there is nothing about the language you have to take on trust.
 
 Every program in this book is real. The test suite pulls each one out, compiles it, runs it and checks that it prints exactly what the book says it prints. If a page and the compiler ever disagree, the build goes red.
 

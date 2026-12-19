@@ -11,3 +11,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: python3 test.py
+
+  # the plank people install: packed, built with nothing but clang, put through the same suite, then through Homebrew
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: tools/pack.sh
+      - name: build it with only clang
+        run: mkdir /tmp/new && tar -xzf .dist/plank-*.tar.gz -C /tmp/new --strip-components 1 && make -C /tmp/new
+      - run: python3 test.py /tmp/new/plank
+      - name: install it with Homebrew
+        if: runner.os == 'macOS'
+        env: { HOMEBREW_NO_AUTO_UPDATE: 1, HOMEBREW_NO_INSTALL_CLEANUP: 1 }
+        run: |
+          brew tap-new --no-git local/try
+          tools/formula.sh "file://$(ls "$PWD"/.dist/plank-*.tar.gz)" .dist/plank-*.tar.gz > "$(brew --repo local/try)/Formula/plank-lang.rb"
+          brew install local/try/plank-lang
+          brew test local/try/plank-lang
+          plank --version
