@@ -1,0 +1,119 @@
+# plank repl, a port of plank.py's repl: every entry rebuilds and reruns the whole program, so what you see is always
+# what a real binary printed; only the new output is shown.
+import "build.pk"
+
+extern fn fflush(file: int) -> int
+
+extern fn write(file: int, text: str, bytes: int) -> int
+
+extern fn strlen(text: str) -> int
+
+extern fn isatty(file: int) -> bool
+
+# text on the screen now, with no newline added
+fn say(text: str) {
+  fflush(0)
+  write(1, text, strlen(text))
+}
+
+# one line typed at a prompt, or nil when there are no more. The shell reads it, since input() cannot tell an empty line
+# from the end. At a terminal bash's read -e gives arrow keys and history, as Python's readline does
+fn ask(prompt: str, history: str) -> str? {
+  var got = ""
+  if isatty(0) and exists("/bin/bash") {
+    say("")
+    let script = "history -r \"$1\" 2>/dev/null; IFS= read -r -e -p \"$2\" l; s=$?; [ -n \"$l\" ] && printf '%s\\n' \"$l\" >> \"$1\"; printf '%s' \"$l\"; [ $s = 0 ] || [ -n \"$l\" ]"
+    got = run("/bin/bash -c \(quote(script)) bash \(quote(history)) \(quote(prompt))")
+  } else {
+    say(prompt)
+    got = run("IFS= read -r l; s=$?; printf '%s' \"$l\"; [ $s = 0 ] || [ -n \"$l\" ]")
+  }
+  return if status() == 0 { got } else { nil }
+}
+
+fn count(text: str, c: str) -> int {
+  return len(text) - len(text.replace(c, ""))
+}
+
+# the whole program so far, built and run: what it printed, and what went wrong if anything did
+fn rebuild(decls: [str], body: [str], dir: str) -> (str, str) {
+  let path = dir + "/repl.pk"
+  let exe = dir + "/a.out"
+  let errors = dir + "/errors"
+  try {
+    build(path, decls.join("\n") + "\nfn main() {\n" + body.join("\n") + "\n}\n", exe, false)
+  } catch err {
+    let at = err.captures("^[^ ]*:[0-9]+: ")  # the line number is the program's, not one you typed
+    return ("", if at == nil { err } else { err[len(at![0])..] })
+  }
+  let out = run("\(quote(exe)) 2>\(quote(errors))")
+  if status() == 0 {
+    return (out, "")
+  }
+  return ("", "\(read_file(errors) ?? "")".trim().replace(path + ":", "line "))
+}
+
+fn added(xs: [str], x: str, really: bool) -> [str] {
+  let out = xs.map(fn(y) => y)
+  if really {
+    out.append(x)
+  }
+  return out
+}
+
+fn repl() {
+  print("plank \(version()). Type Plank; a bare expression prints itself. Ctrl-D or exit leaves.")
+  let dir = run("mktemp -d").trim()
+  var decls = none()
+  var body = none()
+  var pending = none()
+  var shown = 0
+  var depth = 0
+  while true {
+    let typed = ask(if len(pending) > 0 { ". " } else { "> " }, dir + "/history")
+    if typed == nil {
+      print()
+      break
+    }
+    let line = typed!
+    if len(pending) == 0 and line.trim() in ["exit", "quit"] {
+      break
+    }
+    pending.append(line)
+    depth += count(line, "{") - count(line, "}")
+    if depth > 0 or line.trim() == "" {
+      if line.trim() == "" and depth <= 0 {
+        pending = none()
+      }
+      continue
+    }
+    let entry = pending.join("\n")
+    pending = none()
+    depth = 0
+    let is_decl = entry.matches("^[ \t\n]*(fn|struct|enum|import)([^A-Za-z0-9_]|$)")
+    let runs = entry.matches("^[ \t\n]*(let|var|if|while|for|match|try|throw|return|break|continue)([^A-Za-z0-9_]|$)")
+    let assigns = entry.matches("^[ \t\n]*[]A-Za-z0-9_.[!]+[ \t\n]*(=|\\+=|-=|\\*=|/=|%=)[^=]")
+    let tries = if is_decl or runs or assigns or "\n" in entry { [entry] } else { ["print(\(entry))", entry] }
+    var wrong = ""
+    for text in tries {
+      let more = added(decls, text, is_decl)
+      let steps = added(body, text, not is_decl)
+      let (out, bad) = rebuild(more, steps, dir)
+      wrong = bad
+      if bad == "" {
+        decls = more
+        body = steps
+        say(out[shown..])
+        shown = len(out)
+        break
+      }
+    }
+    if wrong != "" {
+      print("error:", wrong)
+    }
+  }
+  for name in ["repl.pk", "a.out", "errors", "history"] {
+    remove_file(dir + "/" + name)
+  }
+  remove_file(dir)
+}

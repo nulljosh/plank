@@ -1,81 +1,17 @@
 # Plank, written in Plank. The road to 5.0 (roadmap.md): this prints LLVM IR and hands it to clang. lexer.pk makes
-# tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, and this file is the
-# command line. embed.pk carries the C runtime, the help and the `plank doc` table.
-#
-# It takes what plank.py takes: run, build, emit, test, fmt, doc, tokens, ast. Still to come: repl and check.
+# tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, build.pk makes the binary,
+# and this file is the command line. embed.pk carries the C runtime, the help and the `plank doc` table. fmt.pk, check.pk
+# and repl.pk are the commands by those names. It takes everything plank.py takes.
 #
 # test.py runs tokens and ast on every .pk in the repo and diffs them, so the two front ends can never drift apart.
 # It also builds and runs every program, and diffs the output, and gives both the same command lines.
-import "codegen.pk"
+import "build.pk"
 
 import "fmt.pk"
 
-extern fn system(cmd: str) -> int
+import "check.pk"
 
-fn warn(text: str) {
-  run("printf '%s\\n' \(quote(text)) >&2")
-}
-
-fn fail(text: str) {
-  warn(text)
-  exit(1)
-}
-
-# "12: what went wrong" with the file and the real line in front
-fn explain(err: str, files: [str]) -> str {
-  let n = err.split(":")[0]
-  if not n.matches("^[0-9]+$") {
-    return err
-  }
-  let (path, line) = locate(int(n), files)
-  return "\(path):\(line):" + err[len(n) + 1..]
-}
-
-fn emit(path: str, src: str) -> str {
-  let prog = Program([path])
-  try {
-    load(prog, src)
-    return Gen(prog.files).program(prog)
-  } catch err {
-    throw explain(err, prog.files)
-  }
-}
-
-# clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do
-fn build(path: str, src: str, out: str, static: bool) {
-  let ir = emit(path, src)
-  let dir = run("mktemp -d").trim()
-  write_file(dir + "/prog.ll", ir)
-  write_file(dir + "/runtime.c", runtime_c())
-  let libs = env("PLANK_LIBS") ?? ""
-  let mac = static and run("uname").trim() == "Darwin"
-  if mac {
-    warn("plank: macOS has no static libc, so --static builds a normal binary here; it works as asked on Linux")
-  }
-  let how = if static and not mac { "-static" } else { "" }
-  let said = run("clang -O2 -w \(how) \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
-  let bad = status() != 0
-  remove_file(dir + "/prog.ll")
-  remove_file(dir + "/runtime.c")
-  remove_file(dir)
-  if bad {
-    let gone = said.captures("\"?_([A-Za-z0-9_]+)\"?, referenced from") ?? said.captures("undefined reference to [^A-Za-z0-9_]*([A-Za-z0-9_]+)")
-    if let name = gone {
-      throw "\(path):0: the C library has no function called \(name[-1]); check the extern fn name, or set PLANK_LIBS=\"-lsomething\" for another library"
-    }
-    throw "linking failed, this is a Plank bug, please report it:\n" + said.trim()
-  }
-}
-
-# a source file's text, or stop
-fn source(path: str) -> str {
-  let src = read_file(path)
-  if src == nil {
-    warn("plank: no such file " + path)
-    exit(2)
-  }
-  return src!
-}
+import "repl.pk"
 
 # hello.pk as hello
 fn without_ending(path: str) -> str {
@@ -254,9 +190,13 @@ fn main() {
       fmt_files(a[1..])
       return
     }
-    "repl", "check" {
-      warn("plank: \(a[0]) is not in the native plank yet, use plank.py")
-      exit(2)
+    "check" {
+      check_files(a[1..])
+      return
+    }
+    "repl" {
+      repl()
+      return
     }
     else { }
   }

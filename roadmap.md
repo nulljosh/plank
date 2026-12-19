@@ -32,7 +32,7 @@ How it is built: `plank.py` stays one readable file and becomes the bootstrap af
 
 ## 5.0: its own compiler
 Proven 2026-11-20: Apple `cc` compiles Plank's `plank emit` IR plus the C runtime with output identical to plank.py's build (fib, closures, structs, enums, optionals, collections, results), and recursive enums work, so an AST fits in Plank. A compiler written in Plank only has to print IR text and call `cc`: no Python, uv or llvmlite.
-- [ ] 5.0 the native `plank`: `check` and `repl` ported to `compiler/` (`run`, `build`, `test`, `fmt` and `doc` are done, 4.15), then Homebrew builds it from source with a checked-in copy of its own IR, so the only dependency is clang. The fixed point itself is done (4.12) and `test.py` checks it
+- [ ] 5.0 the native `plank`: every command is in `compiler/` (done, 4.16), then Homebrew builds it from source with a checked-in copy of its own IR, so the only dependency is clang. The fixed point itself is done (4.12) and `test.py` checks it
 - After 5.0: threads, channels, any-key dicts, fmt comments inside expressions, freestanding target
 
 ## Ingested 2026-11-16

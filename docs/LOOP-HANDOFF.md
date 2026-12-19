@@ -12,11 +12,13 @@ A `/loop` that takes Plank to 5.0, where the `plank` you install is written in P
 
 4.14.0: the native command line does `run` with arguments, `build --static`, `test` and `doc`, and `test.py` gives both compilers the same 23 command lines. The help text and the `DOCS` table reach it through `tools/gen-embed.py`.
 
+4.16.0: `check` and `repl` (`compiler/check.pk`, `compiler/repl.pk`), so the native command line does everything plank.py does.
+
 4.15.0: `fmt` too, in `compiler/fmt.pk`. `test.py` gives both formatters every file in the repo, messed up two ways, and wants the same text back.
 
 ## Next, in order
 
-5.0 is the rest of the command line in Plank: `check` first (`check_file`, which prints a `requires` with `Fmt`, now in `compiler/fmt.pk`), then `repl`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
+Every command is ported. Next, let `test.py` take the compiler to test as an argument and run the whole suite on the native binary in CI, not just the comparisons. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
 
 The whole suite is slow on the iMac, so let CI run it. Read a check's result before pushing: `cmd1; cmd2` pushes past a failure, `cmd1 && cmd2` does not.
 
