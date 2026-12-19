@@ -10,9 +10,11 @@ A `/loop` that takes Plank to 5.0, where the `plank` you install is written in P
 
 4.13.0: `requires`, `ensures` and `old`, in both compilers, and `plank check` in plank.py only.
 
+4.14.0: the native command line does `run` with arguments, `build --static`, `test` and `doc`, and `test.py` gives both compilers the same 23 command lines. The help text and the `DOCS` table reach it through `tools/gen-embed.py`.
+
 ## Next, in order
 
-5.0 is the rest of the command line in Plank: `run` with arguments, `build --static`, `test`, `check` (`check_file`), `doc` (the `DOCS` table), `fmt` (`Fmt` in plank.py, about 340 lines, needs the comments the lexer now drops), `repl`. Then `test.py` runs the native binary through the same checks as `./plank`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
+5.0 is the rest of the command line in Plank: `fmt` first (`Fmt` in plank.py, about 340 lines, needs the comments the lexer now drops), then `check` (`check_file`, which uses `Fmt` to print a `requires`), then `repl`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
 
 The whole suite is slow on the iMac, so let CI run it. Read a check's result before pushing: `cmd1; cmd2` pushes past a failure, `cmd1 && cmd2` does not.
 

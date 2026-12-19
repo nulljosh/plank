@@ -276,6 +276,27 @@ for name, state, got in wrong:
 if wrong:
     sys.exit(1)
 
+# the same command line gives the same output, errors and exit code from both
+box = tempfile.mkdtemp()
+for name, body in {"echo": 'print(args(), input("? "))\n  exit(int(args()[0]))', "crash": 'print("x")\n  throw "no"', "unknown": "print(nope)",
+                   "all/a": 'print("ok")', "all/b": 'print("a\\nb")', "all/c": "print(x)", "all/d": 'throw "bad"', "all/e": "exit(3)"}.items():
+    os.makedirs(os.path.join(box, "all"), exist_ok=True)
+    open(os.path.join(box, name + ".pk"), "w").write("fn main() {\n  " + body + "\n}\n")
+os.mkdir(os.path.join(box, "empty"))
+at = lambda name: os.path.join(box, name)
+lines = [["run", at("echo.pk"), "7", "a b", "it's"], [at("echo.pk"), "0", "-x"], ["run", at("echo.pk"), "5", "-o", at("kept")], ["run", at("crash.pk")],
+         ["run", at("unknown.pk")], ["run", "nope.pk"], ["run"], ["emit"], ["build", "nope.pk"], ["build", at("crash.pk")], ["build", at("crash.pk"), "--static", "-o", at("still")],
+         ["test", at("all")], ["test", at("all/")], ["test", at("empty")], ["test", at("none")], ["doc"], ["doc", "sleep"], ["doc", "nope", "run"],
+         ["tokens", "nope.pk"], ["ast", at("crash.pk")], ["--version"], ["--help"], []]
+def both(line):
+    return [(r.returncode, r.stdout, r.stderr) for r in (subprocess.run([exe] + line, input="typed\n", capture_output=True, text=True) for exe in ("./plank", selfc))]
+differ = [(line, *got) for line, got in ((line, both(line)) for line in lines) if got[0] != got[1]]
+print(("FAIL " if differ else "ok   ") + f"compiler/plank.pk answers {len(lines)} command lines like plank.py")
+for line, old, new in differ:
+    print(f"  {line}\n    plank.py {old}\n    plank.pk {new}")
+if differ:
+    sys.exit(1)
+
 # the fixed point: plank.py builds plank.pk, that builds plank.pk, and that one writes the same IR the first did
 stage2 = os.path.join(tmp, "stage2")
 made = subprocess.run([selfc, "build", "compiler/plank.pk", "-o", stage2], capture_output=True, text=True)
