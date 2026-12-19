@@ -2,9 +2,9 @@
    over a detail of the hero print, ruled Note boxes, shaded Try It Yourself boxes, numbered figures. A chapter list on the left on
    wide screens. The same page prints to the PDF: 7 x 9.25 inches, one chapter per new page, page numbers at the foot.
    Colours come from ../tokens.css. */
-:root { --code-bg: var(--card); --code-k: #a33d18; --code-s: #2c6b3f; --code-c: #6d7380; --code-t: #1d5b9c; --code-n: #8a4b9a; --rule: var(--border);
+:root { --code-bg: var(--card); --code-k: #85480f; --code-s: #2c6b3f; --code-c: #6d7380; --code-t: #1d5b9c; --code-n: #8a4b9a; --rule: var(--border);
         --serif: "Iowan Old Style", "Charter", "Palatino", Georgia, serif; --try: var(--tint); }
-@media (prefers-color-scheme: dark) { :root { --code-k: #ff8a5c; --code-s: #8fd19e; --code-c: #8b91a0; --code-t: #8cb8f2; --code-n: #d6a3e3; } }
+@media (prefers-color-scheme: dark) { :root { --code-k: #d6924c; --code-s: #8fd19e; --code-c: #8b91a0; --code-t: #8cb8f2; --code-n: #d6a3e3; } }
 * { box-sizing: border-box; margin: 0; }
 html { scroll-behavior: smooth; scroll-padding-top: 72px; }
 body { background: var(--bg); color: var(--text); font: 19px/1.6 var(--serif); -webkit-font-smoothing: antialiased; }
@@ -79,9 +79,31 @@ button { font: inherit; }
 
 .fig { margin: 32px 0; padding: 20px; border: 1px solid var(--rule); border-radius: 14px; color: var(--text); }
 .fig svg { display: block; width: 100%; height: auto; }
+@media (max-width: 600px) { .fig-art { overflow-x: auto; } .fig-art svg { min-width: 560px; } }   /* a drawing shrunk to a phone cannot be read, so it scrolls */
 .fig .fig-sub { opacity: .7; }
 .fig .fig-ink { fill: var(--text); }
 .fig .fig-on-ink { fill: var(--bg); }
+.fig .fig-hot { stroke: var(--accent); }
+.fig .fig-grid path { stroke: var(--rule); }
+.fig .fig-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.fig .fig-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.fig .fig-mine { fill: var(--accent); }
+.fig .fig-other { fill: color-mix(in srgb, var(--text) 32%, var(--bg)); }
+/* moving figures. Standing still they show the last frame, which is also what prints; book.js adds .play once the figure is
+   on screen, and a button plays it again. --i is the beat a part belongs to. */
+.fig { position: relative; --beat: .55s; }
+.fig .only { opacity: 0; }
+.fig.play .step { animation: fig-in .35s ease calc(var(--i) * var(--beat)) both; }
+.fig.play .only { animation: fig-only calc(var(--beat) * var(--for, 1)) linear calc(var(--i) * var(--beat)); }
+.fig.play .gone { animation: fig-gone .6s ease calc(var(--i) * var(--beat)) both; }
+.fig.play .draw { stroke-dasharray: 1; animation: fig-draw 2.6s ease-in-out both; }
+.fig .replay { position: absolute; right: 12px; bottom: 12px; min-height: 32px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--bg); color: var(--text2); font: 13px var(--font); cursor: pointer; }
+.fig .replay:hover { color: var(--text); }
+.fig.moves figcaption { padding-right: 88px; }
+@keyframes fig-in { from { opacity: 0; } }
+@keyframes fig-only { 0% { opacity: 0; } 12%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fig-gone { to { opacity: .2; } }
+@keyframes fig-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .fig figcaption { margin-top: 16px; font: italic 15px/1.45 var(--serif); color: var(--text2); }
 .fig figcaption b { font-style: normal; color: var(--text); }
 
@@ -96,10 +118,27 @@ pre.code { background: var(--code-bg); border: 1px solid var(--rule); }
 pre.output { background: #0c1f47; color: #dfe8f7; margin-top: -10px; padding-top: 34px; }
 pre.output::before { content: "output"; position: absolute; top: 8px; left: 20px; font: 600 11px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #ffb48a; }
 pre.shell { background: #16181d; color: #eef2f8; }
+pre.code[data-file] { padding-top: 40px; }
+pre.code[data-file]::before { content: attr(data-file); position: absolute; top: 11px; left: 20px; font: 600 13px/1 var(--mono); color: var(--text2); }
+pre.session b { font-weight: 600; color: #fff; }
+pre.session code { color: #b9c0cc; }
 .k { color: var(--code-k); font-weight: 600; } .s { color: var(--code-s); } .c { color: var(--code-c); font-style: italic; } .t { color: var(--code-t); } .n { color: var(--code-n); }
 .copy { position: absolute; top: 8px; right: 8px; min-height: 28px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--bg); color: var(--text2); font: 12px var(--font); cursor: pointer; opacity: 0; transition: opacity .15s; }
 pre:hover .copy, .copy:focus-visible { opacity: 1; }
 @media (hover: none) { .copy { opacity: 1; } }
+
+/* the index */
+.ix { scroll-margin-top: 96px; }
+.index h1 { margin-bottom: 8px; }
+.ix-how { color: var(--text2); }
+.ix-list { columns: 2 260px; column-gap: 40px; font: 16px/1.5 var(--font); }
+.ix-group { margin-bottom: 20px; }
+.ix-group h2 { font-size: 20px; margin: 0 0 4px; break-after: avoid; }
+.index .ix-list ul { list-style: none; padding: 0; margin: 0; }
+.index .ix-list ul ul { padding-left: 20px; }
+.index .ix-list li { margin: 0; padding: 2px 0; break-inside: avoid; }
+.ix-list a { display: inline-block; min-width: 16px; text-decoration: none; font-variant-numeric: tabular-nums; }
+.ix-list a:hover { text-decoration: underline; }
 
 /* guess the output: blurred until clicked */
 .quizzing pre.output:not(.shown) { cursor: pointer; }
@@ -123,8 +162,8 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 @page { size: 7in 9.25in; margin: .8in .7in .85in; @bottom-center { content: counter(page); font: 9pt var(--serif); color: #666; } }
 @page :first { @bottom-center { content: none; } }
 @media print {
-  :root { --accent: #a33d18; --bg: #fff; --bg2: #f3f4f6; --text: #16181d; --text2: #555b66; --border: #d9dce2; --code-bg: #f3f4f6; --try: #e6edf8;
-          --code-k: #a33d18; --code-s: #2c6b3f; --code-c: #6d7380; --code-t: #1d5b9c; --code-n: #8a4b9a; }
+  :root { --accent: #85480f; --bg: #fff; --bg2: #f3f4f6; --text: #16181d; --text2: #555b66; --border: #d9dce2; --code-bg: #f3f4f6; --try: #e6edf8;
+          --code-k: #85480f; --code-s: #2c6b3f; --code-c: #6d7380; --code-t: #1d5b9c; --code-n: #8a4b9a; }
   body { font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .localnav, .progress, .edit, .copy, .cover-get, .quiz { display: none !important; }
   .print-only { display: inline; }
@@ -142,7 +181,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
   .contents { display: block; break-after: page; font: 11pt var(--font); }
   .contents .label { font-size: 20pt; letter-spacing: -.02em; text-transform: none; color: var(--text); margin-bottom: 18pt; font-weight: 700; }
   .contents ol { list-style: none; padding: 0; }
-  .contents a { display: grid; grid-template-columns: 28pt 1fr; padding: 5pt 0; border-bottom: .5pt solid var(--border); color: var(--text); }
+  .contents a { display: grid; grid-template-columns: 28pt 1fr auto; padding: 5pt 0; border-bottom: .5pt solid var(--border); color: var(--text); }
   .contents small { font: 600 9pt/16pt var(--mono); color: var(--accent); }
   .chapter { break-before: page; padding-top: 0; }
   .chapter + .chapter { border: 0; margin-top: 0; }
@@ -153,6 +192,15 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
   pre { font-size: 8.5pt; padding: 8pt 10pt; white-space: pre-wrap; overflow: visible; break-inside: avoid; }
   pre.output::before { top: 5pt; left: 10pt; }
   pre.output { padding-top: 18pt; }
+  .replay { display: none !important; }
+  .fig.moves figcaption { padding-right: 0; }
+  .fig * { animation: none !important; }
+  pre.code[data-file] { padding-top: 20pt; }
+  pre.code[data-file]::before { top: 6pt; left: 10pt; font-size: 8pt; }
+  .ix-list { columns: 2; column-gap: 24pt; font-size: 9pt; }
+  .ix-group { margin-bottom: 10pt; }
+  .ix-group h2 { font-size: 11pt; margin: 0 0 2pt; }
+  .index .ix-list li { padding: 0; }
   .fig, .box, tr { break-inside: avoid; }
   table { font-size: 8.5pt; }
   td:first-child { white-space: normal; }

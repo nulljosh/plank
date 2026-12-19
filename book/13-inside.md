@@ -1,8 +1,10 @@
-# 12. Inside the compiler
+# 13. Inside the compiler
 
-You can now write Plank. This last chapter is about how Plank works, following the road from Figure 1-1 one step at a time, because the point of the language is that you can understand all of it. Open `plank.py` next to this chapter. It reads top to bottom in the same order as the steps below.
+You can now write Plank, and you have built something with it. This last chapter is about how Plank works, following the road from Figure 1-1 one step at a time, because the point of the language is that you can understand all of it. Open `plank.py` next to this chapter. It reads top to bottom in the same order as the steps below.
 
 ## Four steps
+
+<!-- index: compiler; lexer; parser -->
 
 1. **Lex.** One regular expression and a small loop cut your text into tokens: names, numbers, strings, symbols. `let x = 1 + 2` becomes `let`, `x`, `=`, `1`, `+`, `2`. String interpolation is handled here too, by lexing what is inside `\( )` as code.
 2. **Parse.** A recursive-descent parser turns tokens into a tree. Each piece of syntax has a small method on `Parser`: `stmt`, `if_`, `match`, `struct`, `fn` and so on. Expressions use a Pratt parser, which gets operator precedence right with one small table instead of a function per level.
@@ -33,15 +35,35 @@ You will see `fib` as a function that compares, branches and calls itself, much 
 
 ## Where values live
 
+<!-- index: memory -->
+
 Ints, floats and bools live in registers and on the stack, like in C. Strings, lists, dicts, structs, enums and closures live on the heap and are passed around as pointers, which is why they are shared, as Figure 5-1 showed.
 
-Nothing is ever freed by hand. A garbage collector runs now and then: it finds every object the program can still reach, starting from the stack and globals, marks them, and frees the rest. Figure 12-1 shows one collection.
+Nothing is ever freed by hand. A garbage collector runs now and then: it finds every object the program can still reach, starting from the stack and globals, marks them, and frees the rest. Figure 13-1 shows one collection.
 
-![Mark and sweep. Anything a root can reach, directly or through other blocks, survives.](art/collector.svg) It never moves anything, which keeps it short. The test suite runs everything a second time with the collector firing every 4KB, to shake out any place that forgets to tell it about a pointer.
+![Mark and sweep. Anything a root can reach, directly or through other blocks, survives.](art/collector.svg)
+
+It never moves anything, which keeps it short. The test suite runs everything a second time with the collector firing every 4KB, to shake out any place that forgets to tell it about a pointer.
 
 ## Why LLVM
 
+<!-- index: LLVM -->
+
 Writing a code generator for every processor is the part of a compiler that takes years. LLVM already did it, and does register allocation and optimization better than a small project could. Plank's job ends at producing correct IR, which is a job one file can do. That is the whole trick: pick the one piece you can borrow without hiding how anything works.
+
+## How fast is it?
+
+<!-- index: speed; Fibonacci numbers > timed in five languages -->
+
+The same two programs, written the same way in five languages, are in the `bench/` folder. One is the `fib` from Chapter 4, which is nothing but function calls. The other puts two million numbers into a dict and counts them. Figure 13-2 has the times from a 2017 iMac with an Intel Core i5. Each is the best of five runs of the whole program, from start to exit.
+
+![Seconds to run each program; shorter is better. The compiled languages are timed as finished programs, without the time to compile them.](art/bench.svg)
+
+On `fib`, Plank and C land in the same place, and the gap between them is smaller than the gap between two runs of either. That is LLVM at work: the machine code is close to the same. Swift does a little more checking, because it stops the program when a sum gets too big for an `int`, and Plank does not. Python and Ruby read the program as they run it and take more than thirty times as long.
+
+The dict test is kinder to them, since their dicts are written in C and most of the work happens there. C sits it out because it has no dict of its own.
+
+Two small programs do not describe a language. They do tell you that a loop over a few million things is not worth worrying about. Run `python3 bench/run.py` to get the numbers for your machine, and distrust any chart, this one included, that you cannot rerun.
 
 ## Where to go next
 
@@ -54,7 +76,7 @@ Change something. Add a built-in, make an error message friendlier, add a case t
 
 ## Summary
 
-Plank's compiler is four steps in one file: lex, parse, generate and link. `plank tokens`, `plank ast` and `plank emit` let you watch each one. Simple values live in registers and on the stack, everything else on the heap, and a mark-and-sweep collector frees what nothing reaches. LLVM does the part that takes years, so the rest fits in a file you can read.
+Plank's compiler is four steps in one file: lex, parse, generate and link. `plank tokens`, `plank ast` and `plank emit` let you watch each one. Simple values live in registers and on the stack, everything else on the heap, and a mark-and-sweep collector frees what nothing reaches. LLVM does the part that takes years and is why the result runs at the speed of C, so the rest fits in a file you can read.
 
 > **Try it yourself**
 >

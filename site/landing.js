@@ -13,7 +13,7 @@
   document.querySelectorAll('[data-code]').forEach(function (p) { p.innerHTML = paint(p.textContent); });
 
   // one tile per app: name, what it is, the start of its real output, each on its own ink from the print
-  var INK = { agent: '#0c1f47', calc: '#a33d18', todo: '#1c4a3a', wordfreq: '#1d5b8f', maze: '#16181d', ledger: '#0c1f47', life: '#a33d18' };
+  var INK = { agent: '#0c1f47', calc: '#85480f', todo: '#1c4a3a', wordfreq: '#1d5b8f', maze: '#16181d', ledger: '#0c1f47', life: '#85480f' };
   var WIDE = { agent: 'wide first', ledger: 'wide' }, MAP = { maze: 1, life: 1 };
   var order = Object.keys(INK);
   D.apps.slice().sort(function (a, b) { return (order.indexOf(a.name) + 1 || 99) - (order.indexOf(b.name) + 1 || 99); }).forEach(function (a) {

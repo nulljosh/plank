@@ -2,6 +2,8 @@
 
 ## Lists
 
+<!-- index: lists -->
+
 A list holds any number of values of one type, in order:
 
 ```plank
@@ -47,6 +49,8 @@ Lists are shared. Hand one to a function and the function sees and changes the s
 
 ## Doing something to every item
 
+<!-- index: lists > map and filter; map; filter -->
+
 `map` makes a new list by running a function on each item. `filter` keeps the items a function says yes to. `reduce` folds them into one value:
 
 ```plank
@@ -66,6 +70,8 @@ fn main() {
 `fn(x) => x % 2 == 0` is a function written in place. Chapter 8 covers them properly; for now, read `=>` as "gives".
 
 ## Dicts
+
+<!-- index: dicts; dictionaries => dicts -->
 
 A dict maps keys to values. Keys are ints or strings, and the dict remembers the order they went in:
 
@@ -94,6 +100,8 @@ Reading a key that is not there stops the program and names the key. When a key 
 
 ## Counting words
 
+<!-- index: dicts > counting with -->
+
 Lists and dicts together cover a surprising amount of everyday work. This counts words and prints the most common:
 
 ```plank
@@ -119,6 +127,8 @@ and 2
 `sort(by:)` takes a function that says whether `a` goes before `b`. Sorting is stable, so ties keep their original order.
 
 ## Sets
+
+<!-- index: sets -->
 
 A `Set` holds each value once:
 

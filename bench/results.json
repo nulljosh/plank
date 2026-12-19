@@ -1,0 +1,24 @@
+{
+  "machine": "Darwin x86_64",
+  "runs": 5,
+  "versions": {
+    "Plank": "plank 4.12.0",
+    "Python": "Python 3.15.3",
+    "Ruby": "ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [x86_64-darwin22]",
+    "Swift": "Apple Swift version 5.9.2 (swiftlang-5.9.2.2.56 clang-1500.1.0.2.5)",
+    "C": "Apple clang version 15.0.0 (clang-1500.1.0.2.5)"
+  },
+  "fib": {
+    "C": 0.029,
+    "Plank": 0.027,
+    "Swift": 0.057,
+    "Ruby": 0.96,
+    "Python": 1.21
+  },
+  "count": {
+    "Plank": 0.041,
+    "Swift": 0.131,
+    "Ruby": 0.542,
+    "Python": 1.033
+  }
+}

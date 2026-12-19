@@ -2,6 +2,8 @@
 
 ## Structs
 
+<!-- index: structs; methods -->
+
 A struct gives a name to a group of fields, and can carry the functions that work on them. Struct names start with a capital letter:
 
 ```plank
@@ -36,6 +38,8 @@ Build one by calling its name, with fields in order or by label. Fields with a d
 `print` shows a struct the way you would build it. That one detail saves a lot of debugging.
 
 ## Enums
+
+<!-- index: enums -->
 
 An enum is a value that is exactly one of a fixed set of cases. Cases can carry values of their own:
 
@@ -74,6 +78,8 @@ Under the hood every `Shape` is the same size: a number saying which case it is,
 
 ## match
 
+<!-- index: match -->
+
 `match` picks the arm that fits the value and can pull out what a case carries. The part that matters most: Plank checks that you covered every case. Add a `triangle` to `Shape` and forget to handle it, and the program will not compile:
 
 ```
@@ -104,6 +110,8 @@ fn main() {
 ```
 
 ## Types with parameters
+
+<!-- index: generic types -->
 
 A struct or function can work for any type, written as a parameter in angle brackets:
 

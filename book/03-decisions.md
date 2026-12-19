@@ -2,6 +2,8 @@
 
 ## if
 
+<!-- index: if; else => if -->
+
 ```plank
 fn main() {
   let temp = 18
@@ -39,6 +41,8 @@ Combine conditions with `and`, `or` and `not`. They are words, not symbols, so t
 
 ## for
 
+<!-- index: for; ranges; loops => for -->
+
 `for` walks over a range of numbers, a list, the keys of a dict or the characters of a string:
 
 ```plank
@@ -72,6 +76,8 @@ hi grace
 
 ## while
 
+<!-- index: while; break; continue -->
+
 `while` repeats as long as its condition holds. `break` leaves the loop early, `continue` skips to the next time round:
 
 ```plank
@@ -94,7 +100,13 @@ fn main() {
 27 reaches 1 in 111 steps
 ```
 
+That loop is the Collatz puzzle: halve an even number, triple an odd one and add 1, and repeat. Every number anyone has tried gets to 1, and nobody has proved that they all must. Figure 3-2 plots `n` at each of the 111 steps. It wanders along the bottom, climbs to 9,232 at step 77, and then falls almost straight down. You could not have guessed that from five lines of code, which is why `while` exists: it is for loops where you do not know the count in advance.
+
+![Every value n takes on the way from 27 to 1.](art/collatz.svg)
+
 ## A whole program
+
+<!-- index: FizzBuzz -->
 
 Here is FizzBuzz, the program every language has to be able to write:
 

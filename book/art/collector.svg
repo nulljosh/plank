@@ -6,17 +6,20 @@
   <g fill="none" stroke="currentColor" stroke-width="1.5">
     <rect x="4" y="24" width="130" height="150" rx="3"/><path d="M4 74H134M4 124H134"/>
     <path d="M110 49H218M110 99H218M330 49H408" marker-end="url(#a12)"/>
-    <rect x="420" y="110" width="110" height="40" rx="3" stroke-dasharray="5 4"/>
+    <g class="gone" style="--i: 6"><rect x="420" y="110" width="110" height="40" rx="3" stroke-dasharray="5 4"/>
     <rect x="560" y="60" width="110" height="40" rx="3" stroke-dasharray="5 4"/>
-    <path d="M530 130C560 130 560 100 576 100" stroke-dasharray="3 3" marker-end="url(#a12)"/>
+    <path d="M530 130C560 130 560 100 576 100" stroke-dasharray="3 3" marker-end="url(#a12)"/></g>
   </g>
-  <g class="fig-ink"><rect x="220" y="29" width="110" height="40" rx="3"/><rect x="220" y="79" width="110" height="40" rx="3"/><rect x="410" y="29" width="110" height="40" rx="3"/></g>
+  <g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="220" y="29" width="110" height="40" rx="3"/><rect x="220" y="79" width="110" height="40" rx="3"/><rect x="410" y="29" width="110" height="40" rx="3"/></g>
+  <g fill="currentColor"><text x="232" y="53">list</text><text x="232" y="103">struct</text><text x="422" y="53">string</text></g>
   <g fill="currentColor">
     <text x="16" y="53">stack word</text><circle cx="110" cy="49" r="4"/>
     <text x="16" y="103">register</text><circle cx="110" cy="99" r="4"/>
     <text x="16" y="153" class="fig-sub">a plain int</text>
-    <g class="fig-on-ink" font-weight="700"><text x="232" y="53">list</text><text x="232" y="103">struct</text><text x="422" y="53">string</text></g>
-    <text x="432" y="135" class="fig-sub">old list</text><text x="572" y="85" class="fig-sub">its struct</text>
+    <g class="step" style="--i: 1"><rect x="220" y="29" width="110" height="40" rx="3" class="fig-ink"/><text x="232" y="53" class="fig-on-ink" font-weight="700">list</text></g>
+    <g class="step" style="--i: 2"><rect x="410" y="29" width="110" height="40" rx="3" class="fig-ink"/><text x="422" y="53" class="fig-on-ink" font-weight="700">string</text></g>
+    <g class="step" style="--i: 4"><rect x="220" y="79" width="110" height="40" rx="3" class="fig-ink"/><text x="232" y="103" class="fig-on-ink" font-weight="700">struct</text></g>
+    <g class="gone" style="--i: 6"><text x="432" y="135" class="fig-sub">old list</text><text x="572" y="85" class="fig-sub">its struct</text></g>
   </g>
   <g font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="currentColor" class="fig-sub">
     <text x="220" y="170">Filled: reached from a root, kept. Dashed: nothing reaches</text>

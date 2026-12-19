@@ -1,7 +1,7 @@
-/* Plank landing tokens. White and cool greys, ink text; rust is the one colour it owns. */
+/* Plank landing tokens. White and cool greys, ink text; brown is the one colour it owns. */
 :root {
   color-scheme: light dark;
-  --accent: #a33d18;          /* links, buttons and focus; rust, AA on white */
+  --accent: #85480f;          /* links, buttons and focus; the orange of clrs.cc taken down to brown, AAA on white */
   --on-accent: #ffffff;
   --bg: #ffffff;
   --card: #f3f4f6;
@@ -17,5 +17,5 @@
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --accent: #ff8a5c; --on-accent: #1d0c05; --bg: #0f1012; --card: #191b1f; --tint: #16233f; --text: #f1f2f4; --sub: #a3a8b3; --border: #2a2d33; }
+  :root { --accent: #d6924c; --on-accent: #1f1004; --bg: #0f1012; --card: #191b1f; --tint: #16233f; --text: #f1f2f4; --sub: #a3a8b3; --border: #2a2d33; }
 }

@@ -4,5 +4,5 @@ examples/*[!k]
 !examples/lib/
 apps/*[!k]
 !apps/*.out
-.book-*
+site/book/print.html
 site/book/plank-book.pdf
