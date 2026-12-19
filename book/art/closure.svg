@@ -16,7 +16,8 @@
     <text x="182" y="49">code</text><circle cx="236" cy="44" r="4"/><text x="272" y="49">env</text><circle cx="320" cy="44" r="4"/>
     <text x="412" y="40">n += 1</text><text x="412" y="56">return n</text>
     <text x="182" y="145">[ &amp;n ]</text><circle cx="250" cy="140" r="4"/>
-    <text x="342" y="145" class="fig-on-ink" font-weight="700">n  3</text>
+    <g class="fig-on-ink" font-weight="700"><text x="342" y="145" class="only" style="--i: 0; --for: 2">n  0</text><text x="342" y="145" class="only" style="--i: 2; --for: 2">n  1</text><text x="342" y="145" class="only" style="--i: 4; --for: 2">n  2</text><text x="342" y="145" class="step" style="--i: 6">n  3</text></g>
+    <g class="fig-sub"><text x="16" y="90" class="only" style="--i: 2; --for: 2">next()  1</text><text x="16" y="90" class="only" style="--i: 4; --for: 2">next()  2</text><text x="16" y="90" class="step" style="--i: 6">next()  3</text></g>
   </g>
   <g font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="currentColor" class="fig-sub">
     <text x="170" y="186">the environment</text><text x="330" y="186">n, moved to the heap because a closure uses it,</text>

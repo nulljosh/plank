@@ -12,8 +12,8 @@
 @import url("tokens.css");
 /* written by make_brand_page.py; white paper in light mode, the shared tokens in dark */
 @media (prefers-color-scheme: light) { :root { --color-bg: #fff; --color-bg2: #f5f5f7; --color-hairline: #e5e5ea; } }
-:root { --a: #a33d18; --a-light: #b3461f; --a-deep: #8f3517; --a-solid: #a33d18; --a-link: #a33d18; --ink: var(--color-text, #1d1d1f); --paper: var(--color-bg, #fff); --surface: var(--color-bg2, #f5f5f7); --line: var(--color-hairline, #e5e5ea); --sub: var(--color-secondary, rgba(0,0,0,.64)); }
-@media (prefers-color-scheme: dark) { :root { --a-link: #b3461f; } }
+:root { --a: #85480f; --a-light: #99560f; --a-deep: #6b390b; --a-solid: #85480f; --a-link: #85480f; --ink: var(--color-text, #1d1d1f); --paper: var(--color-bg, #fff); --surface: var(--color-bg2, #f5f5f7); --line: var(--color-hairline, #e5e5ea); --sub: var(--color-secondary, rgba(0,0,0,.64)); }
+@media (prefers-color-scheme: dark) { :root { --a-link: #d6924c; } }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 17px; line-height: 24px; color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
 a { color: var(--a-link); }
@@ -79,7 +79,7 @@ footer { padding: 48px 0; text-align: center; font-size: 13px; color: var(--sub)
   <section aria-labelledby="mark-h">
     <p class="label">The mark</p>
     <h2 id="mark-h">The plank</h2>
-    <p class="intro">A cream plank on an ink tile, rings on the cut end. Rust is the only colour Plank owns.</p>
+    <p class="intro">A cream plank on an ink tile, rings on the cut end. Brown is the only colour Plank owns.</p>
     <div class="marks">
       <figure><img src="icon-1024.png" width="160" height="160" alt="The Plank icon at 160 pixels"><figcaption>160</figcaption></figure>
       <figure><img src="icon-1024.png" width="64" height="64" alt="The Plank icon at 64 pixels"><figcaption>64</figcaption></figure>
@@ -97,10 +97,10 @@ footer { padding: 48px 0; text-align: center; font-size: 13px; color: var(--sub)
     <h2 id="colour-h">One colour, and paper</h2>
     <p class="intro">The accent is the only colour Plank owns. It marks actions, links and the icon. The rest is paper and ink, from the shared system.</p>
     <div class="grid">
-      <div class="card"><div class="sw" style="background:#a33d18"></div><b>Accent</b><small><code>#a33d18</code>. Actions, links, focus.</small></div>
-      <div class="card"><div class="sw" style="background:#b3461f"></div><b>Accent light</b><small><code>#b3461f</code>. The top of the icon.</small></div>
-      <div class="card"><div class="sw" style="background:#8f3517"></div><b>Accent deep</b><small><code>#8f3517</code>. The foot of the icon.</small></div>
-      <div class="card"><div class="sw" style="background:linear-gradient(#b3461f,#8f3517)"></div><b>Icon gradient</b><small><code>#b3461f</code> to <code>#8f3517</code>, top to bottom.</small></div>
+      <div class="card"><div class="sw" style="background:#85480f"></div><b>Accent</b><small><code>#85480f</code>. Actions, links, focus.</small></div>
+      <div class="card"><div class="sw" style="background:#99560f"></div><b>Accent light</b><small><code>#99560f</code>. The top of the icon.</small></div>
+      <div class="card"><div class="sw" style="background:#6b390b"></div><b>Accent deep</b><small><code>#6b390b</code>. The foot of the icon.</small></div>
+      <div class="card"><div class="sw" style="background:linear-gradient(#99560f,#6b390b)"></div><b>Icon gradient</b><small><code>#99560f</code> to <code>#6b390b</code>, top to bottom.</small></div>
       <div class="card"><div class="sw" style="background:#fff"></div><b>Paper</b><small><code>#ffffff</code> light, <code>#1c1a17</code> dark.</small></div>
       <div class="card"><div class="sw" style="background:#f5f5f7"></div><b>Surface</b><small><code>#f5f5f7</code> light, <code>#26231f</code> dark.</small></div>
       <div class="card"><div class="sw" style="background:#e5e5ea"></div><b>Hairline</b><small><code>#e5e5ea</code> light, <code>#3a352e</code> dark.</small></div>

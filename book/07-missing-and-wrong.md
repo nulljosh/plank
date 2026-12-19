@@ -2,6 +2,8 @@
 
 ## Optionals
 
+<!-- index: optionals; nil -->
+
 Some answers might not exist: the position of a word that is not in a list, the value of a key that is not in a dict. Plank writes that as an optional. `int?` means an int or `nil`.
 
 ```plank
@@ -40,6 +42,8 @@ Nothing that is not marked with `?` can ever be `nil`. When you see a plain `int
 
 ## Errors that stop the program
 
+<!-- index: errors > that stop the program -->
+
 Some mistakes only show up when the program runs: reading past the end of a list, a missing dict key, `int("forty")`. Plank stops and tells you exactly where:
 
 ```
@@ -47,6 +51,8 @@ prog.pk:3: int() got text that is not a whole number
 ```
 
 ## try and catch
+
+<!-- index: try; catch; throw; exceptions => try -->
 
 Any of those can be caught. `throw` raises your own:
 
@@ -77,6 +83,8 @@ no good: int() got text that is not a whole number
 ```
 
 ## Result
+
+<!-- index: Result -->
 
 Sometimes failing is a normal answer, not a surprise. Then return a `Result<T>`: `ok(value)` or `err(message)`. A `?` after a call takes the value out, or hands the error straight back to whoever called you:
 

@@ -3,14 +3,22 @@ every program in it checked. The appendices are read from docs/ at build time, s
 
 Markdown it knows beyond paragraphs, headings and lists: ```plank and ```output blocks, `> **Note**` and
 `> **Try it yourself**` boxes, `![caption](art/name.svg)` figures (inlined so they take the page's colours, numbered
-Figure <chapter>-<n>) and `|` tables.
+Figure <chapter>-<n>) and `|` tables. Three more, for chapters that build something:
+
+- ```plank log.pk names the file a listing lives in. Later programs in the chapter can import it, and the check writes it
+  to disk first.
+- ```session is a terminal: lines starting `$ ` are commands, the rest is what they print. The check runs them in order in
+  one shell, in a folder holding the chapter's named files.
+- <!-- index: closures; lists > sorting; GC => garbage collector --> puts entries in the index at the back. `>` files one
+  under another, `=>` is a "see". The marker sits by the text it is about, so it moves when the text does.
 
 `python3 tools/gen-book.py` writes the page. `--pdf` also prints site/book/plank-book.pdf with headless Chrome
-(gitignored, release.sh makes it before deploying). `--check` compiles every ```plank block that has a fn main, runs it,
+(gitignored, release.sh makes it before deploying). It prints twice: once to learn which page everything landed on, once
+with those numbers in the contents and the index. `--check` compiles every ```plank block that has a fn main, runs it,
 diffs it against the ```output block right under it, checks it is laid out the way plank fmt would, and fails if
 site/book/index.html is stale. test.py runs the check, so a page and the compiler can never disagree.
 """
-import glob, html, os, re, subprocess, sys, tempfile
+import glob, html, json, os, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,39 +35,59 @@ TY = r"\b(int|float|bool|str|Result|Json|Set)\b|\b[A-Z]\w*\b"
 
 
 def blocks(text):
-    """(lang, body) for every fenced block, in order."""
-    return [(m.group(1), m.group(2)) for m in re.finditer(r"^```(\w*)\n(.*?)^```$", text, re.M | re.S)]
+    """(lang, file name or "", body) for every fenced block, in order."""
+    return [(m.group(1), m.group(2).strip(), m.group(3)) for m in re.finditer(r"^```(\w*)([^\n`]*)\n(.*?)^```$", text, re.M | re.S)]
 
 
 def programs():
-    """(chapter, index, source, expected output or None) for every runnable block."""
+    """(chapter, index, kind, file name, body, files written before it, expected output or None) for every block that can run."""
     found = []
     for path in CHAPTERS:
-        bs = blocks(open(path).read())
-        for i, (lang, body) in enumerate(bs):
+        files, bs = {}, blocks(open(path).read())
+        for i, (lang, name, body) in enumerate(bs):
+            if lang == "plank" and name:
+                files[name] = body
             if lang == "plank" and re.search(r"^fn main\(\)", body, re.M):
-                want = bs[i + 1][1] if i + 1 < len(bs) and bs[i + 1][0] == "output" else None
-                found.append((path, i, body, want))
+                want = bs[i + 1][2] if i + 1 < len(bs) and bs[i + 1][0] == "output" else None
+                # a named program with no output under it is run by a session further down, so here it is only laid out
+                found.append((path, i, "listing" if name and want is None else "program", name or "prog.pk", body, dict(files), want))
+            elif lang == "session":
+                found.append((path, i, "session", "", body, files, None))  # every file in the chapter, so it can open on the finished tool
     return found
 
 
+def run_session(body, d):
+    """Run the `$ ` lines of a session in one shell and lay it out again with what they really printed."""
+    commands = [l[2:] for l in body.splitlines() if l.startswith("$ ")]
+    mark = "<<<next>>>"
+    script = "".join(f"{c}\nprintf '%s' '{mark}'\n" for c in commands)
+    env = {**os.environ, "PATH": ROOT + os.pathsep + os.environ["PATH"]}
+    got = subprocess.run(["sh", "-c", "exec 2>&1\n" + script], capture_output=True, text=True, cwd=d, env=env, stdin=subprocess.DEVNULL)
+    return "".join(f"$ {c}\n{out}" for c, out in zip(commands, got.stdout.split(mark)))
+
+
 def check_one(job):
-    path, i, body, want = job
-    # the program sits at the repo root so `import "lib/ai.pk"` resolves; it runs in a scratch folder so files it writes vanish
+    path, i, kind, name, body, files, want = job
+    # a scratch folder per program, so files it writes vanish; lib/ is linked in so `import "lib/ai.pk"` resolves
     d = tempfile.mkdtemp()
-    src = os.path.join(ROOT, f".book-{os.path.basename(path)[:-3]}-{i}.pk")
-    open(src, "w").write(body)
-    try:
-        got = subprocess.run([os.path.join(ROOT, "plank"), "run", src], capture_output=True, text=True, cwd=d)
-        fmt = subprocess.run([os.path.join(ROOT, "plank"), "fmt", "--check", src], capture_output=True, text=True)
-    finally:
-        for f in (src, src[:-3]):
-            if os.path.exists(f):
-                os.remove(f)
+    plank = os.path.join(ROOT, "plank")
     where = f"{path} block {i + 1}"
-    if got.returncode != 0:
+    try:
+        os.symlink(os.path.join(ROOT, "lib"), os.path.join(d, "lib"))
+        for f, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(d, f)) or d, exist_ok=True)
+            open(os.path.join(d, f), "w").write(text)
+        if kind == "session":
+            got = run_session(body, d)
+            return None if got == body else f"{where}: the session went\n{got}but the book says\n{body}"
+        open(os.path.join(d, name), "w").write(body)
+        got = None if kind == "listing" else subprocess.run([plank, "run", name], capture_output=True, text=True, cwd=d, stdin=subprocess.DEVNULL)
+        fmt = subprocess.run([plank, "fmt", "--check", *files, name], capture_output=True, text=True, cwd=d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    if got and got.returncode != 0:
         return f"{where}: did not run\n{body}\n{got.stderr}"
-    if want is not None and got.stdout != want:
+    if got and want is not None and got.stdout != want:
         return f"{where}: printed\n{got.stdout}but the book says\n{want}"
     if fmt.returncode != 0:
         return f"{where}: not laid out the way plank fmt would\n{fmt.stdout}{fmt.stderr}"
@@ -94,7 +122,8 @@ def slug(s):
 
 def figure(caption, src, fig):
     svg = open(os.path.join("book", src)).read().strip()
-    return f'<figure class="fig">{svg}<figcaption><b>Figure {fig}:</b> {inline(caption)}</figcaption></figure>'
+    moves = " moves" if re.search(r'class="(step|only|gone|draw)\b', svg) else ""
+    return f'<figure class="fig{moves}"><div class="fig-art">{svg}</div><figcaption><b>Figure {fig}:</b> {inline(caption)}</figcaption></figure>'
 
 
 def table(rows):
@@ -121,13 +150,17 @@ def render(text, chapter_id, label=None, plain="shell", figs=None):
         line = lines[i]
         if line.startswith("```"):
             flush()
-            lang = line[3:].strip() or plain
+            lang, _, name = (line[3:].strip() or plain).partition(" ")
             j = i + 1
             while not lines[j].startswith("```"):
                 j += 1
             body = "\n".join(lines[i + 1:j])
             if lang == "plank":
-                out.append(f'<pre class="code"><code>{highlight(body)}</code></pre>')
+                file = f' data-file="{html.escape(name)}"' if name else ""
+                out.append(f'<pre class="code"{file}><code>{highlight(body)}</code></pre>')
+            elif lang == "session":
+                typed = "\n".join(f'<b>{html.escape(l, quote=False)}</b>' if l.startswith("$ ") else html.escape(l, quote=False) for l in body.split("\n"))
+                out.append(f'<pre class="shell session"><code>{typed}</code></pre>')
             elif lang == "output":
                 out.append(f'<pre class="output" aria-label="Output"><code>{html.escape(body, quote=False)}</code></pre>')
             else:
@@ -136,6 +169,7 @@ def render(text, chapter_id, label=None, plain="shell", figs=None):
             continue
         m = re.match(r"^(#{1,3}) (.*)", line)
         f = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", line)
+        ix = re.match(r"^<!-- index: (.*) -->$", line)
         if m:
             flush()
             level, words = len(m.group(1)), m.group(2)
@@ -152,6 +186,9 @@ def render(text, chapter_id, label=None, plain="shell", figs=None):
             flush()
             figs.append(None)
             out.append(figure(f.group(1), f.group(2), f"{figs[0] or chapter_id[-1].upper()}-{len(figs) - 1}"))
+        elif ix:
+            flush()
+            out.append(f'<a class="ix" data-ix="{html.escape(ix.group(1))}"></a>')
         elif line.startswith(">"):
             flush()
             quote = []
@@ -202,22 +239,95 @@ def section(cid, number, title, body, n):
     return f'<section class="chapter" data-src="{cid}">\n{head}\n{body}\n{edit}\n</section>'
 
 
-def page():
+def index(parts, pages):
+    """The index at the back, from the markers in the text. Gives every marker an id and returns (parts, html). On the web
+    a locator is the chapter; in the PDF, where `pages` says where each marker landed, it is the page number."""
+    entries, see, count = {}, {}, 0
+
+    def take(where):
+        def one(m):
+            nonlocal count
+            count += 1
+            for term in html.unescape(m.group(1)).split(";"):
+                name, arrow, target = (t.strip() for t in term.partition("=>"))
+                if arrow:
+                    see[name] = target
+                    continue
+                main, _, sub = (t.strip() for t in name.partition(" > "))
+                entries.setdefault(main, {}).setdefault(sub, []).append((f"ix-{count}", where))
+            return f'<a class="ix" id="ix-{count}"></a>'
+        return one
+
+    parts = [re.sub(r'<a class="ix" data-ix="([^"]*)"></a>', take(where), part) for where, part in parts]
+    for name, target in see.items():
+        if target not in entries or name in entries:
+            sys.exit(f"index: {name} points at {target}, which is not an entry of its own")
+
+    def locators(places):
+        out, seen = [], set()
+        for anchor, where in places:
+            at = str(pages.get(anchor, "?")) if pages else where
+            if at not in seen:
+                seen.add(at)
+                out.append(f'<a href="#{anchor}"' + ("" if pages else f' aria-label="{"appendix" if where.isalpha() else "chapter"} {where}"') + f">{at}</a>")
+        return ", ".join(out)
+
+    key = lambda t: (re.sub(r"[^a-z0-9 ]", "", t.lower()).strip() or "", t.lower())
+    groups = {}
+    for name in sorted([*entries, *see], key=key):
+        first = key(name)[0][:1]
+        groups.setdefault(first.upper() if first.isalpha() else "Symbols", []).append(name)
+    out = []
+    for letter, names in groups.items():
+        rows = []
+        for name in names:
+            if name in see:
+                rows.append(f"<li>{inline(name)}, <em>see</em> {inline(see[name])}</li>")
+                continue
+            subs = entries[name]
+            own = " " + locators(subs[""]) if "" in subs else ""
+            nested = "".join(f"<li>{inline(s)} {locators(subs[s])}</li>" for s in sorted(subs, key=key) if s)
+            rows.append(f"<li>{inline(name)}{own}" + (f"<ul>{nested}</ul>" if nested else "") + "</li>")
+        out.append(f'<div class="ix-group"><h2>{letter}</h2><ul>{"".join(rows)}</ul></div>')
+    return parts, '<section class="chapter index">\n<h1 id="index">Index</h1>\n<p class="ix-how">' + \
+        ("Numbers are pages." if pages else "Numbers are chapters, and each one takes you to the spot.") + \
+        f'</p>\n<div class="ix-list">\n{"".join(out)}\n</div>\n</section>'
+
+
+def page(pages=None):
+    """The whole page. `pages` maps an anchor to its page in the PDF; without it this is the web page."""
     parts, toc = [], []
+
+    def entry(cid, mark, title):
+        at = f'<span>{pages.get(cid, "")}</span>' if pages else ""
+        toc.append(f'<li><a href="#{cid}"><small>{mark}</small>{title}{at}</a></li>')
+
     for n, path in enumerate(CHAPTERS):
         cid = slug(os.path.basename(path)[:-3])
         title, number, body = render(open(path).read(), cid)
-        toc.append(f'<li><a href="#{cid}"><small>{(number or "").removeprefix("Chapter ")}</small>{inline(title)}</a></li>')
-        parts.append(section(path, number, title, body, n))
+        mark = (number or "").removeprefix("Chapter ")
+        entry(cid, mark, inline(title))
+        parts.append((mark or "P", section(path, number, title, body, n)))
     for n, (path, letter, name) in enumerate(APPENDICES):
         cid = "appendix-" + letter.lower()
         text = re.sub(r"^# .*", "# " + name, open(path).read(), count=1)
         title, number, body = render(text, cid, label="Appendix " + letter, plain="plank")
-        toc.append(f'<li><a href="#{cid}"><small>{letter}</small>{inline(title)}</a></li>')
-        parts.append(section(path, number, title, body, n + len(CHAPTERS)))
+        entry(cid, letter, inline(title))
+        parts.append((letter, section(path, number, title, body, n + len(CHAPTERS))))
+    entry("index", "", "Index")
+    chapters, back = index(parts, pages)
     version = re.search(r'^VERSION = "([^"]+)"', open("plank.py").read(), re.M).group(1)
     tpl = open("book/page.html").read()
-    return tpl.replace("{{toc}}", "\n".join(toc)).replace("{{chapters}}", "\n".join(parts)).replace("{{version}}", version)
+    return tpl.replace("{{toc}}", "\n".join(toc)).replace("{{chapters}}", "\n".join([*chapters, back])).replace("{{version}}", version)
+
+
+# where every linked anchor landed, read out of a printed PDF; pypdf comes from uv, which plank needs anyway
+PAGES = """
+import json, sys
+from pypdf import PdfReader
+r = PdfReader(sys.argv[1])
+print(json.dumps({k.lstrip("/"): r.get_destination_page_number(d) + 1 for k, d in r.named_destinations.items()}))
+"""
 
 
 def pdf():
@@ -226,19 +336,28 @@ def pdf():
                                               if os.path.exists(c) or subprocess.run(["which", c], capture_output=True).returncode == 0), None)
     if not chrome:
         sys.exit("no Chrome found for --pdf; set CHROME=/path/to/chrome")
-    # served over http, not file://: Chrome refuses CSS masks (the halftone plates) from file URLs
+    # served over http, not file://: Chrome refuses CSS masks from file URLs
     import functools, http.server, threading
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory="site"))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    draft = "site/book/print.html"
+    pages = {}
     try:
-        subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=4000",
-                        f"--print-to-pdf={os.path.join(ROOT, PDF)}", f"http://127.0.0.1:{srv.server_port}/book/"], check=True, capture_output=True)
+        for _ in range(2):  # the first pass finds the pages, the second prints their numbers
+            open(draft, "w").write(page(pages or {"": 0}))
+            subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=4000",
+                            f"--print-to-pdf={os.path.join(ROOT, PDF)}", f"http://127.0.0.1:{srv.server_port}/book/print.html"], check=True, capture_output=True)
+            if not pages:
+                got = subprocess.run(["uv", "run", "-q", "--no-project", "--with", "pypdf", "python", "-c", PAGES, PDF], check=True, capture_output=True, text=True)
+                pages = json.loads(got.stdout)
     finally:
         srv.shutdown()
-    print(f"wrote {PDF}, {os.path.getsize(PDF) // 1024} KB")
+        if os.path.exists(draft):
+            os.remove(draft)
+    print(f"wrote {PDF}, {os.path.getsize(PDF) // 1024} KB, {len(pages)} places numbered")
 
 
 if __name__ == "__main__":

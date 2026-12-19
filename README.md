@@ -55,7 +55,7 @@ plank ast file.pk            the tree the parser builds
 
 ## Learn
 
-- **[The Plank Book](book/)**: thirteen short chapters, from hello world to how the compiler works. Every program in it is compiled and checked by the test suite.
+- **[The Plank Book](book/)**: fourteen chapters, from hello world to how the compiler works. Every program in it is compiled and checked by the test suite.
 - [`docs/SPEC.md`](docs/SPEC.md): the reference, every rule on one page.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the compiler, file by file.
 - [`docs/COMPARE.md`](docs/COMPARE.md): how it stacks up against Python, Ruby and Swift.

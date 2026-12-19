@@ -1,4 +1,4 @@
-// The book page: copy buttons, a guess-the-output mode, the chapter list following you, a reading bar. Plain DOM, no state but one
+// The book page: copy buttons, a guess-the-output mode, figures that play, the chapter list following you, a reading bar. Plain DOM, no state but one
 // localStorage flag, and the page reads the same with all of it off.
 (function () {
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -28,6 +28,19 @@
   }
   quiz.onclick = function () { setQuiz(!document.body.classList.contains("quizzing")); };
   if (store.get("plank-book-quiz")) setQuiz(true);
+
+  // moving figures play once when you reach them, and again when asked; with reduced motion they wait to be asked
+  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function play(fig) { fig.classList.remove("play"); void fig.offsetWidth; fig.classList.add("play"); }
+  var reached = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { reached.unobserve(e.target); play(e.target); } });
+  }, { threshold: .7 });
+  document.querySelectorAll(".fig.moves").forEach(function (fig) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "replay"; b.textContent = still ? "Play" : "Play again";
+    b.onclick = function () { play(fig); };
+    fig.appendChild(b);
+    if (!still) reached.observe(fig);
+  });
 
   // the chapter list marks the one you are in
   var links = {};

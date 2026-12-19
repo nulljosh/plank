@@ -28,6 +28,8 @@ hello, reader
 
 ## Getting Plank
 
+<!-- index: installing Plank -->
+
 On a Mac with Homebrew:
 
 ```

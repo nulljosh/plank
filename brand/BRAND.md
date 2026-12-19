@@ -13,8 +13,8 @@ A cream plank on an ink tile. No text, no outline, no gradient.
 ## Colour
 | Role | Light | Dark |
 |---|---|---|
-| Accent, links, focus | `#a33d18` rust | `#ff8a5c` |
-| Text on the accent | `#ffffff` | `#1d0c05` |
+| Accent, links, focus | `#85480f` brown | `#d6924c` |
+| Text on the accent | `#ffffff` | `#1f1004` |
 | Background | `#ffffff` | `#0f1012` |
 | Card | `#f3f4f6` | `#191b1f` |
 | Wide tiles | `#e6edf8` | `#16233f` |
@@ -25,7 +25,7 @@ A cream plank on an ink tile. No text, no outline, no gradient.
 | Plank orange on navy | `#ffb48a` | same |
 | Icon | `#f3efe4` plank on `#1c1a17` ink | same |
 
-White and cool greys, navy from the print, and rust as the one colour Plank owns. Never purple or teal, never a beige page.
+White and cool greys, navy from the print, and brown as the one colour Plank owns: the orange of clrs.cc taken down to wood, hue 29, so it never drifts to red or burgundy. Never purple or teal, never a beige page.
 
 ## Art
 One picture: Hokusai's sawyers, *In the Mountains of Totomi Province*, about 1830 (The Met, CC0). `../tools/hero-art.py` cuts it from the museum file. It opens the landing and the book, and nothing else competes with it.

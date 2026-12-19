@@ -20,4 +20,7 @@
     <text x="256" y="48">no</text><text x="314" y="76">yes</text>
     <text x="340" y="170" text-anchor="middle">and again, until a reply has no tool calls; the history is saved to the memory file</text>
   </g>
+  <g fill="none" stroke-width="4">
+    <rect class="only fig-hot" style="--i: 0" x="4" y="60" width="130" height="48" rx="3"/><path class="only fig-hot" style="--i: 1" d="M250 54L306 84L250 114L194 84Z"/><rect class="only fig-hot" style="--i: 2" x="370" y="60" width="130" height="48" rx="3"/><rect class="only fig-hot" style="--i: 3" x="546" y="60" width="130" height="48" rx="3"/><rect class="only fig-hot" style="--i: 4" x="4" y="60" width="130" height="48" rx="3"/><path class="only fig-hot" style="--i: 5" d="M250 54L306 84L250 114L194 84Z"/><rect class="only fig-hot" style="--i: 6" x="194" y="4" width="112" height="30" rx="3"/>
+  </g>
 </svg>

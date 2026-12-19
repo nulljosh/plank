@@ -2,6 +2,8 @@
 
 ## Numbers, text and truth
 
+<!-- index: int; float; bool; str; numbers => int -->
+
 Plank has four simple kinds of value:
 
 - `int`, a whole number: `42`, `-7`, `0`
@@ -30,6 +32,8 @@ age 36
 `int` on a float drops the fraction. `int` on text reads a number out of it, and stops the program with the line number if the text is not a number. Chapter 7 shows how to catch that instead.
 
 ## let and var
+
+<!-- index: let; var; variables => let -->
 
 Give a value a name with `let`:
 
@@ -78,6 +82,8 @@ Prefer `let`. When a reader sees `let`, they know the name means one thing for t
 
 ## Text
 
+<!-- index: str > putting values inside; strings => str -->
+
 Strings join with `+`. Better, drop values straight into a string with `\( )`:
 
 ```plank
@@ -120,6 +126,8 @@ Indexes count characters, not bytes, so `"héllo"[1]` is `"é"`. A slice like `[
 > **Note** Strings never change in place. Every tool hands back a new string and leaves the old one alone.
 
 ## Doing arithmetic
+
+<!-- index: arithmetic; operators -->
 
 `+ - * / %` work on ints and floats. Integer division drops the remainder, and `%` gives it to you:
 

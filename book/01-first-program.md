@@ -1,5 +1,7 @@
 # 1. Your first program
 
+<!-- index: hello, world; print -->
+
 Make a file called `hello.pk`:
 
 ```plank
@@ -33,6 +35,8 @@ Now there is a file called `hello` next to your source. It is a native binary. I
 
 ## What the pieces mean
 
+<!-- index: main; functions > main -->
+
 `fn main()` is where every program starts. `fn` starts a function, `main` is its name, and the empty parentheses say it takes nothing. The braces hold its body.
 
 `print` writes its arguments to the terminal with spaces between them and a newline at the end:
@@ -55,6 +59,8 @@ Statements end at the end of a line. There are no semicolons. Comments start wit
 
 ## Trying things quickly
 
+<!-- index: REPL -->
+
 For small experiments, start the REPL:
 
 ```
@@ -64,6 +70,8 @@ plank repl
 Type a line and Plank shows you what it does. A bare expression prints its value. Behind the scenes the REPL rebuilds a real binary after every line, so what you see there is exactly what a compiled program would print.
 
 ## When something is wrong
+
+<!-- index: errors > from the compiler -->
 
 Make a mistake on purpose:
 
