@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "4.13.0"
+VERSION = "4.14.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -5662,10 +5662,12 @@ def main(argv=sys.argv[1:]):
         return show_docs(argv[1:])
     if argv[0] == "check":
         return check_files(argv[1:])
-    if argv[0] == "tokens":
-        return show_tokens(argv[1:])
-    if argv[0] == "ast":
-        return show_ast(argv[1:])
+    if argv[0] in ("tokens", "ast"):
+        try:
+            return (show_tokens if argv[0] == "tokens" else show_ast)(argv[1:])
+        except FileNotFoundError as err:
+            print(f"plank: no such file {err.filename}", file=sys.stderr)
+            return 2
     cmd, rest = (argv[0], argv[1:]) if argv[0] in ("run", "build", "emit", "test") else ("run", argv)
     if cmd == "test":
         return run_tests(rest[0] if rest else "tests")

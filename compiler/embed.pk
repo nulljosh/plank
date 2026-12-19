@@ -1,4 +1,21 @@
 # Made by tools/gen-embed.py from plank.py. Do not edit.
+fn help_text() -> str {
+  return [
+    "Plank: a small compiled language. Lexer, parser, codegen, one file.",
+    "",
+    "plank run hello.pk a b  compile and run, passing a and b to args()",
+    "plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box",
+    "plank emit hello.pk     print the LLVM IR",
+    "plank test [dir]        run every .pk in dir (default tests/); each must print ok",
+    "plank check files...    try every function that has a contract on random arguments, and show any that break it",
+    "plank repl              type Plank a line at a time and see what it does",
+    "plank doc [name]        every built-in in one line each, or one of them in full",
+    "plank fmt [--check] [files]   lay out .pk files the house way; --check only reports",
+    "plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)",
+    "plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)",
+  ].join("\n")
+}
+
 fn runtime_c() -> str {
   return [
     "",
@@ -1148,6 +1165,54 @@ fn result_src() -> str {
   ].join("\n")
 }
 
+# name, signature, what it does
+fn docs_table() -> [[str]] {
+  return [
+    ["abs", "abs(x)", "The size of an int or float."],
+    ["append_file", "append_file(path, text) -> bool", "Adds to the end of a file, creating it if needed."],
+    ["args", "args() -> [str]", "The command-line arguments after the program."],
+    ["assert", "assert(cond, message = \"\")", "Stops the program, or lands in the nearest catch, when cond is false."],
+    ["ceil", "ceil(x: float) -> float", "Rounds up."],
+    ["clock", "clock(fmt = \"%Y-%m-%d %H:%M:%S\", at = now) -> str", "The local time as text in a strftime layout, now or at another moment."],
+    ["cwd", "cwd() -> str", "The current folder."],
+    ["env", "env(name) -> str?", "An environment variable, or nil."],
+    ["exists", "exists(path) -> bool", "Whether something is at that path."],
+    ["exit", "exit(code: int)", "Stops the program with that exit code."],
+    ["fixed", "fixed(x: float, digits: int) -> str", "A float as text with that many digits after the point."],
+    ["float", "float(x) -> float", "An int as a float, or text like \"2.5\" read as a number."],
+    ["floor", "floor(x: float) -> float", "Rounds down."],
+    ["http", "http(method, url, body = \"\", headers: [str] = []) -> str", "Sends the request through curl and returns the body; status() has the code."],
+    ["input", "input(prompt = \"\") -> str", "Prints the prompt, reads one line, drops the newline. Empty at end of input."],
+    ["int", "int(x) -> int", "A float truncated, a bool as 0 or 1, or text like \"42\" read as a number; bad text stops the program."],
+    ["is_dir", "is_dir(path) -> bool", "Whether the path is a folder."],
+    ["json_parse", "json_parse(text) -> Json", "Text to a Json value, or a throw naming what was wrong."],
+    ["json_quote", "json_quote(s) -> str", "A string as a JSON string literal."],
+    ["len", "len(x) -> int", "Items in a list, dict or set, or characters in a string."],
+    ["list_dir", "list_dir(path) -> [str]", "The names inside a folder, sorted; empty when it cannot be read."],
+    ["max", "max(a, b)", "The larger of two ints or two floats."],
+    ["min", "min(a, b)", "The smaller of two ints or two floats."],
+    ["mkdir", "mkdir(path) -> bool", "Makes a folder; true if it exists afterwards."],
+    ["parse_time", "parse_time(text, layout = \"%Y-%m-%d\") -> float?", "Text to seconds since 1970, or nil when it does not fit the layout."],
+    ["pow", "pow(x: float, y: float) -> float", "x to the power y."],
+    ["print", "print(a, b, ...)", "Prints its arguments separated by spaces, then a newline. print() is a blank line."],
+    ["quote", "quote(s) -> str", "Shell-quotes one argument, so run(\"ls \" + quote(name)) is safe."],
+    ["random", "random(lo, hi) -> int, random() -> float", "An int from lo to hi inclusive, or a float from 0 up to 1."],
+    ["read_file", "read_file(path) -> str?", "The whole file, or nil if it cannot be read."],
+    ["read_stdin", "read_stdin() -> str", "Everything on standard input."],
+    ["remove_file", "remove_file(path) -> bool", "Deletes a file; true when it worked."],
+    ["round", "round(x: float) -> float", "Rounds to the nearest whole number."],
+    ["run", "run(cmd) -> str", "Runs a shell command and returns its output; status() has the exit code."],
+    ["sleep", "sleep(seconds: float)", "Waits that long."],
+    ["sqrt", "sqrt(x: float) -> float", "Square root."],
+    ["status", "status() -> int", "The exit code of the last run(), or the HTTP code of the last http()."],
+    ["str", "str(x) -> str", "Any value as text, the way print shows it."],
+    ["time", "time() -> float", "Seconds since 1970, with fractions."],
+    ["url_encode", "url_encode(s) -> str", "a b/c as a%20b%2Fc, for building URLs."],
+    ["write_file", "write_file(path, text) -> bool", "Writes the file; true when it worked."],
+    ["zip", "zip(xs, ys) -> [(X, Y)]", "Pairs two lists as far as the shorter one goes."],
+  ]
+}
+
 fn version() -> str {
-  return "4.13.0"
+  return "4.14.0"
 }

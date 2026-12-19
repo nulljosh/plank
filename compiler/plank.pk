@@ -1,18 +1,21 @@
 # Plank, written in Plank. The road to 5.0 (roadmap.md): this prints LLVM IR and hands it to clang. lexer.pk makes
 # tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, and this file is the
-# command line. embed.pk carries the C runtime.
+# command line. embed.pk carries the C runtime, the help and the `plank doc` table.
 #
-#   plank run compiler/plank.pk tokens file.pk ...   the tokens, one per line, exactly as `plank tokens` prints them
-#   plank run compiler/plank.pk ast file.pk ...      the parse tree, one item per line, exactly as `plank ast` prints it
-#   plank run compiler/plank.pk emit file.pk         the LLVM IR
-#   plank run compiler/plank.pk build file.pk -o x   a native binary; clang links the IR with the runtime
+# It takes what plank.py takes: run, build, emit, test, doc, tokens, ast. Still to come: fmt, repl and check.
 #
 # test.py runs tokens and ast on every .pk in the repo and diffs them, so the two front ends can never drift apart.
-# It also builds and runs every program, and diffs the output.
+# It also builds and runs every program, and diffs the output, and gives both the same command lines.
 import "codegen.pk"
 
+extern fn system(cmd: str) -> int
+
+fn warn(text: str) {
+  run("printf '%s\\n' \(quote(text)) >&2")
+}
+
 fn fail(text: str) {
-  run("printf '%s\\n' \(quote(text)) >&2; exit 1")
+  warn(text)
   exit(1)
 }
 
@@ -36,14 +39,19 @@ fn emit(path: str, src: str) -> str {
   }
 }
 
-# clang turns the IR and the runtime into one binary
-fn build(path: str, src: str, out: str) {
+# clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do
+fn build(path: str, src: str, out: str, static: bool) {
   let ir = emit(path, src)
   let dir = run("mktemp -d").trim()
   write_file(dir + "/prog.ll", ir)
   write_file(dir + "/runtime.c", runtime_c())
   let libs = env("PLANK_LIBS") ?? ""
-  let said = run("clang -O2 -w \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
+  let mac = static and run("uname").trim() == "Darwin"
+  if mac {
+    warn("plank: macOS has no static libc, so --static builds a normal binary here; it works as asked on Linux")
+  }
+  let how = if static and not mac { "-static" } else { "" }
+  let said = run("clang -O2 -w \(how) \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
   let bad = status() != 0
   remove_file(dir + "/prog.ll")
   remove_file(dir + "/runtime.c")
@@ -57,38 +65,119 @@ fn build(path: str, src: str, out: str) {
   }
 }
 
-fn main() {
-  let a = args()
-  if len(a) < 2 or not (a[0] in ["tokens", "ast", "emit", "build"]) or (a[0] == "build" and (len(a) != 4 or a[2] != "-o")) {
-    print("usage: plank run compiler/plank.pk tokens|ast|emit file.pk ... or build file.pk -o out")
+# a source file's text, or stop
+fn source(path: str) -> str {
+  let src = read_file(path)
+  if src == nil {
+    warn("plank: no such file " + path)
     exit(2)
   }
-  if a[0] == "build" or a[0] == "emit" {
-    let src = read_file(a[1])
-    if src == nil {
-      fail("cannot read " + a[1])
-    }
+  return src!
+}
+
+# hello.pk as hello
+fn without_ending(path: str) -> str {
+  let parts = path.split("/")[-1].split(".")
+  if len(parts) < 2 or parts[0] == "" {
+    return path
+  }
+  return path[..len(path) - len(parts[-1]) - 1]
+}
+
+# compile and run, with the terminal's own input and output, and pass on the exit code
+fn run_program(path: str, out: str?, static: bool, passed: [str]) {
+  let src = source(path)
+  let dir = run("mktemp -d").trim()
+  let exe = out ?? dir + "/a.out"
+  build(path, src, exe, static)
+  let at = if "/" in exe { exe } else { "./" + exe }
+  var cmd = quote(at)
+  for p in passed {
+    cmd += " " + quote(p)
+  }
+  let code = system(cmd) % 65536  # a C int: the top half of ours is not its
+  if out == nil {
+    remove_file(exe)
+  }
+  remove_file(dir)
+  exit(if code % 256 == 0 { code / 256 } else { 128 + code % 128 })
+}
+
+# every .pk in the folder is a test; it passes when it exits 0 and prints exactly `ok`
+fn run_tests(folder: str) {
+  let at = if folder.ends_with("/") { folder } else { folder + "/" }
+  let names = list_dir(folder).filter(fn(n) => n.ends_with(".pk") and not n.starts_with("."))
+  if len(names) == 0 {
+    warn("plank test: no .pk files in " + folder)
+    exit(2)
+  }
+  let dir = run("mktemp -d").trim()
+  let exe = dir + "/t.out"
+  let errors = dir + "/errors"
+  var failed = 0
+  for name in names {
+    var wrong = ""
     try {
-      if a[0] == "emit" {
-        print(emit(a[1], src!))
-      } else {
-        build(a[1], src!, a[3])
+      build(at + name, source(at + name), exe, false)
+      let got = run("\(quote(exe)) 2>\(quote(errors))").trim()
+      let code = status()
+      if code != 0 or got != "ok" {
+        let said = (read_file(errors) ?? "").trim()
+        wrong = if said != "" { said } else if got != "" { got } else { "exit \(code)" }
       }
     } catch err {
-      fail(err)
+      wrong = err
     }
+    if wrong == "" {
+      print("ok   " + at + name)
+    } else {
+      failed += 1
+      print("FAIL " + at + name + "\n     " + wrong.replace("\n", "\n     "))
+    }
+  }
+  remove_file(exe)
+  remove_file(errors)
+  remove_file(dir)
+  print("\(len(names) - failed) of \(len(names)) passed")
+  exit(if failed > 0 { 1 } else { 0 })
+}
+
+# plank doc: every built-in in one line; plank doc name: one of them in full
+fn show_docs(names: [str]) {
+  let table = docs_table()
+  if len(names) == 0 {
+    let width = table.map(fn(d) => len(d[1])).max()!
+    for d in table {
+      var sig = d[1]
+      while len(sig) < width {
+        sig += " "
+      }
+      print(sig + "  " + d[2])
+    }
+    print("\nMethods on strings, lists, dicts, sets, Json and Result are in docs/SPEC.md at github.com/nulljosh/plank.")
     return
   }
-  for path in a[1..] {
-    print("== " + path)
-    let src = read_file(path)
-    if src == nil {
-      print("cannot read " + path)
-      exit(2)
+  var bad = 0
+  for name in names {
+    let found = table.filter(fn(d) => d[0] == name)
+    if len(found) == 0 {
+      warn("plank doc: no built-in called " + name)
+      bad = 1
+    } else {
+      print(found[0][1] + "\n  " + found[0][2])
     }
+  }
+  exit(bad)
+}
+
+# plank tokens, plank ast: what the lexer and the parser made of each file
+fn show_front(what: str, paths: [str]) {
+  for path in paths {
+    print("== " + path)
+    let src = source(path)
     try {
-      let toks = lex(src!)
-      if a[0] == "tokens" {
+      let toks = lex(src)
+      if what == "tokens" {
         for t in toks {
           print(dump(t))
         }
@@ -98,8 +187,75 @@ fn main() {
         }
       }
     } catch err {
-      print(path + ":" + err)
-      exit(1)
+      fail(path + ":" + err)
     }
+  }
+}
+
+fn main() {
+  let a = args()
+  if len(a) == 0 or a[0] in ["-h", "--help"] {
+    print(help_text())
+    return
+  }
+  match a[0] {
+    "--version" {
+      print("plank " + version())
+      return
+    }
+    "doc" {
+      show_docs(a[1..])
+      return
+    }
+    "tokens", "ast" {
+      show_front(a[0], a[1..])
+      return
+    }
+    "fmt", "repl", "check" {
+      warn("plank: \(a[0]) is not in the native plank yet, use plank.py")
+      exit(2)
+    }
+    else { }
+  }
+  let named = a[0] in ["run", "build", "emit", "test"]
+  let cmd = if named { a[0] } else { "run" }
+  let given = if named { a[1..] } else { a }
+  if cmd == "test" {
+    run_tests(if len(given) > 0 { given[0] } else { "tests" })
+  }
+  if len(given) == 0 {
+    warn("plank: need a .pk file")
+    exit(2)
+  }
+  let static = "--static" in given
+  let words = given.filter(fn(w) => w != "--static")
+  var out: str? = nil
+  let passed = none()
+  var i = 1
+  while i < len(words) {
+    if words[i] != "-o" {
+      passed.append(words[i])
+    } else if i + 1 < len(words) {
+      i += 1
+      out = words[i]
+    } else {
+      warn("plank: -o needs a name after it")
+      exit(2)
+    }
+    i += 1
+  }
+  let path = words[0]
+  try {
+    if cmd == "emit" {
+      print(emit(path, source(path)))
+    } else if cmd == "build" {
+      let exe = out ?? without_ending(path)
+      build(path, source(path), exe, static)
+      print(exe)
+    } else {
+      run_program(path, out, static, passed)
+    }
+  } catch err {
+    fail(err)
   }
 }
