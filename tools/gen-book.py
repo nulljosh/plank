@@ -348,8 +348,10 @@ def pdf():
     try:
         for _ in range(2):  # the first pass finds the pages, the second prints their numbers
             open(draft, "w").write(page(pages or {"": 0}))
-            subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=4000",
-                            f"--print-to-pdf={os.path.join(ROOT, PDF)}", f"http://127.0.0.1:{srv.server_port}/book/print.html"], check=True, capture_output=True)
+            # its own profile each time: a second Chrome on the same one quits, and that left the first pass, all question marks, as the book
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+                subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=4000", f"--user-data-dir={profile}",
+                                f"--print-to-pdf={os.path.join(ROOT, PDF)}", f"http://127.0.0.1:{srv.server_port}/book/print.html"], check=True, capture_output=True)
             if not pages:
                 got = subprocess.run(["uv", "run", "-q", "--no-project", "--with", "pypdf", "python", "-c", PAGES, PDF], check=True, capture_output=True, text=True)
                 pages = json.loads(got.stdout)
