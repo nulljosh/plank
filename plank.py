@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "4.15.0"
+VERSION = "4.16.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -2474,7 +2474,7 @@ class Codegen:
         self.uses_result = uses_result  # and Result<T>
         self.modules = set(modules)  # import aliases: x.parse(), x.Point
         self.files = files or [file or name]  # what runtime errors call each source file: the path you typed
-        self.module = ir.Module(name=name)
+        self.module = ir.Module(name=name, context=ir.Context())  # its own struct names: the repl builds many programs
         self.module.triple = TRIPLE
         self.fns = {}       # name or Struct.method -> Sig
         self.generics = {}  # name -> Fn with type parameters, instantiated per call
@@ -5578,7 +5578,8 @@ def check_files(paths):
         try:
             broke += check_file(path)
         except PlankError as err:
-            print(f"{err.file or path}:{err.line}: {err}", file=sys.stderr)
+            where, line = (err.file, err.line) if getattr(err, "file", None) else locate(err.line, [path])
+            print(f"{where}:{line}: {err}", file=sys.stderr)
             return 1
         except FileNotFoundError:
             print(f"plank: no such file {path}", file=sys.stderr)

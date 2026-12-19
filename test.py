@@ -5,7 +5,7 @@ fails = 0
 # every example and app, diffed against its .out; every tests/*.pk must print ok.
 # Then all of it again with the collector running every 4KB, so a missed root shows up here and not in a user's program.
 programs = sorted(glob.glob("examples/*.pk")) + sorted(glob.glob("apps/*.pk")) + sorted(glob.glob("tests/*.pk"))
-jobs = [(src, env_name, env) for env_name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"})) for src in programs]
+rounds = [[(src, env_name, env) for src in programs] for env_name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"}))]
 
 def run_one(job):
     src, env_name, env = job
@@ -14,12 +14,14 @@ def run_one(job):
     ok = got.returncode == 0 and got.stdout == want
     return ok, ("ok   " if ok else "FAIL ") + src + env_name + ("" if ok else "\n" + got.stdout + got.stderr)
 
-# every program compiles and links on its own, so they run side by side; the output keeps the list's order
+# every program compiles and links on its own, so they run side by side; the output keeps the list's order. One round
+# ends before the next starts: some programs keep a scratch file in /tmp, and two copies at once would share it
 from concurrent.futures import ThreadPoolExecutor
 with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-    for ok, line in pool.map(run_one, jobs):
-        fails += not ok
-        print(line)
+    for jobs in rounds:
+        for ok, line in pool.map(run_one, jobs):
+            fails += not ok
+            print(line)
 
 # bad programs fail with a line number, not a traceback, at compile time and at run time
 BAD = [
@@ -267,7 +269,9 @@ def self_error(job):
     return want, state, state in ("refused", 1) and want in got, got
 
 with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-    ran = list(pool.map(self_program, enumerate([(p, e) for p in programs for e in ({}, {"PLANK_GC": "4000"})])))
+    ran = []
+    for env in ({}, {"PLANK_GC": "4000"}):  # a round at a time, as above
+        ran += pool.map(self_program, enumerate([(p, env) for p in programs], len(ran)))
     bad = list(pool.map(self_error, enumerate(BAD)))
 wrong = [(src, state, got) for src, state, ok, got in ran if not ok] + [("error" + want, state, got) for want, state, ok, got in bad if not ok]
 print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk compiles {len(programs)} programs, twice, and gets {len(BAD)} errors right")
@@ -287,6 +291,7 @@ at = lambda name: os.path.join(box, name)
 lines = [["run", at("echo.pk"), "7", "a b", "it's"], [at("echo.pk"), "0", "-x"], ["run", at("echo.pk"), "5", "-o", at("kept")], ["run", at("crash.pk")],
          ["run", at("unknown.pk")], ["run", "nope.pk"], ["run"], ["emit"], ["build", "nope.pk"], ["build", at("crash.pk")], ["build", at("crash.pk"), "--static", "-o", at("still")],
          ["test", at("all")], ["test", at("all/")], ["test", at("empty")], ["test", at("none")], ["doc"], ["doc", "sleep"], ["doc", "nope", "run"],
+         ["check", "tests/contracts.pk", "examples/contracts.pk"], ["check", odd], ["check", at("crash.pk")], ["check", at("unknown.pk")], ["check", "nope.pk"], ["check"],
          ["fmt", "--check"], ["fmt", "nope.pk"], ["tokens", "nope.pk"], ["ast", at("crash.pk")], ["--version"], ["--help"], []]
 def both(line):
     return [(r.returncode, r.stdout, r.stderr) for r in (subprocess.run([exe] + line, input="typed\n", capture_output=True, text=True) for exe in ("./plank", selfc))]
@@ -295,6 +300,18 @@ print(("FAIL " if differ else "ok   ") + f"compiler/plank.pk answers {len(lines)
 for line, old, new in differ:
     print(f"  {line}\n    plank.py {old}\n    plank.pk {new}")
 if differ:
+    sys.exit(1)
+
+# and a conversation: a struct, an error at each stage, a block over several lines, the end of input with and without exit
+talks = [script, "", "exit\n", "1 + 1",
+         "var x = 1\nx += 2\nx == 3\n\nfor i in 0..2 {\n  print(i)\n}\nstruct P {\n  x: int\n}\nlet p = P(4)\np.x = 8\np\n[1][5]\nthrow \"no\"\n\"h\u00e9 \\(x)\"\nfn bad( {\n}\n}\nquit\nx\n"]
+heard = [[(r.returncode, r.stdout, r.stderr) for r in (subprocess.run([exe, "repl"], input=t, capture_output=True, text=True) for exe in ("./plank", selfc))] for t in talks]
+ok = all(a == b for a, b in heard) and "P(x: 8)" in heard[-1][0][1]
+print(("ok   " if ok else "FAIL ") + f"compiler/repl.pk holds {len(talks)} conversations like plank.py")
+if not ok:
+    for a, b in heard:
+        if a != b or "P(x: 8)" not in heard[-1][0][1]:
+            print("plank.py", a, "\nplank.pk", b)
     sys.exit(1)
 
 # plank fmt, on files that need it: every .pk with its indents gone, blank lines doubled, comments dropped in and short
