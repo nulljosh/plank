@@ -1,0 +1,501 @@
+# plank fmt, a port of plank.py's Fmt: the tree back out as source, laid out like the examples. Comments and single
+# blank lines survive by line number. test.py wants the same text from both, for every file in the repo.
+import "parser.pk"
+
+# the last source line a node touches, closing braces included
+fn span_end(a: Ast) -> int {
+  var end = max(a.line, a.end)
+  for k in a.kids {
+    end = max(end, span_end(k))
+  }
+  return end
+}
+
+fn pad(n: int) -> str {
+  var out = ""
+  for i in 0..n {
+    out += " "
+  }
+  return out
+}
+
+fn is_if(a: Ast) -> bool {
+  return a.kind in ["If", "IfLet"]
+}
+
+# a match used as a value: the parser wraps it in a closure called on the spot
+fn is_match_value(x: Ast) -> bool {
+  if x.kind != "CallValue" or len(x.kids[1].kids) > 0 or x.kids[0].kind != "Lambda" {
+    return false
+  }
+  let l = x.kids[0].kids
+  return len(l[0].kids) == 0 and l[1].kind != "s" and len(l[2].kids) == 1 and l[2].kids[0].kind == "Match"
+}
+
+fn names_of(a: Ast) -> str {
+  return a.kids.map(fn(k) => k.text).join(", ")
+}
+
+struct Fmt {
+  comments: [Tok]
+  lines: [str] = []
+  seen: int = 0
+
+  # how many comments are already out
+
+  fn program(items: [Ast]) -> str {
+    var prev = 0
+    for it in items {
+      if prev > 0 {
+        self.lines.append("")
+      }
+      self.leading(it.line, 0, prev, false)
+      self.item(it, 0)
+      prev = span_end(it)
+    }
+    self.leading(1000000000, 0, prev, true)
+    while len(self.lines) > 0 and self.lines[-1] == "" {
+      self.lines.pop()
+    }
+    return self.lines.join("\n") + "\n"
+  }
+
+  # -- comments and blank lines
+  # every comment that sits before line, and one blank line where the source had any. Returns the new prev
+  fn leading(line: int, indent: int, before: int, gap: bool) -> int {
+    var prev = before
+    while self.seen < len(self.comments) and self.comments[self.seen].line < line {
+      let c = self.comments[self.seen]
+      self.seen += 1
+      if gap and prev > 0 and c.line - prev > 1 {
+        self.lines.append("")
+      }
+      self.lines.append(pad(indent) + c.text)
+      prev = c.line
+    }
+    if gap and prev > 0 and line - prev > 1 and line < 1000000000 {
+      self.lines.append("")
+    }
+    return prev
+  }
+
+  fn emit(indent: int, text: str, line: int) {
+    var tail = ""
+    if self.seen < len(self.comments) and self.comments[self.seen].line == line {
+      tail = "  " + self.comments[self.seen].text
+      self.seen += 1
+    }
+    self.lines.append(pad(indent) + text + tail)
+  }
+
+  # -- declarations
+  fn item(it: Ast, indent: int) {
+    let k = it.kids
+    if it.kind == "Import" {
+      let alias = if k[1].kind == "s" { " as " + k[1].text } else { "" }
+      self.emit(indent, "import " + show(k[0].text) + alias, it.line)
+      return
+    }
+    if it.kind == "Fn" {
+      self.fn_(it, indent)
+      return
+    }
+    let is_struct = it.kind == "Struct"
+    let word = if is_struct { "struct" } else { "enum" }
+    self.emit(indent, "\(word) \(k[0].text)\(self.tparams(if is_struct { k[4] } else { k[3] })) {", it.line)
+    var prev = it.line
+    if is_struct {
+      for f in k[1].kids {
+        self.lines.append(pad(indent + 2) + self.param(f, k[2], indent + 2))
+      }
+    } else {
+      let row = none()
+      var row_line = 0
+      for c in k[1].kids {
+        let fields = c.kids[1].kids.map(fn(f) => f.kids[0].text + ": " + f.kids[1].text)
+        if len(row) > 0 and c.line != row_line {  # cases that shared a line in the source stay together
+          self.lines.append(pad(indent + 2) + row.join(", "))
+          while len(row) > 0 {
+            row.pop()
+          }
+        }
+        row.append(c.kids[0].text + (if len(fields) > 0 { "(" + fields.join(", ") + ")" } else { "" }))
+        row_line = c.line
+      }
+      if len(row) > 0 {
+        self.lines.append(pad(indent + 2) + row.join(", "))
+      }
+    }
+    for m in (if is_struct { k[3] } else { k[2] }).kids {
+      if m.line - prev <= 1 {  # always one blank line before a method, never two
+        self.lines.append("")
+      }
+      self.leading(m.line, indent + 2, prev, true)
+      self.fn_(m, indent + 2)
+      prev = span_end(m)
+    }
+    self.leading(it.end, indent + 2, prev, false)
+    self.lines.append(pad(indent) + "}")
+  }
+
+  fn tparams(t: Ast) -> str {
+    return if len(t.kids) > 0 { "<" + names_of(t) + ">" } else { "" }
+  }
+
+  # name: type = default, for a parameter or a field. A closure's parameter may have no type
+  fn param(p: Ast, defaults: Ast, indent: int) -> str {
+    var out = p.kids[0].text
+    if p.kids[1].kind == "s" {
+      out += ": " + p.kids[1].text
+    }
+    var i = 0
+    while i < len(defaults.kids) {
+      if defaults.kids[i].text == p.kids[0].text {
+        out += " = " + self.expr(defaults.kids[i + 1], indent)
+      }
+      i += 2
+    }
+    return out
+  }
+
+  fn params(ps: Ast, defaults: Ast, indent: int) -> str {
+    return ps.kids.map(fn(p) => self.param(p, defaults, indent)).join(", ")
+  }
+
+  fn fn_(f: Ast, indent: int) {
+    let k = f.kids
+    let ret = if k[2].text != "void" { " -> " + k[2].text } else { "" }
+    let head = "fn \(k[0].text)\(self.tparams(k[5]))(\(self.params(k[1], k[4], indent)))\(ret)"
+    if k[6].text == "true" {
+      self.emit(indent, "extern " + head, f.line)
+      return
+    }
+    let terms = k[9].kids
+    let word = if k[7].text == "true" { "tool " } else { "" }
+    let brace = k[3].line
+    self.emit(indent, word + head + (if len(terms) > 0 { "" } else { " {" }), f.line)
+    var prev = f.line
+    for t in terms {
+      let line = int(t.kids[1].text)
+      prev = self.leading(line, indent + 2, prev, false)
+      self.emit(indent + 2, "\(t.kids[0].text) { \(self.expr(t.kids[2], indent + 2)) }", line)
+    }
+    if len(terms) > 0 {
+      self.leading(brace, indent + 2, prev, false)
+      self.emit(indent, "{", brace)
+    }
+    self.block(k[3], indent + 2, brace)
+    self.lines.append(pad(indent) + "}")
+  }
+
+  # -- statements
+  fn block(stmts: Ast, indent: int, opened: int) {
+    var prev = opened
+    for st in stmts.kids {
+      self.leading(st.line, indent, prev, true)
+      self.stmt(st, indent)
+      prev = span_end(st)
+    }
+    self.leading(if stmts.end > 0 { stmts.end } else { prev }, indent, prev, false)
+  }
+
+  # `{ stmt }` on one line, when the source had it that way and it is one simple statement
+  fn inline_block(stmts: Ast, line: int) -> str? {
+    if len(stmts.kids) == 0 {
+      return "{ }"
+    }
+    let st = stmts.kids[0]
+    if len(stmts.kids) > 1 or st.line != line or span_end(st) != line or st.kind in ["If", "IfLet", "While", "WhileLet", "For", "ForIn", "Try", "Match"] {
+      return nil
+    }
+    let keep = self.lines
+    self.lines = none()
+    self.stmt(st, 0)
+    let text = self.lines[0]
+    self.lines = keep
+    return "{ " + text + " }"
+  }
+
+  fn body(stmts: Ast, indent: int, head: str, line: int) {
+    if let one = self.inline_block(stmts, line) {
+      self.emit(indent, head + " " + one, line)
+      return
+    }
+    self.emit(indent, head + " {", line)
+    self.block(stmts, indent + 2, line)
+    self.lines.append(pad(indent) + "}")
+  }
+
+  fn stmt(x: Ast, indent: int) {
+    let k = x.kids
+    match x.kind {
+      "LetTuple" { self.emit(indent, "\(self.binder(k[2])) (\(names_of(k[0]))) = \(self.expr(k[1], indent))", x.line) }
+      "Let" {
+        let ty = if k[1].kind == "s" { ": " + k[1].text } else { "" }
+        self.emit(indent, "\(self.binder(k[3])) \(k[0].text)\(ty) = \(self.expr(k[2], indent))", x.line)
+      }
+      "Assign" {
+        let target = self.expr(k[0], indent)
+        let val = if x.text == "" { k[1] } else { k[1].kids[2] }
+        self.emit(indent, "\(target) \(if x.text == "" { "=" } else { x.text }) \(self.expr(val, indent))", x.line)
+      }
+      "ExprStmt" { self.emit(indent, self.expr(k[0], indent), x.line) }
+      "Return" { self.emit(indent, "return" + (if k[0].kind == "r" { "" } else { " " + self.expr(k[0], indent) }), x.line) }
+      "Throw" { self.emit(indent, "throw " + self.expr(k[0], indent), x.line) }
+      "Break" { self.emit(indent, "break", x.line) }
+      "Continue" { self.emit(indent, "continue", x.line) }
+      "If", "IfLet" { self.if_(x, indent) }
+      "While" { self.body(k[1], indent, "while " + self.expr(k[0], indent), x.line) }
+      "WhileLet" { self.body(k[2], indent, "while let \(k[0].text) = \(self.expr(k[1], indent))", x.line) }
+      "For" { self.body(k[3], indent, "for \(k[0].text) in \(self.expr(k[1], indent))..\(self.expr(k[2], indent))", x.line) }
+      "ForIn" {
+        let second = if k[3].kind == "s" { ", " + k[3].text } else { "" }
+        self.body(k[2], indent, "for \(k[0].text)\(second) in \(self.expr(k[1], indent))", x.line)
+      }
+      "Try" {
+        self.emit(indent, "try {", x.line)
+        self.block(k[0], indent + 2, x.line)
+        self.lines.append(pad(indent) + "} catch \(k[1].text) {")
+        self.block(k[2], indent + 2, k[0].end)
+        self.lines.append(pad(indent) + "}")
+      }
+      "Match" { self.match_(x, indent, false) }
+      else { throw "\(x.line): plank fmt does not know how to print \(x.kind)" }
+    }
+  }
+
+  fn binder(mutable: Ast) -> str {
+    return if mutable.text == "true" { "var" } else { "let" }
+  }
+
+  # "if x" or "if let a = x", then what runs if so, then what runs if not
+  fn if_parts(x: Ast, indent: int) -> (str, Ast, Ast) {
+    if x.kind == "IfLet" {
+      return ("if let \(x.kids[0].text) = \(self.expr(x.kids[1], indent))", x.kids[2], x.kids[3])
+    }
+    return ("if " + self.expr(x.kids[0], indent), x.kids[1], x.kids[2])
+  }
+
+  fn if_(x: Ast, indent: int) {
+    let (head, then, other) = self.if_parts(x, indent)
+    if len(other.kids) == 0 {
+      self.body(then, indent, head, x.line)
+      return
+    }
+    if span_end(x) == x.line {
+      if let whole = self.inline_if(x) {
+        self.emit(indent, whole, x.line)
+        return
+      }
+    }
+    let chained = len(other.kids) == 1 and is_if(other.kids[0])
+    let one = self.inline_block(then, x.line)
+    let two = if chained { nil } else { self.inline_block(other, x.line) }
+    if one != nil and two != nil {
+      self.emit(indent, "\(head) \(one!) else \(two!)", x.line)
+      return
+    }
+    self.emit(indent, head + " {", x.line)
+    self.block(then, indent + 2, x.line)
+    if chained {
+      let keep = len(self.lines)
+      self.if_(other.kids[0], indent)
+      self.lines[keep] = pad(indent) + "} else " + self.lines[keep].trim()
+      return
+    }
+    self.lines.append(pad(indent) + "} else {")
+    self.block(other, indent + 2, if other.line > 0 { other.line } else { then.end })
+    self.lines.append(pad(indent) + "}")
+  }
+
+  # a whole if / else if / else chain as one line, or nil if any part cannot be inline
+  fn inline_if(x: Ast) -> str? {
+    let (head, then, other) = self.if_parts(x, 0)
+    let one = self.inline_block(then, x.line)
+    if one == nil or len(other.kids) == 0 {
+      return if one == nil { nil } else { "\(head) \(one!)" }
+    }
+    let rest = if len(other.kids) == 1 and is_if(other.kids[0]) { self.inline_if(other.kids[0]) } else { self.inline_block(other, x.line) }
+    return if rest == nil { nil } else { "\(head) \(one!) else \(rest!)" }
+  }
+
+  fn pattern(p: Ast, indent: int) -> str {
+    if p.kind != "<" {
+      return self.expr(p, indent)
+    }
+    return "." + p.kids[0].text + (if len(p.kids[1].kids) > 0 { "(" + names_of(p.kids[1]) + ")" } else { "" })
+  }
+
+  fn patterns(arm: Ast, indent: int) -> str {
+    return arm.kids[0].kids.map(fn(p) => self.pattern(p, indent)).join(", ")
+  }
+
+  fn match_(m: Ast, indent: int, as_value: bool) {
+    self.emit(indent, "match \(self.expr(m.kids[0], indent)) {", m.line)
+    var prev = m.line
+    let arms = m.kids[1].kids.map(fn(a) => a)
+    if m.kids[2].kind == "[" {
+      arms.append(from(pair(nada(), m.kids[2]), m.kids[2].line))
+    }
+    for arm in arms {
+      let body = arm.kids[1]
+      prev = self.leading(arm.line, indent + 2, prev, true)
+      let head = if arm.kids[0].kind == "r" { "else" } else { self.patterns(arm, indent + 2) }
+      if as_value {
+        self.lines.append(pad(indent + 2) + "\(head) { \(self.expr(body.kids[0].kids[0], indent + 2)) }")
+      } else {
+        self.body(body, indent + 2, head, arm.line)
+      }
+      prev = max(prev, body.end)
+      for st in body.kids {
+        prev = max(prev, span_end(st))
+      }
+    }
+    self.leading(m.end, indent + 2, prev, false)
+    self.lines.append(pad(indent) + "}")
+  }
+
+  # -- expressions: text, with parentheses only where the tree needs them
+  fn prec(x: Ast) -> int {
+    return if x.kind == "Binary" { prec_of(x.kids[0].text) } else if x.kind == "Unary" { 14 } else { 100 }
+  }
+
+  fn wrap(x: Ast, indent: int, limit: int) -> str {
+    let text = self.expr(x, indent)
+    return if self.prec(x) < limit or x.kind in ["IfExpr", "IfLetExpr", "Lambda"] or is_match_value(x) { "(" + text + ")" } else { text }
+  }
+
+  # the thing left of a . or a [
+  fn base(x: Ast, indent: int) -> str {
+    return self.wrap(x, indent, 100)
+  }
+
+  fn side(op: str, child: Ast, is_left: bool, indent: int, limit: int) -> str {
+    let inner = if child.kind == "Binary" { child.kids[0].text } else { "" }
+    let keep = inner == "??" or (op == "or" and inner == "and") or (op == "in" and inner != "" and is_left)
+    return self.wrap(child, indent, if keep { 100 } else { limit })
+  }
+
+  # what goes between ( ) or [ ], one to a line if the source spread them out
+  fn args(args: Ast, labels: Ast, indent: int) -> str {
+    let xs = args.kids
+    let spread = len(xs) > 1 and xs[0].line != xs[-1].line
+    let inner = if spread { indent + 2 } else { indent }  # one big argument sits at the call's own level
+    let parts = none()
+    for i, a in xs {
+      let label = if i < len(labels.kids) and labels.kids[i].kind == "s" { labels.kids[i].text + ": " } else { "" }
+      parts.append(label + self.expr(a, inner))
+    }
+    return self.spread_out(parts, spread, indent)
+  }
+
+  fn spread_out(parts: [str], spread: bool, indent: int) -> str {
+    if not spread {
+      return parts.join(", ")
+    }
+    return "\n" + parts.map(fn(p) => pad(indent + 2) + p).join(",\n") + ",\n" + pad(indent)
+  }
+
+  fn expr(x: Ast, indent: int) -> str {
+    let k = x.kids
+    match x.kind {
+      "Num", "Bool", "Name" { return k[0].text }
+      "Str" { return show(k[0].text) }
+      "Interp" {
+        var out = ""
+        for part in k[0].kids {
+          out += if part.kind == "Str" { show(part.kids[0].text)[1..-1] } else { "\\(" + self.expr(part, indent) + ")" }
+        }
+        return "\"" + out + "\""
+      }
+      "Nil" { return "nil" }
+      "Tuple" { return "(" + k[0].kids.map(fn(i) => self.expr(i, indent)).join(", ") + ")" }
+      "Unary" {
+        # not (a in b) keeps its parens
+        return if k[0].text == "-" { "-" + self.wrap(k[1], indent, 14) } else { "not " + self.wrap(k[1], indent, 100) }
+      }
+      "Binary" {
+        let op = k[0].text
+        let p = prec_of(op)
+        return "\(self.side(op, k[1], true, indent, p)) \(op) \(self.side(op, k[2], false, indent, p + 1))"
+      }
+      "Call" { return "\(k[0].text)(\(self.args(k[1], k[2], indent)))" }
+      "CallValue" { return if is_match_value(x) { self.match_value(k[0].kids[2].kids[0], indent) } else { "\(self.base(k[0], indent))(\(self.args(k[1], nada(), indent)))" } }
+      "Method" { return "\(self.base(k[0], indent)).\(k[1].text)(\(self.args(k[2], k[3], indent)))" }
+      "OptChain" {
+        let call = if k[2].kind == "[" { "(" + self.args(k[2], k[3], indent) + ")" } else { "" }
+        return "\(self.base(k[0], indent))?.\(k[1].text)\(call)"
+      }
+      "Field" {
+        let name = k[1].text
+        return self.base(k[0], indent) + "." + (if name.matches("^_[0-9]+$") { name[1..] } else { name })
+      }
+      "Index" { return "\(self.base(k[0], indent))[\(self.expr(k[1], indent))]" }
+      "Slice" {
+        let a = if k[1].kind == "r" { "" } else { self.expr(k[1], indent) }
+        let b = if k[2].kind == "r" { "" } else { self.expr(k[2], indent) }
+        return "\(self.base(k[0], indent))[\(a)..\(b)]"
+      }
+      "Unwrap" { return self.base(k[0], indent) + "!" }
+      "ResultTry" { return self.base(k[0], indent) + "?" }
+      "List" { return "[" + self.args(k[0], nada(), indent) + "]" }
+      "Dict" {
+        let keys = k[0].kids
+        if len(keys) == 0 {
+          return "[:]"
+        }
+        let parts = none()
+        for i, key in keys {
+          parts.append(self.expr(key, indent + 2) + ": " + self.expr(k[1].kids[i], indent + 2))
+        }
+        return "[" + self.spread_out(parts, len(keys) > 1 and keys[0].line != keys[-1].line, indent) + "]"
+      }
+      "IfExpr" {
+        let text = "if \(self.expr(k[0], indent)) { \(self.expr(k[1], indent)) } else { \(self.expr(k[2], indent)) }"
+        return if k[2].kind in ["IfExpr", "IfLetExpr"] { text.replace("else { if ", "else if ").replace(" } }", " }") } else { text }
+      }
+      "IfLetExpr" { return "if let \(k[0].text) = \(self.expr(k[1], indent)) { \(self.expr(k[2], indent)) } else { \(self.expr(k[3], indent)) }" }
+      "Lambda" { return self.lambda_(x, indent) }
+      else { throw "\(x.line): plank fmt does not know how to print \(x.kind)" }
+    }
+  }
+
+  fn match_value(m: Ast, indent: int) -> str {
+    if span_end(m) == m.line {  # written on one line, printed on one line
+      let arms = m.kids[1].kids.map(fn(a) => "\(self.patterns(a, indent)) { \(self.expr(a.kids[1].kids[0].kids[0], indent)) }")
+      if m.kids[2].kind == "[" {
+        arms.append("else { \(self.expr(m.kids[2].kids[0].kids[0], indent)) }")
+      }
+      return "match \(self.expr(m.kids[0], indent)) { \(arms.join(" ")) }"
+    }
+    let keep = self.lines
+    self.lines = none()
+    self.match_(m, indent, true)
+    let text = self.lines.join("\n").trim()
+    self.lines = keep
+    return text
+  }
+
+  fn lambda_(x: Ast, indent: int) -> str {
+    let k = x.kids
+    let body = k[2].kids
+    let head = "fn(\(self.params(k[0], table(noasts()), indent)))"
+    let typed = k[1].kind == "s"
+    if not typed and len(body) == 1 and body[0].kind == "Return" and body[0].kids[0].kind != "r" and body[0].line == x.line {
+      return "\(head) => \(self.expr(body[0].kids[0], indent))"
+    }
+    let ret = if typed and k[1].text != "void" { " -> " + k[1].text } else { "" }
+    let keep = self.lines
+    self.lines = none()
+    self.block(k[2], indent + 2, x.line)
+    let inner = self.lines.join("\n")
+    self.lines = keep
+    return "\(head)\(ret) {\n\(inner)\n\(pad(indent))}"
+  }
+}
+
+fn format(src: str) -> str {
+  let notes: [Tok] = []
+  let items = Parser(lex(src, 1, notes)).program()
+  return Fmt(notes).program(items)
+}

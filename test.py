@@ -287,7 +287,7 @@ at = lambda name: os.path.join(box, name)
 lines = [["run", at("echo.pk"), "7", "a b", "it's"], [at("echo.pk"), "0", "-x"], ["run", at("echo.pk"), "5", "-o", at("kept")], ["run", at("crash.pk")],
          ["run", at("unknown.pk")], ["run", "nope.pk"], ["run"], ["emit"], ["build", "nope.pk"], ["build", at("crash.pk")], ["build", at("crash.pk"), "--static", "-o", at("still")],
          ["test", at("all")], ["test", at("all/")], ["test", at("empty")], ["test", at("none")], ["doc"], ["doc", "sleep"], ["doc", "nope", "run"],
-         ["tokens", "nope.pk"], ["ast", at("crash.pk")], ["--version"], ["--help"], []]
+         ["fmt", "--check"], ["fmt", "nope.pk"], ["tokens", "nope.pk"], ["ast", at("crash.pk")], ["--version"], ["--help"], []]
 def both(line):
     return [(r.returncode, r.stdout, r.stderr) for r in (subprocess.run([exe] + line, input="typed\n", capture_output=True, text=True) for exe in ("./plank", selfc))]
 differ = [(line, *got) for line, got in ((line, both(line)) for line in lines) if got[0] != got[1]]
@@ -295,6 +295,48 @@ print(("FAIL " if differ else "ok   ") + f"compiler/plank.pk answers {len(lines)
 for line, old, new in differ:
     print(f"  {line}\n    plank.py {old}\n    plank.pk {new}")
 if differ:
+    sys.exit(1)
+
+# plank fmt, on files that need it: every .pk with its indents gone, blank lines doubled, comments dropped in and short
+# blocks pulled onto one line. Some stop parsing, and then both have to say the same thing
+import random
+random.seed(1)
+def mess(src):
+    out, lines, i = [], src.split("\n"), 0
+    while i < len(lines):
+        line, plain = lines[i].strip(), '"' not in lines[i] and "#" not in lines[i]
+        if random.random() < 0.15:
+            out.append(random.choice(["", "", "# note"]))
+        if plain and line.endswith("{") and i + 2 < len(lines) and lines[i + 2].strip() == "}" and "#" not in lines[i + 1] and random.random() < 0.6:
+            line, i = f"{line} {lines[i + 1].strip()} }}", i + 2
+        if plain and line and random.random() < 0.1:
+            line += "  # tail"
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+def tidy(job):
+    i, src = job
+    out = []
+    for which, exe in (("py", os.path.abspath("plank")), ("pk", selfc)):
+        home = os.path.join(box, which)
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, f"{i}.pk"), "w") as f:
+            f.write(src)
+        ran = subprocess.run([exe, "fmt", f"{i}.pk"], cwd=home, capture_output=True, text=True)
+        out.append((ran.returncode, ran.stdout, ran.stderr, open(os.path.join(home, f"{i}.pk")).read()))
+    return out
+messy = [(f"{n}-{i}", mess(open(p).read())) for i, p in enumerate(files) if not p.endswith("embed.pk") for n in range(2)]
+with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+    tidied = list(pool.map(tidy, messy))
+differ = [(name, old, new) for (name, _), (old, new) in zip(messy, tidied) if old != new]
+refused = sum(old[0] != 0 for old, _ in tidied)
+ok = not differ and refused < len(messy) / 4
+print(("ok   " if ok else "FAIL ") + f"compiler/fmt.pk tidies {len(messy)} messy files like plank.py ({refused} refused by both)")
+for name, old, new in differ[:4]:
+    import difflib
+    print(name, old[:3], new[:3])
+    print("\n".join(list(difflib.unified_diff(old[3].split("\n"), new[3].split("\n"), "plank.py", "fmt.pk", lineterm=""))[:20]))
+if not ok:
     sys.exit(1)
 
 # the fixed point: plank.py builds plank.pk, that builds plank.pk, and that one writes the same IR the first did
