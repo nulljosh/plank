@@ -204,6 +204,90 @@ fn has_kind(a: Ast, kind: str) -> bool {
   return false
 }
 
+fn olds(a: Ast, out: [Ast]) {
+  if a.kind == "Call" and a.kids[0].text == "old" and len(a.kids[1].kids) == 1 {
+    out.append(a)
+  }
+  for k in a.kids {
+    olds(k, out)
+  }
+}
+
+fn word(text: str, line: int) -> Ast {
+  return node("Str", line, [s(text)])
+}
+
+# a contract's condition as a statement: if it does not hold, throw what went wrong
+fn check(line: int, cond: Ast, said: [Ast]) -> Ast {
+  let bad = node("Throw", line, [node("Interp", line, [seq(said)])])
+  return node("If", line, [cond, seq(noasts()), seq([bad])])
+}
+
+# the body with its contract around it. requires is checked on the way in. With an ensures the body becomes a closure
+# that is called on the spot, so every return in it lands in `result`, and the conditions still see the parameters
+fn contracted(key: str, f: Ast) -> Ast {
+  let terms = f.kids[9].kids
+  if len(terms) == 0 {
+    return f.kids[3]
+  }
+  let plain = ["int", "float", "bool", "str"]
+  let got = noasts()
+  for p in f.kids[1].kids {
+    if p.kids[1].text in plain {
+      got.append(word((if len(got) > 0 { ", " } else { "" }) + p.kids[0].text + " = ", f.line))
+      got.append(node("Name", f.line, [s(p.kids[0].text)]))
+    }
+  }
+  let body = noasts()
+  let after = terms.filter(fn(t) => t.kids[0].text == "ensures")
+  for t in terms {
+    if t.kids[0].text == "requires" {
+      let said = [word("\(key)() requires this" + (if len(got) > 0 { ", got " } else { "" }), f.line)]
+      for g in got {
+        said.append(g)
+      }
+      body.append(check(int(t.kids[1].text), t.kids[2], said))
+    }
+  }
+  if len(after) == 0 {
+    for x in f.kids[3].kids {
+      body.append(x)
+    }
+    return seq(body)
+  }
+  let before = noasts()
+  for t in after {
+    olds(t.kids[2], before)
+  }
+  for o in before {  # worked out now, read by call_expr later
+    let was = o.kids[1].kids[0]
+    body.append(node("Let", o.line, [s("old " + dump_ast(was)), nada(), was, flag(false)]))
+  }
+  let ret = f.kids[2].text
+  let empty = ret == "void"
+  let inner = node("CallValue", f.line, [node("Lambda", f.line, [seq(noasts()), if empty { nada() } else { s(ret) }, f.kids[3]]), seq(noasts())])
+  let result = node("Name", f.line, [s("result")])
+  body.append(if empty { node("ExprStmt", f.line, [inner]) } else { node("Let", f.line, [s("result"), s(ret), inner, flag(false)]) })
+  for t in after {
+    let said = [word("\(key)() ensures this", f.line)]
+    if ret in plain {
+      said.append(word(", gave ", f.line))
+      said.append(result)
+    }
+    if len(got) > 0 {
+      said.append(word(" for ", f.line))
+    }
+    for g in got {
+      said.append(g)
+    }
+    body.append(check(int(t.kids[1].text), t.kids[2], said))
+  }
+  if not empty {
+    body.append(node("Return", f.line, [result]))
+  }
+  return seq(body)
+}
+
 # a value that is already computed, put back in the tree so match and ?. evaluate their subject once
 fn given(v: Val, line: int) -> Ast {
   return node("Given", line, [r(v.v), s(v.ty)])
@@ -732,8 +816,9 @@ struct Gen {
     let f = t.a
     let sg = self.fns[t.key]
     let old = self.f
-    self.f = Frame(ret: sg.ret, has_try: has_kind(f.kids[3], "Try"), binds: t.binds)
-    captures(f.kids[3], self.f.captured)
+    let body = contracted(t.key, f)
+    self.f = Frame(ret: sg.ret, has_try: has_kind(body, "Try"), binds: t.binds)
+    captures(body, self.f.captured)
     self.open()
     let params = none()
     if sg.own != "" {
@@ -744,7 +829,7 @@ struct Gen {
       params.append("\(ll(sg.types[i])) %a\(i)")
       self.declare(p, Val("%a\(i)", sg.types[i]), false, f.line)
     }
-    self.stmts(f.kids[3].kids)
+    self.stmts(body.kids)
     if self.f.live {
       if sg.ret != "void" {
         throw "\(f.line): function '\(f.kids[0].text)' can reach its end without returning"
@@ -2148,6 +2233,11 @@ struct Gen {
     let args = e.kids[1].kids
     let labels = e.kids[2].kids
     let labeled = len(labels.filter(fn(l) => l.kind == "s")) > 0
+    if name == "old" and len(args) == 1 {  # in an ensures: the value from before the body ran
+      if let was = self.find("old " + dump_ast(args[0])) {
+        return self.load(was.ptr, was.ty)
+      }
+    }
     if let v = self.find(name) {
       if labeled {
         throw "\(e.line): \(name) is a closure, its arguments go by position"

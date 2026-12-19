@@ -63,10 +63,12 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Bounded agent memory | manual | manual | none | `keep` on `ai.agent` (4.5) |
 | Structured answers | instructor / pydantic | none | Codable | `m.ask_json` with fence stripping and a retry (4.6) |
 | Agents that call tools | LangChain | langchainrb | none | `ai.agent` with `ai.tool` and file memory (4.1) |
+| Contracts on a function | no | no | `precondition` | `requires`, `ensures`, `old` (4.13) |
+| Random tests from a signature | hypothesis | prop_check | none | `plank check` (4.13) |
 | Tests in the language | unittest | minitest | XCTest | `assert` + `plank test` (1.3) |
 
 Out of scope, on purpose: threads and async, a package manager, a JIT. Each is a project the size of Plank itself.
 
 ## Score
 
-60 of 60. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.
+62 of 62. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.

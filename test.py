@@ -73,7 +73,11 @@ BAD = [
     ("tool fn f(a: int) -> int {\n  return a\n}\nfn main() {\n}\n", ':1: tool fn needs import "lib/ai.pk"'),
     (f"import \"{os.path.abspath('lib/ai.pk')}\" as ai\ntool fn f(a: [int]) -> int {{\n  return 1\n}}\nfn main() {{\n}}\n", ":2: tool fn parameter a is [int]; the model can pass str, int, float or bool"),
     ("fn main() {\n\n  print(\"a \\(str(\"b \\(nope)\"))\")\n}\n", ":3: unknown variable 'nope'"),
+    ("fn f(x: int) -> int\n  requires { x }\n{\n  return x\n}\nfn main() {\n}\n", ":2: condition must be bool, got int"),
+    ("fn f(x: int)\n  ensures { result > 0 }\n{\n}\nfn main() {\n}\n", ":2: unknown variable 'result'"),
     # run time
+    ("fn f(x: int, s: str) -> int\n  requires { x > 0 }\n{\n  return x\n}\nfn main() {\n  f(0, \"a\")\n}\n", ":2: f() requires this, got x = 0, s = a"),
+    ("fn f(x: int) -> int\n  requires { x > 0 }\n  ensures { result > x }\n{\n  return x\n}\nfn main() {\n  f(4)\n}\n", ":3: f() ensures this, gave 4 for x = 4"),
     ("fn main() {\n  print(\"x\".matches(\"[\"))\n}\n", ":2: bad pattern"),
     ("fn main() {\n  let xs = [1]\n  xs.insert(5, 2)\n}\n", ":3: index 5 is out of range for a list of 1"),
     ("fn main() {\n  json_parse(\"[1,\")\n}\n", ":2: bad JSON: the text ends in the middle of a value"),
@@ -94,6 +98,39 @@ for src, want in BAD:
     if not ok:
         print(bad.stdout + bad.stderr)
 if fails:
+    sys.exit(1)
+
+# plank check finds the two functions in tests/contracts.pk that are wrong on purpose, and passes the rest;
+# it never calls a function that could write a file, and it survives a crash, a hang and a requires nothing can meet
+import tempfile
+want = {"divide": "ok", "largest": "FAIL", "biggest": "skip", "push": "FAIL", "half": "ok", "quarter": "ok", "count": "ok", "Account.take": "skip"}
+def verdicts(path):
+    out = subprocess.run(["./plank", "check", path], capture_output=True, text=True)
+    return out.returncode, {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|skip) +([\w.]+)", out.stdout, re.M)}, out.stdout + out.stderr
+odd = os.path.join(tempfile.mkdtemp(), "odd.pk")
+open(odd, "w").write("""fn helper(p: str) {
+  write_file(p, "x")
+}
+fn danger(p: str) requires { p != "" } { helper(p) }
+fn never(a: int) requires { a > 5 and a < 5 } { print(a) }
+fn mean(xs: [int]) -> int ensures { result <= xs.max()! } { return xs.sum() / len(xs) }
+fn big(a: int, q: float?, d: [str: int]) -> int requires { a > 900 } ensures { result == a } {
+  print("plank: noise")
+  return a
+}
+""")
+for path, hope in ((("tests/contracts.pk"), want), (odd, {"danger": "skip", "never": "skip", "mean": "FAIL", "big": "ok"})):
+    code, got, said = verdicts(path)
+    ok = code == 1 and got == hope
+    print(("ok   " if ok else "FAIL ") + "plank check " + os.path.basename(path))
+    if not ok:
+        print(said)
+        sys.exit(1)
+
+# the same file gets the same answer every time
+ok = verdicts("tests/contracts.pk") == verdicts("tests/contracts.pk")
+print(("ok   " if ok else "FAIL ") + "plank check says the same thing twice")
+if not ok:
     sys.exit(1)
 
 # a static build runs; on Linux it carries libc, on macOS it is a normal binary with a note
@@ -150,7 +187,7 @@ names += ["append", "pop", "map", "filter", "reduce", "sort", "sorted", "first",
           "reverse", "reversed", "sum", "min", "max", "enumerate", "join", "keys", "values", "get", "remove", "items"]
 undocumented = [n for n in names if n and not re.search(r"\b" + re.escape(n) + r"\b", spec)]
 readme = open("README.md").read()
-undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt") if "plank " + c not in readme]
+undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check") if "plank " + c not in readme]
 print(("ok   " if not undocumented else "FAIL ") + f"docs cover the language ({len(names)} names)")
 if undocumented:
     print("not in the docs:", ", ".join(undocumented))

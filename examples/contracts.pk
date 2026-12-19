@@ -1,0 +1,30 @@
+# a contract: what a function needs, and what it promises back
+fn divide(a: int, b: int) -> int
+  requires { b != 0 }
+  ensures { result * b + a % b == a }
+{
+  return a / b
+}
+
+struct Account {
+  balance: int
+
+  fn take(amount: int)
+    requires { amount > 0 and amount <= self.balance }
+    ensures { self.balance == old(self.balance) - amount }
+  {
+    self.balance -= amount
+  }
+}
+
+fn main() {
+  print(divide(17, 5))
+  let a = Account(100)
+  a.take(30)
+  print(a)
+  try {
+    a.take(500)
+  } catch err {
+    print(err)
+  }
+}

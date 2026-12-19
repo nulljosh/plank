@@ -79,10 +79,17 @@ tool fn add(a: int, b: int) -> int {
   .red { "stop" }
   .green, .yellow { "go" }
 }</pre></div>
+    <div class="tile full"><h3>Functions keep their word.</h3><p>Say what a function needs and what it promises. <code>plank check</code> tries random inputs and shows you one that breaks it.</p>
+<pre data-code>fn newest(xs: [int]) -> int
+  requires { len(xs) > 0 }
+  ensures { result in xs }
+{
+  return xs[-1]
+}</pre></div>
     <div class="tile"><h3>Straight to native.</h3><p>Source becomes LLVM IR, then a binary. No interpreter, no virtual machine.</p></div>
     <div class="tile"><h3>nil is a type.</h3><p>A value that may be missing says so, and the compiler makes you check.</p></div>
     <div class="tile"><h3>Batteries included.</h3><p>JSON, regex, dates, files, HTTP, sets, and packages straight from GitHub.</p></div>
-    <div class="tile full"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>fmt</code>, <code>doc</code> and a <code>repl</code>. Nothing to configure.</p></div>
+    <div class="tile full"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>fmt</code>, <code>doc</code> and a <code>repl</code>. Nothing to configure.</p></div>
   </div>
   <p class="more"><a href="https://github.com/nulljosh/plank/blob/main/docs/SPEC.md">The whole language on one page</a></p>
 </section>
@@ -116,7 +123,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>60 of 60 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>62 of 62 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

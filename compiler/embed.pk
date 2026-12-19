@@ -867,7 +867,9 @@ fn runtime_c() -> str {
     "}",
     "",
     "static unsigned long long pk_seed;",
-    "static unsigned long long pk_next(void) {  /* xorshift64*, seeded from the clock and the process id */",
+    "static unsigned long long pk_next(void) {  /* xorshift64*, seeded from PLANK_SEED, or the clock and the process id */",
+    "    const char *said = pk_seed ? 0 : getenv(\"PLANK_SEED\");",
+    "    if (said) pk_seed = (strtoull(said, 0, 10) * 0x9E3779B97F4A7C15ULL) | 1;",
     "    if (!pk_seed) pk_seed = ((unsigned long long)(pk_time() * 1e6) ^ ((unsigned long long)getpid() << 32)) | 1;",
     "    pk_seed ^= pk_seed >> 12; pk_seed ^= pk_seed << 25; pk_seed ^= pk_seed >> 27;",
     "    return pk_seed * 2685821657736338717ULL;",
@@ -1147,5 +1149,5 @@ fn result_src() -> str {
 }
 
 fn version() -> str {
-  return "4.12.0"
+  return "4.13.0"
 }

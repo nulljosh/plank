@@ -1,0 +1,3 @@
+3
+Account(balance: 70)
+Account.take() requires this, got amount = 500
