@@ -1,0 +1,108 @@
+# requires and ensures: checked when a function starts and when it returns
+fn divide(a: int, b: int) -> int
+  requires { b != 0 }
+  ensures { result * b + a % b == a }
+{
+  return a / b
+}
+
+# a wrong answer on purpose, so the ensures has something to catch
+fn largest(a: int, b: int) -> int
+  ensures { result >= a and result >= b }
+{
+  if a > 0 { return a }
+  return b
+}
+
+fn biggest<T>(xs: [T], before: fn(T, T) -> bool) -> T
+  requires { len(xs) > 0 }
+  ensures { result in xs }
+{
+  var best = xs[0]
+  for x in xs {
+    if before(best, x) { best = x }
+  }
+  return best
+}
+
+fn push(xs: [int], x: int)
+  ensures { len(xs) == old(len(xs)) + 1 and xs[-1] == x }
+{
+  if x == 13 { return }
+  xs.append(x)
+}
+
+fn half(n: int) -> Result<int>
+  ensures { result.error() != nil or result.value() * 2 == n }
+{
+  if n % 2 != 0 {
+    return Result.err("odd")
+  }
+  return Result.ok(n / 2)
+}
+
+fn quarter(n: int) -> Result<int>
+  requires { n >= 0 }
+  # a comment between the clauses stays put
+  ensures { true }
+{
+  return Result.ok(half(half(n)?)?)
+}
+
+struct Account {
+  balance: int = 0
+
+  fn take(amount: int) -> int
+    requires { amount > 0 and amount <= self.balance }
+    ensures { self.balance == old(self.balance) - amount }
+  {
+    self.balance -= amount
+    return self.balance
+  }
+}
+
+fn count(n: int) -> int
+  requires { n >= 0 }
+  ensures { result == n }
+{
+  return if n == 0 { 0 } else { 1 + count(n - 1) }
+}
+
+fn message(f: fn() -> int) -> str {
+  try {
+    f()
+  } catch e {
+    return e
+  }
+  return "fine"
+}
+
+fn requires(ensures: int) -> int {  # both are ordinary names everywhere else
+  let old = ensures
+  return old
+}
+
+fn main() {
+  assert(divide(7, 2) == 3)
+  assert(message(fn() => divide(1, 0)).ends_with("divide() requires this, got a = 1, b = 0"), message(fn() => divide(1, 0)))
+  assert(largest(3, 2) == 3 and largest(-1, 2) == 2)
+  assert(message(fn() => largest(1, 2)).ends_with("largest() ensures this, gave 1 for a = 1, b = 2"))
+  assert(biggest(["b", "c", "a"], fn(a, b) => a < b) == "c")
+  let xs = [1]
+  push(xs, 2)
+  assert(xs == [1, 2])
+  var said = ""
+  try {
+    push(xs, 13)
+  } catch e {
+    said = e
+  }
+  assert(said.ends_with("push() ensures this for x = 13"), said)
+  assert(quarter(8).value() == 2 and quarter(6).error()! == "odd")
+  let a = Account(10)
+  assert(a.take(4) == 6)
+  assert("take() requires this, got amount = 7" in message(fn() => a.take(7)) and a.balance == 6)
+  assert(count(50) == 50)
+  assert(requires(4) == 4)
+  print("ok")
+}

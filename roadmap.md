@@ -7,6 +7,9 @@
 - [ ] Book: a hands-on project chapter (build a small tool end to end, like apps/todo.pk) between chapters 11 and 12
 - [ ] Book: an index at the back of the web page and PDF, and check the wood plates look clean at phone width
 
+- [ ] Contracts: `plank check` for methods (make up a struct) and generics (try int and str)
+- [ ] Rattle: hand plain int functions with contracts to Rattle for a real proof. Waits on a prebuilt compiler: today it takes 4 to 6 hours and 32 GB to build, on x86-64 Linux only, and the repo has no releases (checked 2026-12-19)
+
 ## Ingested 2026-10-30
 
 ## Ingested 2026-11-14

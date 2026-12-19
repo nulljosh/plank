@@ -45,6 +45,7 @@ Or clone the repo and run `./plank`. You need a C compiler (`cc`) for linking; t
 plank run file.pk [args]     compile and run
 plank build file.pk          native binary (--static for a portable Linux one)
 plank emit file.pk           print the LLVM IR
+plank check file.pk          try contracts on random arguments
 plank repl                   try it a line at a time
 plank test [dir]             run every .pk in a folder; each passes by printing ok
 plank fmt [--check]          lay out .pk files the house way
@@ -52,6 +53,27 @@ plank doc [name]             the built-ins
 plank tokens file.pk         the tokens the lexer sees
 plank ast file.pk            the tree the parser builds
 ```
+
+## Contracts
+
+Say what a function needs and what it promises. Plank checks both every time it runs, and `plank check` goes looking for arguments that break them.
+
+```
+fn mean(xs: [int]) -> int
+  ensures { result <= xs.max()! }
+{
+  return xs.sum() / len(xs)
+}
+```
+
+```
+$ plank check mean.pk
+FAIL mean
+     mean([])
+     division by zero
+```
+
+The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
 
 ## Learn
 

@@ -384,6 +384,27 @@ try {
 
 `throw` takes a str. A `try` can hold `return`, `break` and `continue`, and tries nest: a throw inside a `catch` goes to the next `try` out. An error nobody catches stops the program with the file, line and message, exit code 1.
 
+## Contracts
+
+A function can say what it needs and what it promises, between its signature and its body.
+
+```
+fn divide(a: int, b: int) -> int
+  requires { b != 0 }
+  ensures { result * b + a % b == a }
+{
+  return a / b
+}
+```
+
+Each clause holds one bool expression, and there can be any number of them. `requires` is checked when the function is called, and sees the parameters. `ensures` is checked when it returns, whichever `return` that was, and also sees `result`, the value coming back. In an `ensures`, `old(x)` is what `x` was before the body ran: `ensures { self.balance == old(self.balance) - amount }`. Lists, dicts and structs are shared, so `old(xs)` is the same list after the change; ask for the part you need, `old(len(xs))`. `old` cannot be used inside a closure.
+
+A broken clause is an ordinary error, so `try` catches it. It names the clause's line and the plain arguments: `divide() requires this, got a = 1, b = 0`. A throw out of the body skips the `ensures`. Contracts work on functions, methods and generics, not on `extern fn`. `requires`, `ensures` and `old` are ordinary names everywhere else.
+
+`plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts and optionals. It skips, and says so: methods, generic functions, functions that take anything else, and functions that can reach files, the shell, the network, the terminal or C. A pass means nothing broke in 200 tries. It is not a proof.
+
+The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs.
+
 ## JSON
 
 Every program has the `Json` enum: `null`, `bool(b)`, `number(n)`, `string(s)`, `array(items)`, `object(fields)`. Build one by hand or with `json_parse`, read it with `match` or with the helpers, and turn it back into text with `.text()`.

@@ -12,6 +12,7 @@
     plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
+    plank check files...    try every function that has a contract on random arguments, and show any that break it
     plank repl              type Plank a line at a time and see what it does
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "4.12.0"
+VERSION = "4.13.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -244,7 +245,7 @@ class ExprStmt(Node): expr: Node
 @dataclass
 class Given(Node): val: object; ty: str   # an already-computed value, so match evaluates its subject once
 @dataclass
-class Fn(Node): name: str; params: list; ret: str; body: list; defaults: dict; tparams: list = None; extern: bool = False; tool: bool = False; doc: str = ""
+class Fn(Node): name: str; params: list; ret: str; body: list; defaults: dict; tparams: list = None; extern: bool = False; tool: bool = False; doc: str = ""; contracts: list = field(default_factory=list)   # (requires or ensures, line, condition)
 @dataclass
 class OptChain(Node): target: Node; name: str; args: list; labels: list   # args None for a field
 @dataclass
@@ -476,7 +477,24 @@ class Parser:
             if tparams or defaults:
                 raise PlankError(line, "an extern fn takes no type parameters or defaults")
             return Fn(line, name, params, ret, [], {}, [], True)
-        return Fn(line, name, params, ret, self.block(), defaults, tparams)
+        contracts = self.contracts()
+        brace = self.tok.line
+        f = Fn(line, name, params, ret, self.block(), defaults, tparams, contracts=contracts)
+        f.brace = brace
+        return f
+
+    def contracts(self):
+        """requires { cond } and ensures { cond } between a signature and its body, usually a line each. Not keywords anywhere else."""
+        out = []
+        while True:
+            mark = self.i
+            self.skip_nl()
+            if not (self.at("name") and self.tok.val in ("requires", "ensures")):
+                if not out:
+                    self.i = mark
+                return out
+            t = self.next()
+            out.append((t.val, t.line, self.braced_expr()))
 
     def type_params(self):
         """<T, U> after a name, or nothing."""
@@ -1030,8 +1048,15 @@ class Fmt:
         ret = f" -> {f.ret}" if f.ret and f.ret != "void" else ""
         if f.extern:
             return self.emit(indent, f"extern fn {f.name}({self.params(f, indent)}){ret}", f.line)
-        self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret} {{", f.line)
-        self.block(f.body, indent + 2, f.line)
+        self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret}{'' if f.contracts else ' {'}", f.line)
+        prev = f.line
+        for kind, line, cond in f.contracts:
+            prev = self.leading(line, indent + 2, prev, gap=False)
+            self.emit(indent + 2, f"{kind} {{ {self.expr(cond, indent + 2)} }}", line)
+        if f.contracts:
+            self.leading(f.brace, indent + 2, prev, gap=False)
+            self.emit(indent, "{", f.brace)
+        self.block(f.body, indent + 2, f.brace)
         self.lines.append(" " * indent + "}")
 
     # -- statements
@@ -2270,7 +2295,35 @@ I32 = ir.IntType(32)
 
 def with_self(m, ty):
     """A method as a plain function: the same Fn with self as its first parameter."""
-    return Fn(m.line, m.name, [("self", ty)] + m.params, m.ret, m.body, m.defaults, m.tparams)
+    return Fn(m.line, m.name, [("self", ty)] + m.params, m.ret, m.body, m.defaults, m.tparams, contracts=m.contracts)
+
+
+def contracted(key, f):
+    """The body with its contract around it. requires is checked on the way in. With an ensures the body becomes a closure
+    that is called on the spot, so every return in it lands in `result`, and the conditions still see the parameters."""
+    if not f.contracts:
+        return f.body
+    got = []
+    for n, t in f.params:
+        if t in ("int", "float", "bool", "str"):
+            got += [Str(f.line, (", " if got else "") + n + " = "), Name(f.line, n)]
+    def check(line, cond, said):
+        return If(line, cond, [], [Throw(line, Interp(line, said))])
+    body = [check(line, cond, [Str(line, f"{key}() requires this" + (", got " if got else ""))] + got)
+            for kind, line, cond in f.contracts if kind == "requires"]
+    after = [(line, cond) for kind, line, cond in f.contracts if kind == "ensures"]
+    if not after:
+        return body + f.body
+    for _, cond in after:
+        for n in walk(cond):
+            if isinstance(n, Call) and n.name == "old" and len(n.args) == 1:  # worked out now, read by e_Call later
+                body.append(Let(n.line, "old " + dump_ast(n.args[0]), None, n.args[0], False))
+    inner = CallValue(f.line, Lambda(f.line, [], None if f.ret == "void" else f.ret, f.body), [])
+    body.append(ExprStmt(f.line, inner) if f.ret == "void" else Let(f.line, "result", f.ret, inner, False))
+    gave = [Str(f.line, ", gave "), Name(f.line, "result")] if f.ret in ("int", "float", "bool", "str") else []
+    body += [check(line, cond, [Str(line, f"{key}() ensures this")] + gave + ([Str(line, " for ")] + got if got else []))
+             for line, cond in after]
+    return body + ([] if f.ret == "void" else [Return(f.line, Name(f.line, "result"))])
 
 
 def captures(body):
@@ -2825,12 +2878,13 @@ enum Json {
         func, self.fn_ret = sig.func, sig.ret
         self.builder = ir.IRBuilder(func.append_basic_block("entry"))
         self.scopes = [{}]
-        self.captured = captures(f.body)
-        self.has_try, self.tries = any(isinstance(n, Try) for n in walk(f.body)), 0
+        body = contracted(key, f)
+        self.captured = captures(body)
+        self.has_try, self.tries = any(isinstance(n, Try) for n in walk(body)), 0
         for (name, ty), arg in zip(sig.params, func.args):
             arg.name = name
             self.builder.store(arg, self.declare(name, ty, False, f.line))
-        self.stmts(f.body)
+        self.stmts(body)
         if not self.builder.block.is_terminated:
             if f.ret != "void":
                 raise PlankError(f.line, f"function {f.name!r} can reach its end without returning")
@@ -4343,6 +4397,10 @@ enum Json {
 
     def e_Call(self, e):
         b = self.builder
+        if e.name == "old" and len(e.args) == 1:  # in an ensures: the value from before the body ran
+            was = self.find("old " + dump_ast(e.args[0]))
+            if was is not None:
+                return b.load(was.ptr), was.ty
         var = self.find(e.name)
         if var is not None:
             if any(e.labels):
@@ -5195,10 +5253,11 @@ def optimize(module_text, level=2):
     return tm, mod
 
 
-def build(path, out=None, static=False):
+def build(path, out=None, static=False, src=None):
     """Compile, optimize and link. static asks for a binary with no shared libraries, which Linux can do and macOS cannot."""
-    with open(path) as f:
-        src = f.read()
+    if src is None:
+        with open(path) as f:
+            src = f.read()
     module = compile_source(src, os.path.basename(path), path)
     tm, mod = optimize(str(module))
     out = out or os.path.splitext(path)[0]
@@ -5372,6 +5431,158 @@ def run_tests(folder):
     return 1 if failed else 0
 
 
+# plank check: contracts against random arguments. The idea is Rattle's requires and ensures; Rattle proves them, this
+# only looks for an input that breaks one, so a pass means "none found".
+CHECK_TRIES = 200
+OUTSIDE = {"input", "read_stdin", "write_file", "append_file", "mkdir", "remove_file", "run", "http", "sleep", "exit"}
+
+
+def makers(ty, out):
+    """Plank source for a function that makes a random ty no bigger than n, and any it needs. Returns its name, or None."""
+    if ty in out:
+        return out[ty][0]
+    kv = dict_kv(ty)
+    if ty == "int":
+        body = "return random(-n, n)"
+    elif ty == "float":
+        body = "return if random(0, 3) == 0 { float(random(-n, n)) } else { (random() - 0.5) * 2.0 * float(n) }"
+    elif ty == "bool":
+        body = "return random(0, 1) == 1"
+    elif ty == "str":
+        body = 'var s = ""\n  for i in 0..random(0, min(n, 12)) { s += "ab z09,-\\n\\"é世"[random(0, 11)] }\n  return s'
+    elif ty.endswith("?") and makers(ty[:-1], out):
+        body = f"return if random(0, 3) == 0 {{ nil }} else {{ {makers(ty[:-1], out)}(n) }}"
+    elif kv and makers(kv[0], out) and makers(kv[1], out):
+        body = f"let d: {ty} = [:]\n  for i in 0..random(0, min(n, 12)) {{ d[{makers(kv[0], out)}(n)] = {makers(kv[1], out)}(n) }}\n  return d"
+    elif is_list(ty) and not kv and makers(ty[1:-1], out):
+        body = f"let xs: {ty} = []\n  for i in 0..random(0, min(n, 12)) {{ xs.append({makers(ty[1:-1], out)}(n)) }}\n  return xs"
+    else:
+        return None
+    name = f"plank_make{len(out)}"  # the parts above may have taken the first one
+    out[ty] = name, f"fn {name}(n: int) -> {ty} {{\n  {body}\n}}\n"
+    return name
+
+
+def goes_outside(f, items):
+    """The built-in or C function f can reach that touches files, the network or the terminal, if any. Goes by name, so it may be too careful."""
+    owned, externs = {}, set()
+    for it in items:
+        for m in [it] if isinstance(it, Fn) else getattr(it, "methods", []):
+            owned.setdefault(m.name.split(".")[-1], []).append(m)
+            if m.extern:
+                externs.add(m.name.split(".")[-1])
+    todo, seen = [f], set()
+    while todo:
+        for node in walk(todo.pop()):
+            if not isinstance(node, (Call, Name, Method, OptChain)):
+                continue
+            name = node.name.split("<")[0]
+            short = name.split(".")[-1]
+            if short in externs or (isinstance(node, (Call, Name)) and name in OUTSIDE):
+                return short
+            if short not in seen:
+                seen.add(short)
+                todo += owned.get(short, [])
+    return None
+
+
+def check_file(path):
+    """Run every function with a contract on random arguments that meet its requires. Returns how many broke."""
+    with open(path) as f:
+        src = f.read()
+    items = Parser(lex(src)).program()
+    lines, make, jobs, skipped = src.split("\n"), {}, [], []
+    everything = load(src, path)[0]
+    for f in items:
+        if isinstance(f, (Struct, Enum)):
+            skipped += [(f"{f.name}.{m.name}", "methods are only checked as they run") for m in f.methods if m.contracts]
+        if not isinstance(f, Fn) or not f.contracts:
+            continue
+        if f.name == "main":
+            skipped.append((f.name, "it is the program"))
+            continue
+        odd = next((t for _, t in f.params if not makers(t, make)), None)
+        touches = goes_outside(f, everything)
+        if f.tparams:
+            skipped.append((f.name, "it is generic, so there is no one type to try"))
+        elif not f.params:
+            skipped.append((f.name, "it takes no arguments"))
+        elif odd:
+            skipped.append((f.name, f"cannot make up a random {odd}"))
+        elif touches:
+            skipped.append((f.name, f"it can reach {touches}(), which is not safe to call with made-up arguments"))
+        else:
+            jobs.append(f)
+    old_main = next((f for f in items if isinstance(f, Fn) and f.name == "main"), None)
+    if old_main:
+        lines[old_main.line - 1] = re.sub(r"\bfn\s+main\b", "fn plank_main", lines[old_main.line - 1], count=1)
+    run = []
+    for k, f in enumerate(jobs):
+        ok = " and ".join(f"({Fmt([]).expr(cond, 0)})" for kind, _, cond in f.contracts if kind == "requires") or "true"
+        lets = "".join(f"    let {n} = {makers(t, make)}(plank_size)\n" for n, t in f.params)
+        shown = ", ".join(f"\\(str([{n}])[1..-1])" for n, _ in f.params)
+        run.append(f"""fn plank_try{k}() {{
+  var plank_ran = 0
+  for plank_i in 0..{CHECK_TRIES * 50} {{
+    if plank_ran == {CHECK_TRIES} {{ break }}
+    let plank_size = (1 + plank_i % 100) * (1 + plank_i / 100)  # small ones first, then bigger
+{lets}    if not ({ok}) {{ continue }}
+    plank_ran += 1
+    let plank_args = "{shown}"
+    try {{
+      {f.name}({', '.join(n for n, _ in f.params)})
+    }} catch plank_e {{
+      print("\\nplank: broke\\n{f.name}(" + plank_args + ")\\n" + plank_e)
+      return
+    }}
+  }}
+  print("\\nplank: ran\\n\\(plank_ran)")
+}}
+""")
+    broke = 0
+    if jobs:
+        pick = "".join(f'  if args()[0] == "{k}" {{ plank_try{k}() }}\n' for k in range(len(jobs)))
+        whole = "\n".join(lines) + "\n" + "".join(text for _, text in make.values()) + "".join(run) + f"fn main() {{\n{pick}}}\n"
+        exe = build(path, os.path.join(tempfile.mkdtemp(), "check"), src=whole)
+        for k, f in enumerate(jobs):
+            try:
+                got = subprocess.run([exe, str(k)], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL)
+                verdict, _, said = got.stdout.rpartition("\nplank: ")[2].partition("\n")
+            except subprocess.TimeoutExpired:
+                verdict, said = "slow", ""
+            if verdict == "ran" and said.strip() == "0":
+                skipped.append((f.name, "no random arguments met its requires"))
+            elif verdict == "ran":
+                print(f"ok   {f.name}: {said.strip()} random calls kept its contract")
+            else:
+                broke += 1
+                why = said.rstrip("\n") if verdict == "broke" else "still running after 20 seconds" if verdict == "slow" else f"it crashed (exit {got.returncode})"
+                print(f"FAIL {f.name}\n     " + why.replace("\n", "\n     "))
+        os.unlink(exe)
+    for name, why in skipped:
+        print(f"skip {name}: {why}")
+    if not jobs and not skipped:
+        print(f"{path}: no function here has a requires or an ensures")
+    return broke
+
+
+def check_files(paths):
+    if not paths:
+        print("plank check: need a .pk file", file=sys.stderr)
+        return 2
+    broke = 0
+    for path in paths:
+        try:
+            broke += check_file(path)
+        except PlankError as err:
+            print(f"{err.file or path}:{err.line}: {err}", file=sys.stderr)
+            return 1
+        except FileNotFoundError:
+            print(f"plank: no such file {path}", file=sys.stderr)
+            return 2
+    return 1 if broke else 0
+
+
 def show_text(s):
     """A string as one quoted line, so a token dump never spans lines."""
     return '"' + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace('"', '\\"') + '"'
@@ -5446,6 +5657,8 @@ def main(argv=sys.argv[1:]):
         return fmt_files(argv[1:])
     if argv[0] == "doc":
         return show_docs(argv[1:])
+    if argv[0] == "check":
+        return check_files(argv[1:])
     if argv[0] == "tokens":
         return show_tokens(argv[1:])
     if argv[0] == "ast":

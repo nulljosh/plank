@@ -82,6 +82,52 @@ no good: -4 is not an age
 no good: int() got text that is not a whole number
 ```
 
+## Contracts
+
+<!-- index: contracts; requires; ensures; old; plank check -->
+
+A function can say what it needs and what it promises. `requires` is checked on the way in, `ensures` on the way out, where `result` is the value being returned:
+
+```plank
+fn share(total: int, people: int) -> int
+  requires { people > 0 }
+  ensures { result * people <= total }
+{
+  return total / people
+}
+
+fn main() {
+  print(share(10, 3))
+  try {
+    print(share(10, 0))
+  } catch err {
+    print("no good:", err)
+  }
+}
+```
+
+```output
+3
+no good: share() requires this, got total = 10, people = 0
+```
+
+The message shows who is at fault. A broken `requires` is the caller's mistake, and a broken `ensures` is the function's own.
+
+This one has a bug. Run `plank check` on the file and Plank makes up arguments until something gives:
+
+```
+$ plank check share.pk
+FAIL share
+     share(-1, 2)
+     share() ensures this, gave 0 for total = -1, people = 2
+```
+
+Nobody thought about a negative total. Dividing rounds toward zero, so the promise was wrong. Add `requires { total >= 0 }` and the check passes.
+
+When a function changes something, `old(x)` in an `ensures` is what `x` was before: `ensures { len(xs) == old(len(xs)) + 1 }`.
+
+> **Note** A pass means Plank tried 200 sets of arguments and none broke the contract. That is good evidence, not proof. Languages like Rattle, where the idea comes from, do the proof.
+
 ## Result
 
 <!-- index: Result -->

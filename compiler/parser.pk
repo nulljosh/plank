@@ -318,10 +318,28 @@ struct Parser {
       if len(tparams.kids) > 0 or len(defaults) > 0 {
         throw "\(line): an extern fn takes no type parameters or defaults"
       }
-      return node("Fn", line, [s(name), seq(params), s(ret), seq(noasts()), table(noasts()), seq(noasts()), flag(true), flag(false), s("")])
+      return node("Fn", line, [s(name), seq(params), s(ret), seq(noasts()), table(noasts()), seq(noasts()), flag(true), flag(false), s(""), seq(noasts())])
     }
+    let contracts = self.contracts()
     let body = self.block()
-    return node("Fn", line, [s(name), seq(params), s(ret), body, table(defaults), tparams, flag(false), flag(tool), s(doc)])
+    return node("Fn", line, [s(name), seq(params), s(ret), body, table(defaults), tparams, flag(false), flag(tool), s(doc), contracts])
+  }
+
+  # requires { cond } and ensures { cond } between a signature and its body, usually a line each
+  fn contracts() -> Ast {
+    let out = noasts()
+    while true {
+      let mark = self.i
+      self.skip_nl()
+      if not self.sees("name") or not (self.tok().text in ["requires", "ensures"]) {
+        if len(out) == 0 {
+          self.i = mark
+        }
+        return seq(out)
+      }
+      let t = self.take()
+      out.append(Ast("<", kids: [s(t.text), r(str(t.line)), self.braced_expr()]))
+    }
   }
 
   # <T, U> after a name, or nothing

@@ -8,9 +8,11 @@ A `/loop` that takes Plank to 5.0, where the `plank` you install is written in P
 
 4.12.0: Plank compiles itself. `compiler/plank.pk` builds every program in the repo with the same output and the same error messages as plank.py, and the copy it makes of itself writes the same IR it does. `test.py` checks all of that on macOS and Linux. `compiler/embed.pk` is made from plank.py by `tools/gen-embed.py`; run it after editing the runtime, the built-in types or the version.
 
+4.13.0: `requires`, `ensures` and `old`, in both compilers, and `plank check` in plank.py only.
+
 ## Next, in order
 
-5.0 is the rest of the command line in Plank: `run` with arguments, `build --static`, `test`, `doc` (the `DOCS` table), `fmt` (`Fmt` in plank.py, about 340 lines, needs the comments the lexer now drops), `repl`. Then `test.py` runs the native binary through the same checks as `./plank`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
+5.0 is the rest of the command line in Plank: `run` with arguments, `build --static`, `test`, `check` (`check_file`), `doc` (the `DOCS` table), `fmt` (`Fmt` in plank.py, about 340 lines, needs the comments the lexer now drops), `repl`. Then `test.py` runs the native binary through the same checks as `./plank`. Then the install: Homebrew has no Plank to build Plank with, so check in the IR of the compiler (about 1.6 MB of text) or attach it to the release, and have the formula run clang on it. IR is the same on every 64-bit target, since `codegen.pk` writes no triple.
 
 The whole suite is slow on the iMac, so let CI run it. Read a check's result before pushing: `cmd1; cmd2` pushes past a failure, `cmd1 && cmd2` does not.
 
