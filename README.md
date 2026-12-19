@@ -84,7 +84,7 @@ The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), 
 
 ## Toward 5.0
 
-Plank is learning to compile itself. `compiler/plank.pk` is the compiler written in Plank; today it lexes and parses every file in the repo exactly as `plank.py` does, and compiles all of them, itself included: the copy it makes writes the same code it does. `test.py` holds it to that. The copy does `run`, `build`, `test` and `doc` as well. What is left for 5.0 is `fmt`, `check` and `repl`; then Plank needs nothing but clang. Steps in `roadmap.md`.
+Plank is learning to compile itself. `compiler/plank.pk` is the compiler written in Plank; today it lexes and parses every file in the repo exactly as `plank.py` does, and compiles all of them, itself included: the copy it makes writes the same code it does. `test.py` holds it to that. The copy does `run`, `build`, `test`, `fmt` and `doc` as well. What is left for 5.0 is `check` and `repl`; then Plank needs nothing but clang. Steps in `roadmap.md`.
 
 ## Develop
 

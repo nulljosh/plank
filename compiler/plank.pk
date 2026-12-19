@@ -2,11 +2,13 @@
 # tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, and this file is the
 # command line. embed.pk carries the C runtime, the help and the `plank doc` table.
 #
-# It takes what plank.py takes: run, build, emit, test, doc, tokens, ast. Still to come: fmt, repl and check.
+# It takes what plank.py takes: run, build, emit, test, fmt, doc, tokens, ast. Still to come: repl and check.
 #
 # test.py runs tokens and ast on every .pk in the repo and diffs them, so the two front ends can never drift apart.
 # It also builds and runs every program, and diffs the output, and gives both the same command lines.
 import "codegen.pk"
+
+import "fmt.pk"
 
 extern fn system(cmd: str) -> int
 
@@ -170,6 +172,43 @@ fn show_docs(names: [str]) {
   exit(bad)
 }
 
+# plank fmt [--check] [files]: rewrite .pk files in the house layout, or with --check just say which would change
+fn fmt_files(args: [str]) {
+  let check = "--check" in args
+  var paths = args.filter(fn(a) => a != "--check")
+  if len(paths) == 0 {
+    let found = run("find . -name '.?*' -prune -o -name '*.pk' -print").trim()
+    paths = if found == "" { none() } else { found.split("\n").map(fn(p) => p[2..]).sorted() }
+  }
+  var changed = 0
+  for path in paths {
+    let src = source(path)
+    var text = ""
+    var again = ""
+    try {
+      text = format(src)
+      again = format(text)
+    } catch err {
+      fail(path + ":" + err)
+    }
+    if again != text {
+      fail(path + ": plank fmt is not stable on this file, this is a Plank bug")
+    }
+    if text != src {
+      changed += 1
+      if check {
+        print(path)
+      } else {
+        write_file(path, text)
+        print("formatted", path)
+      }
+    }
+  }
+  if check and changed > 0 {
+    fail("\(changed) file\(if changed == 1 { "" } else { "s" }) would change; run plank fmt")
+  }
+}
+
 # plank tokens, plank ast: what the lexer and the parser made of each file
 fn show_front(what: str, paths: [str]) {
   for path in paths {
@@ -211,7 +250,11 @@ fn main() {
       show_front(a[0], a[1..])
       return
     }
-    "fmt", "repl", "check" {
+    "fmt" {
+      fmt_files(a[1..])
+      return
+    }
+    "repl", "check" {
       warn("plank: \(a[0]) is not in the native plank yet, use plank.py")
       exit(2)
     }

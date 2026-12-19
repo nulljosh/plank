@@ -127,7 +127,8 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
   return (parts, holes)
 }
 
-fn lex(src: str, first: int = 1) -> [Tok] {
+# notes collects the comments, for plank fmt
+fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
   let cs = src.chars()
   let n = len(cs)
   let toks: [Tok] = []
@@ -166,6 +167,7 @@ fn lex(src: str, first: int = 1) -> [Tok] {
       while e < n and cs[e] != "\n" {
         e += 1
       }
+      notes.append(Tok("comment", text(cs, pos, e), line))
       if bare {
         var t = text(cs, pos, e)
         while t.starts_with("#") {
