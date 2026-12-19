@@ -70,7 +70,7 @@ Two small programs do not describe a language. They do tell you that a loop over
 - Appendix A is the reference: every rule of the language on one page. It is `docs/SPEC.md`, printed here.
 - Appendix B maps `plank.py`, section by section. It is `docs/ARCHITECTURE.md`, printed here.
 - `apps/calc.pk` is a calculator with its own tokenizer and parser, written in Plank. It is the same four steps in miniature.
-- `compiler/plank.pk` is Plank's compiler written in Plank. It has the lexer and parser from this chapter and a code generator that handles the whole language. It compiles itself, and the copy it makes writes the same code it does.
+- `compiler/` is Plank's compiler written in Plank, and it is the `plank` you installed. `lexer.pk`, `parser.pk` and `codegen.pk` are the steps in this chapter, and `plank.pk` is the command line. It compiles itself, and the copy it makes writes the same code it does. What ships is that code, as LLVM IR, so your machine needs only clang to build it.
 
 Change something. Add a built-in, make an error message friendlier, add a case to `match`. Run `python3 test.py`. That is how every feature in this book got there.
 

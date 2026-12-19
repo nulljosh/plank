@@ -26,5 +26,6 @@ fn main() {
     s = c + s
   }
   assert(s == "bña", "for over characters")
+  assert("ab\0cd" == "ab" and "a\0b\(1)" == "a1" and len("\0") == 0, "\\0 ends the text")
   print("ok")
 }

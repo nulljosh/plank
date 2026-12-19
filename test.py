@@ -1,5 +1,8 @@
-"""Compile every example, diff its output. `python3 test.py`."""
+"""Compile every example, diff its output. `python3 test.py` tests plank.py and compares the compiler written in Plank
+with it; `python3 test.py path/to/plank` puts another plank, the one people install, through everything but that."""
 import glob, os, re, subprocess, sys
+
+PLANK = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "./plank"
 
 fails = 0
 # every example and app, diffed against its .out; every tests/*.pk must print ok.
@@ -10,7 +13,7 @@ rounds = [[(src, env_name, env) for src in programs] for env_name, env in (("", 
 def run_one(job):
     src, env_name, env = job
     want = open(src[:-3] + ".out").read() if not src.startswith("tests/") else "ok\n"
-    got = subprocess.run(["./plank", "run", src], capture_output=True, text=True, env={**os.environ, **env})
+    got = subprocess.run([PLANK, "run", src], capture_output=True, text=True, env={**os.environ, **env})
     ok = got.returncode == 0 and got.stdout == want
     return ok, ("ok   " if ok else "FAIL ") + src + env_name + ("" if ok else "\n" + got.stdout + got.stderr)
 
@@ -93,7 +96,7 @@ BAD = [
     ("fn main() {\n  let x: int? = nil\n  print(x!)\n}\n", ":3: unwrapped nil with !"),
 ]
 for src, want in BAD:
-    bad = subprocess.run(["./plank", "run", "/dev/stdin"], input=src, capture_output=True, text=True)
+    bad = subprocess.run([PLANK, "run", "/dev/stdin"], input=src, capture_output=True, text=True)
     ok = bad.returncode == 1 and want in bad.stderr
     fails += not ok
     print(("ok   " if ok else "FAIL ") + "error" + want)
@@ -107,7 +110,7 @@ if fails:
 import tempfile
 want = {"divide": "ok", "largest": "FAIL", "biggest": "skip", "push": "FAIL", "half": "ok", "quarter": "ok", "count": "ok", "Account.take": "skip"}
 def verdicts(path):
-    out = subprocess.run(["./plank", "check", path], capture_output=True, text=True)
+    out = subprocess.run([PLANK, "check", path], capture_output=True, text=True)
     return out.returncode, {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|skip) +([\w.]+)", out.stdout, re.M)}, out.stdout + out.stderr
 odd = os.path.join(tempfile.mkdtemp(), "odd.pk")
 open(odd, "w").write("""fn helper(p: str) {
@@ -138,7 +141,7 @@ if not ok:
 # a static build runs; on Linux it carries libc, on macOS it is a normal binary with a note
 import tempfile
 exe = os.path.join(tempfile.mkdtemp(), "hello")
-built = subprocess.run(["./plank", "build", "examples/hello.pk", "--static", "-o", exe], capture_output=True, text=True)
+built = subprocess.run([PLANK, "build", "examples/hello.pk", "--static", "-o", exe], capture_output=True, text=True)
 ran = subprocess.run([exe], capture_output=True, text=True) if built.returncode == 0 else None
 ok = ran is not None and ran.stdout == open("examples/hello.out").read()
 if sys.platform != "darwin" and ok:
@@ -150,7 +153,7 @@ if not ok:
 
 # the repl: only new output shows, a bad line is dropped, a bare expression prints itself
 script = "let xs = [3, 1]\nxs.sorted()\nfn twice(n: int) -> int {\n  return n * 2\n}\ntwice(21)\nnope\nxs.append(9)\nlen(xs)\n"
-got = subprocess.run(["./plank", "repl"], input=script, capture_output=True, text=True).stdout
+got = subprocess.run([PLANK, "repl"], input=script, capture_output=True, text=True).stdout
 want = "[1, 3]\n42\nerror: unknown variable 'nope'\n3\n"
 ok = want in got.replace("> ", "").replace(". ", "")  # prompts are printed inline, strip them
 print(("ok   " if ok else "FAIL ") + "plank repl")
@@ -159,7 +162,7 @@ if not ok:
     sys.exit(1)
 
 # every .pk in the repo is laid out the way plank fmt would lay it out
-fmt = subprocess.run(["./plank", "fmt", "--check"], capture_output=True, text=True)
+fmt = subprocess.run([PLANK, "fmt", "--check"], capture_output=True, text=True)
 print(("ok   " if fmt.returncode == 0 else "FAIL ") + "plank fmt --check")
 if fmt.returncode:
     print(fmt.stdout + fmt.stderr)
@@ -176,7 +179,7 @@ print(("ok   " if not undoc and not extra else "FAIL ") + "plank doc covers the 
 if undoc or extra:
     print("missing:", undoc, "extra:", extra)
     sys.exit(1)
-shown = subprocess.run(["./plank", "doc", "sleep"], capture_output=True, text=True).stdout
+shown = subprocess.run([PLANK, "doc", "sleep"], capture_output=True, text=True).stdout
 if "Waits that long" not in shown:
     print("FAIL plank doc sleep"); sys.exit(1)
 
@@ -211,6 +214,10 @@ ok = ok and all(f"{g} {{ grid-template-columns: minmax(0, 1fr); }}" in phone for
 print(("ok   " if ok else "FAIL ") + "landing keeps side padding and clip-proof grid on phones")
 if not ok:
     sys.exit(1)
+
+if PLANK != "./plank":
+    print(f"all good: {PLANK}")
+    sys.exit(0)
 
 # self-hosting, step by step: compiler/plank.pk lexes and parses every .pk in the repo, itself included, exactly as plank.py does
 stale = subprocess.run([sys.executable, "tools/gen-embed.py", "--check"], capture_output=True, text=True)

@@ -17,7 +17,7 @@
 ## The road to 100
 Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It is smaller, and it has a collector where Swift counts references. Each number below is one idea finished, not a date. Nothing past 10 starts until something real needs it.
 
-- **5** compiles itself: `compiler/plank.pk` builds itself twice and the output matches. Needs only clang
+- **5** (done) compiles itself: `compiler/plank.pk` builds itself twice and the output matches. Needs only clang
 - **6** a type checker of its own, before codegen, so one run shows every error instead of the first
 - **7** editor support: a language server on that checker, and a VS Code extension
 - **8** threads and channels, dict keys of any type
@@ -30,10 +30,9 @@ Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It
 
 How it is built: `plank.py` stays one readable file and becomes the bootstrap after 5.0, fixed but not grown. The Plank compiler is split by job in `compiler/`: lexer, parser, codegen and the command line now, checker at 6.
 
-## 5.0: its own compiler
-Proven 2026-11-20: Apple `cc` compiles Plank's `plank emit` IR plus the C runtime with output identical to plank.py's build (fib, closures, structs, enums, optionals, collections, results), and recursive enums work, so an AST fits in Plank. A compiler written in Plank only has to print IR text and call `cc`: no Python, uv or llvmlite.
-- [ ] 5.0 the native `plank`: every command is in `compiler/` (done, 4.16), then Homebrew builds it from source with a checked-in copy of its own IR, so the only dependency is clang. The fixed point itself is done (4.12) and `test.py` checks it
-- After 5.0: threads, channels, any-key dicts, fmt comments inside expressions, freestanding target
+## After 5.0
+5.0 is done: the `plank` people install is written in Plank and needs only clang.
+- Later: threads, channels, any-key dicts, fmt comments inside expressions, freestanding target
 
 ## Ingested 2026-11-16
 - [ ] (Note "Plank") Make the color more of a clrs.cc brown (https://clrs.cc), not red or burgundy.

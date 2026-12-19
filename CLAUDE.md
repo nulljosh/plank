@@ -1,8 +1,8 @@
 # plank
 
-Small compiled language, one Python file on llvmlite. Public repo `nulljosh/plank`, landing at plank.jaybulb.com, Homebrew tap `nulljosh/homebrew-plank` (formula `plank-lang`; core brew already has an unrelated `plank`).
+Small compiled language, written in itself. Public repo `nulljosh/plank`, landing at plank.jaybulb.com, Homebrew tap `nulljosh/homebrew-tap` (formula `plank-lang`; core brew already has an unrelated `plank`).
 
-- `plank.py` is the whole compiler. Keep it one file; a reader should get through it in a sitting
+- Two compilers, same behaviour. `compiler/*.pk` is what people install; `plank.py` (one Python file on llvmlite) builds the first copy and is the one to read. A change to one goes in the other in the same commit, and `test.py` fails if they differ. Keep `plank.py` one file
 - New feature = example in `examples/` with a `.out`, a paragraph in `docs/SPEC.md`, a row in `docs/COMPARE.md`, a note in `docs/ARCHITECTURE.md`, usually a `tests/*.pk` with asserts, all in the same commit. Then `python3 tools/gen-demo.py` so the landing shows it
 - `python3 test.py` before pushing: every example, app and test, 30 error messages, the REPL, `plank fmt --check`, and all of it again with the collector firing every 4KB. CI runs the same on macOS and Ubuntu
 - Release with `tools/release.sh "title" "notes"`: it runs the suite, tags, publishes the GitHub release, bumps the tap formula and deploys the landing, and refuses on a red suite. Never hand-roll that chain
@@ -10,6 +10,6 @@ Small compiled language, one Python file on llvmlite. Public repo `nulljosh/plan
 - Every `.pk` in the repo is formatted; run `./plank fmt` after editing one
 - No em dashes anywhere
 
-## The loop
+## What is next
 
-A `/loop` grows Plank toward 5.0. State and the restart prompt live in `docs/LOOP-HANDOFF.md`; rewrite it whenever the loop pauses.
+5.0 shipped. `roadmap.md` has the road past it; nothing there starts until something real needs it. `docs/LOOP-HANDOFF.md` has the state.

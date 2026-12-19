@@ -19,22 +19,32 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
     exit 1
 fi
 
+# the plank people install, built the way Homebrew will build it
+pack=$(tools/pack.sh)
+try=$(mktemp -d)
+tar -xzf "$pack" -C "$try" --strip-components 1
+make -C "$try" >/dev/null
+if ! python3 test.py "$try/plank" >/tmp/plank-native-test.log; then
+    grep -v '^ok' /tmp/plank-native-test.log
+    echo "the native plank failed, nothing released"
+    exit 1
+fi
+
 git tag "v$v"
 git push -q origin HEAD "v$v"
-gh release create "v$v" --title "$title" --notes "$notes" >/dev/null
+gh release create "v$v" "$pack" --title "$title" --notes "$notes" >/dev/null
 
-# the tap: point the formula at this tag, with the tarball's real checksum
-sha=""
+# the tap: a formula for this tarball, once the one GitHub serves is the one that was tested
+url="https://github.com/nulljosh/plank/releases/download/v$v/plank-$v.tar.gz"
 for try in 1 2 3 4 5 6; do
-    sha=$(curl -sfL "https://github.com/nulljosh/plank/archive/refs/tags/v$v.tar.gz" | shasum -a 256 | cut -d' ' -f1)
-    [ -n "$sha" ] && break
+    curl -sfL "$url" -o "$pack.back" && cmp -s "$pack" "$pack.back" && break
     sleep 5
 done
-[ -n "$sha" ] || { echo "could not fetch the v$v tarball for the formula"; exit 1; }
+cmp "$pack" "$pack.back" || { echo "GitHub does not serve the tarball that was tested; the formula is unchanged"; exit 1; }
 tap=../homebrew-tap
 [ -d "$tap" ] || git clone -q https://github.com/nulljosh/homebrew-tap "$tap"
 git -C "$tap" pull -q --rebase  # other projects release through the same tap
-sed -i '' -e "s|tags/v[0-9.]*\.tar\.gz|tags/v$v.tar.gz|" -e "s|sha256 \".*\"|sha256 \"$sha\"|" "$tap/Formula/plank-lang.rb"
+tools/formula.sh "$url" "$pack" >"$tap/Formula/plank-lang.rb"
 git -C "$tap" commit -qam "plank $v" && git -C "$tap" push -q
 
 python3 tools/gen-book.py --pdf >/dev/null

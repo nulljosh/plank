@@ -6,3 +6,4 @@ apps/*[!k]
 !apps/*.out
 site/book/print.html
 site/book/plank-book.pdf
+.dist/

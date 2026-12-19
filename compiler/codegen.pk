@@ -1478,7 +1478,7 @@ struct Gen {
     let k = e.kids
     match e.kind {
       "Num" { return Val(if k[1].text == "float" { float_text(k[0].text) } else { k[0].text }, k[1].text) }
-      "Str" { return self.text(k[0].text) }
+      "Str" { return self.text(if let cut = k[0].text.find(nul()) { k[0].text[..cut] } else { k[0].text }) }
       "Bool" { return Val(k[0].text, "bool") }
       "Nil" { return Val("null", "nil") }
       "Given" { return Val(k[0].text, k[1].text) }
