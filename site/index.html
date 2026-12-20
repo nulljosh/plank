@@ -105,6 +105,14 @@ fn main() {
   <h2>The everyday things, built in.</h2>
   <p class="sub">What you reach for in Python, Ruby and Swift, in a native binary.</p>
   <div class="grid">
+    <div class="tile full"><h3>Say it in English.</h3><p>Describe a function in a sentence or two. <code>plank write</code> has a model write the Plank, checks it, and saves it next to your file for you to read. Builds use the saved copy, so they never need a model.</p>
+<pre data-code>fn slug(title: str) -> str
+  ensures { not (" " in result) }
+{
+  "Lowercase the title."
+  "Put a dash for every space."
+  "Drop all other punctuation."
+}</pre></div>
     <div class="tile big"><h3>AI is part of the language.</h3><p>Write a function and a comment above it. <code>tool fn</code> tells the model how to call it.</p>
 <pre data-code># Adds two whole numbers
 tool fn add(a: int, b: int) -> int {
@@ -114,12 +122,6 @@ tool fn add(a: int, b: int) -> int {
 <pre data-code>match light {
   .red { "stop" }
   .green, .yellow { "go" }
-}</pre></div>
-    <div class="tile full"><h3>Or say it in English.</h3><p>Describe a function in a sentence. <code>plank write</code> has a model write the Plank, checks it, and saves it next to your file for you to read. Builds use the saved copy, so they never need a model.</p>
-<pre data-code>fn money(cents: int) -> str
-  ensures { result.starts_with("$") or result.starts_with("-$") }
-{
-  "Write an amount of cents the way a shop would: $1,234.50, or -$0.05 when it is below zero."
 }</pre></div>
     <div class="tile full"><h3>Functions keep their word.</h3><p>Say what a function needs and what it promises. <code>plank check</code> tries random inputs and shows you one that breaks it.</p>
 <pre data-code>fn newest(xs: [int]) -> int
