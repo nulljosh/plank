@@ -11,7 +11,7 @@ TESTS = {
     "fib": ("Calling functions", "fib(35), which is 30 million calls and nothing else."),
     "mandel": ("Arithmetic", "490,000 points of the Mandelbrot set, up to 200 steps each."),
     "count": ("A dict of numbers", "Two million numbers counted into 50,000 keys. C has no dict, so it sits this one out."),
-    "words": ("Text", "Build a text of 400,000 words, split it, put each in capitals and count it."),
+    "words": ("Text", "Build a text of 400,000 words, split it, put each in capitals and count it. Also without C."),
     "sort": ("Sorting", "300,000 people by age and then number, with a function that compares two."),
 }
 EXT = {"C": "c", "Plank": "pk", "Swift": "swift", "Ruby": "rb", "Python": "py"}
@@ -31,7 +31,7 @@ def chart(key):
 
 
 short = lambda v: re.sub(r"^(Apple |plank |Python |ruby )|( version)|\s*\(.*$|\s*\+PRISM.*$", "", v).strip()
-versions = ", ".join(f"{lang} {re.search(r'[0-9][0-9.]*', short(v)).group(0)}" for lang, v in r["versions"].items())
+versions = ", ".join(f"{'clang' if lang == 'C' else lang} {re.search(r'[0-9][0-9.]*', short(v)).group(0)}" for lang, v in r["versions"].items())
 page = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -50,6 +50,7 @@ page = f'''<!doctype html>
 <style>
 main {{ max-width: 720px; margin: 0 auto; padding: 128px 20px 72px; }}
 h1 {{ font: 600 clamp(34px, 6vw, 48px)/1.08 var(--display); letter-spacing: -.028em; text-align: center; text-wrap: balance; }}
+.sub {{ text-wrap: balance; }}
 .race {{ padding: 40px 0 8px; }}
 .race h2 {{ font-size: 24px; line-height: 30px; text-align: left; }}
 .race > p {{ margin-top: 4px; color: var(--sub); font-size: 15px; line-height: 22px; }}
@@ -79,7 +80,7 @@ h1 {{ font: 600 clamp(34px, 6vw, 48px)/1.08 var(--display); letter-spacing: -.02
 </nav>
 <main>
 <h1>How fast is Plank?</h1>
-<p class="sub">Five small programs, written the same way in five languages. Shorter is better.</p>
+<p class="sub">Five small programs, written the same way in up to five languages. Shorter is better.</p>
 {(chr(10)).join(chart(k) for k in TESTS)}
 <div class="how">
 <p>Each time is the best of {r["runs"]} runs of the whole program, start to exit, on {r["computer"]}. Plank, C and Swift are timed as finished programs, without the time to compile them.</p>
