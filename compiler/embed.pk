@@ -969,7 +969,7 @@ fn runtime_c() -> str {
     "    pk_jws();",
     "    if (c == 'v') pk_jfail(*pk_jp ? \"expected a value\" : \"the text ends in the middle of a value\");",
     "    if (*pk_jp != c) {",
-    "        static char m[48];",
+    "        PK_OWN char m[48];",
     "        snprintf(m, sizeof m, *pk_jp ? \"expected %c, got %c\" : \"expected %c before the end\", (char)c, *pk_jp);",
     "        pk_jfail(m);",
     "    }",

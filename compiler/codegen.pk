@@ -2471,7 +2471,12 @@ struct Gen {
       self.stop("ret void")
     }
     self.finish(old, "\(ll(ret)) \(code)(" + params.join(", ") + ")")
-    let copy = if self.tasks and len(free) > 0 { self.copy_vars(code, free.map(fn(n) => outer[n].ty)) } else { "null" }
+    if len(free) == 0 {  # nothing of its own, so there is only ever one: a constant, which any task can use as it is
+      let clo = "@closure.\(code[1..])"
+      self.globals.append("\(clo) = private constant { ptr, ptr, ptr } { ptr \(code), ptr null, ptr null }")
+      return Val(clo, fn_type(types, ret))
+    }
+    let copy = if self.tasks { self.copy_vars(code, free.map(fn(n) => outer[n].ty)) } else { "null" }
     return self.row(fn_type(types, ret), [Val(code, "str"), env, Val(copy, "str")])
   }
 

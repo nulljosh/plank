@@ -154,6 +154,23 @@ fn main() {
   quiet.send("wake up")
   assert(asleep.wait() == "wake up", "it was only asleep")
 
+  # a function that uses nothing from outside outlives the memory of whoever sent it
+  var sevens = 0
+  for _ in 0..100 {
+    let work = Channel<fn() -> int>()
+    for _ in 0..20 {
+      work.send(fn() => 7)
+    }
+    for i in 0..300 {
+      sevens += len("\(i)") * 0
+    }
+    work.close()
+    for f in work {
+      sevens += f()
+    }
+  }
+  assert(sevens == 14000, "functions on a channel")
+
   # more tasks than a computer likes at once
   let many: [Task<int>] = []
   for i in 0..3000 {
