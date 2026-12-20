@@ -59,7 +59,35 @@ fn lessons() -> str {
       more.append("  ." + m[1] + "  " + m[2])
     }
   }
+  more.append("The types Json (from json_parse(text)), Set<T> (from Set<T>() or set_of(list)) and Result<T> (from attempt(fn() => ...)):")
+  more.append("On a Json, get(key) throws when the key is missing, so when it may be, look first: if \"name\" in j.keys() { }. str(), num(), int(), truth() and items() throw when it is another kind of value.")
+  for src in [json_src(), set_src(), result_src()] {
+    more.append(outline_of(src))
+  }
   return rules.join("\n") + "\n" + more.join("\n") + "\n"
+}
+
+# a type without the bodies of its methods
+fn outline_of(src: str) -> str {
+  let out = none()
+  var inside = false
+  for l in src.trim().split("\n") {
+    if l.starts_with("  fn ") {
+      out.append(l.replace_all(" [{]$", ""))
+      inside = true
+    } else if l == "}" {
+      out.append(l)
+      break
+    } else if not inside and l.trim() != "" {
+      out.append(l)
+    }
+  }
+  return out.join("\n")
+}
+
+# every mistake so far. A file made to be imported has no main, and that is not one
+fn found_wrong(prog: Program) -> [str] {
+  return prog.errors.filter(fn(e) => not e.starts_with("1: need a `fn main()`"))
 }
 
 # the model's answer. PLANK_WRITER is any command that reads the question and prints the answer; without one it is
@@ -136,8 +164,11 @@ fn taken(answer: str, w: Wanted) -> str {
 }
 
 # everything the function can use from the rest of the program: signatures, and types in full
-fn surroundings(prog: Program, w: Wanted) -> str {
+fn surroundings(w: Wanted) -> str {
   let out = none()
+  let prog = Program([w.file], wanted: gaps_if(true))  # as its own file sees it, which is not how an importer does
+  load(prog, source(w.file))
+  prog.texts[w.file] = source(w.file)
   for it in prog.items {
     let a = it.a
     if a.line >= 900 * stride() or a.kids[0].text == "main" or it.key == w.f.kids[0].text {
@@ -191,17 +222,18 @@ fn mistakes(path: str, file: str, text: str) -> str {
   } catch err {
     prog.errors.append(err)
   }
+  prog.errors = found_wrong(prog)
   return if len(prog.errors) > 0 { report(prog) } else { "" }
 }
 
 # ask for one function until it compiles and keeps its promises, and save it
-fn write_one(path: str, prog: Program, w: Wanted, keep: [str], unsure: [Wanted]) {
+fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
   let name = w.f.kids[0].text
   let at = written_path(w.file)
   let before = read_file(at)
   let others = pieces(before ?? "")
   let promises = w.f.kids[9].kids.map(fn(c) => "\n\(c.kids[0].text) { \(Fmt([]).expr(c.kids[2], 0)) }").join("")
-  let task = lessons() + surroundings(prog, w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
+  let task = lessons() + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
   var question = task
   var wrong = ""
   for go in 0..write_tries() {
@@ -256,6 +288,7 @@ fn write_files(paths: [str]) {
   }
   for path in paths {
     var count = 0
+    let asked: [str: bool] = [:]
     let unsure: [Wanted] = []
     while true {
       let prog = Program([path], wanted: [])
@@ -266,6 +299,7 @@ fn write_files(paths: [str]) {
       } catch err {
         prog.errors.append(err)
       }
+      prog.errors = found_wrong(prog)
       if len(prog.errors) > 0 {
         fail(report(prog))
       }
@@ -289,10 +323,15 @@ fn write_files(paths: [str]) {
         break
       }
       let w = todo[0]
+      let called = w.file + " " + w.f.kids[0].text
+      if called in asked {  # it was written and saved, so asking again would go on for ever
+        fail("plank write: \(w.f.kids[0].text) is in \(written_path(w.file)) and Plank cannot find it there; this is a Plank bug, please report it")
+      }
+      asked[called] = true
       if w.file.starts_with(cache()) {
         fail("\(w.file): \(w.f.kids[0].text) is in English and the package did not bring its Plank")
       }
-      write_one(path, prog, w, prog.english[w.file], unsure)
+      write_one(path, w, prog.english[w.file], unsure)
       count += 1
     }
   }

@@ -320,6 +320,20 @@ fn main() {
     os.remove(d + "/two.written.pk")
     answers(both[0], both[1].replace("+", "-"))
     want(ask("write", "two.pk"), "FAIL twice", "Delete twice from two.written.pk", "exit 1")
+    # a file made to be imported, odd text, a generic function and JSON; what is asked names only what that file can use
+    put("lib.pk", 'struct Box {\n  side: int\n}\n\nfn say<T>(x: T, n: int = 1) -> str {\n  "Put \\"x\\" in  \\\\ quotes # n times."\n  ""\n  "Done."\n}\n\nfn ages(text: str) -> [int] {\n  "The age of each."\n}\n')
+    put("app.pk", 'import "lib.pk" as lib\n\nfn secret() -> int {\n  return 1\n}\n\nfn main() {\n  print(lib.say(7), lib.ages("[{\\"age\\": 3}]"))\n}\n')
+    lib = 'fn say<T>(x: T, n: int) -> str {\n  return "\\"\\(x)\\""\n}\n', 'fn ages(text: str) -> [int] {\n  return json_parse(text).items().map(fn(j) => j.get("age").int())\n}\n'
+    answers(*lib)
+    want(ask("write", "lib.pk"), "wrote say", "wrote ages", "exit 0")
+    want(ask("fmt", "--check", "lib.written.pk"), "exit 0")
+    want(ask("app.pk"), '"7" [3]\nexit 0')
+    os.remove(d + "/lib.written.pk")
+    answers(*lib)
+    want(ask("write", "app.pk"), "wrote say", "wrote ages", "exit 0")
+    want(read("asked0"), "struct Box {", "fn ages(text: str) -> [int]", "  fn num() -> float", "  object(fields: [str: Json])", "  fn has(x: T) -> bool")
+    if "secret" in read("asked0") or "lib." in read("asked0"):
+        bad.append("plank write told lib.pk about app.pk\n" + read("asked0")[-600:])
     # English that is gone takes its Plank with it; a mistake elsewhere comes before any asking; methods cannot be English
     put("out.pk", 'fn main() {\n  print("made")\n}\n')
     want(ask("write", "out.pk"), "removed out.written.pk", "nothing here is in English")

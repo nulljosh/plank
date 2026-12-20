@@ -256,7 +256,7 @@ fn written_from(text: str) -> [str: str] {
     } else if l.starts_with("#") {
       said.append(l[1..].trim())
     } else if let name = l.captures("^fn ([A-Za-z0-9_]+)") {
-      out[name[1]] = said.join(" ")
+      out[name[1]] = said.join(" ").split().join(" ")
       said = none()
     } else {
       said = none()
