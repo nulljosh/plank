@@ -115,6 +115,12 @@ tool fn add(a: int, b: int) -> int {
   .red { "stop" }
   .green, .yellow { "go" }
 }</pre></div>
+    <div class="tile full"><h3>Or say it in English.</h3><p>Describe a function in a sentence. <code>plank write</code> has a model write the Plank, checks it, and saves it next to your file for you to read. Builds use the saved copy, so they never need a model.</p>
+<pre data-code>fn money(cents: int) -> str
+  ensures { result.starts_with("$") or result.starts_with("-$") }
+{
+  "Write an amount of cents the way a shop would: $1,234.50, or -$0.05 when it is below zero."
+}</pre></div>
     <div class="tile full"><h3>Functions keep their word.</h3><p>Say what a function needs and what it promises. <code>plank check</code> tries random inputs and shows you one that breaks it.</p>
 <pre data-code>fn newest(xs: [int]) -> int
   requires { len(xs) > 0 }
@@ -134,7 +140,7 @@ print(t.wait())</pre></div>
     <div class="tile big"><h3>It helps while you type.</h3><p>Mistakes under the right word, types when you point, and what can come next. For VS Code, Neovim, Helix and anything else that speaks LSP. <a href="https://github.com/nulljosh/plank/blob/main/docs/EDITORS.md">Set it up</a></p>
       <div class="typing"><pre data-code>let cart = [Item("saw", 24.5)]
 cart[0].</pre><ul aria-label="What can come next"><li><b>name</b><i>str</i></li><li><b>price</b><i>float</i></li></ul></div></div>
-    <div class="tile"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>fmt</code>, <code>doc</code>, <code>lsp</code> and a <code>repl</code>. Nothing to configure.</p></div>
+    <div class="tile"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>write</code>, <code>fmt</code>, <code>doc</code>, <code>lsp</code> and a <code>repl</code>. Nothing to configure.</p></div>
   </div>
   <p class="more"><a href="https://github.com/nulljosh/plank/blob/main/docs/SPEC.md">The whole language on one page</a></p>
 </section>
@@ -153,6 +159,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>10.0</dt><dd>Describe a function in English, and <code>plank write</code> gives you the Plank to read and keep.</dd></div>
       <div><dt>9.0</dt><dd><code>plank lock</code> pins your packages to exact commits. And <a href="bench/">how fast is it</a>, in five languages.</dd></div>
       <div><dt>8.0</dt><dd>Work on every core with parallel, spawn and channels. Dict keys of any type.</dd></div>
       <div><dt>7.0</dt><dd>Plank in your editor, with an extension for VS Code.</dd></div>
@@ -177,7 +184,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>65 of 65 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>66 of 66 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

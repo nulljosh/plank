@@ -50,6 +50,7 @@ plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
 plank repl                   try it a line at a time
 plank lsp                    what your editor talks to
+plank write file.pk          give functions written in English their Plank
 plank lock [--update] a.pk   pin the packages it imports to exact commits, in plank.lock
 plank test [dir]             run every .pk in a folder; each passes by printing ok
 plank fmt [--check]          lay out .pk files the house way
@@ -57,6 +58,19 @@ plank doc [name]             the built-ins
 plank tokens file.pk         the tokens the lexer sees
 plank ast file.pk            the tree the parser builds
 ```
+
+## Write it in English
+
+```
+fn slug(title: str) -> str
+  ensures { not (" " in result) }
+{
+  "Lowercase the title and turn every run of spaces into one dash."
+  "Drop anything that isn't a letter, a digit or a dash."
+}
+```
+
+`plank write main.pk` asks a model for the Plank, sends it back until it compiles and keeps its contract, and saves it in `main.written.pk`. You read that file and check it in. Builds only use the saved copy, so they need no model and always make the same program. It needs `ANTHROPIC_API_KEY`, or `PLANK_WRITER` set to a command that answers, such as `claude -p`.
 
 ## Contracts
 
