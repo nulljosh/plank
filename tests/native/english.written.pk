@@ -1,0 +1,60 @@
+# Made by plank write. Read it and check it in: builds use this. Delete a function here to have it written again.
+# Lowercase the title and turn every run of spaces into one dash.
+# Drop anything that isn't a letter, a digit or a dash, and never start or end with a dash.
+fn slug(title: str) -> str {
+  let ok: [str] = "abcdefghijklmnopqrstuvwxyz0123456789-".chars()
+  var out: [str] = []
+  var gap = false
+  for c in title.lower().chars() {
+    if c == " " {
+      gap = true
+    } else if c in ok {
+      if gap and len(out) > 0 {
+        out.append("-")
+      }
+      gap = false
+      out.append(c)
+    }
+  }
+  return out.join("").replace_all("^-+|-+$", "")
+}
+
+# The names of the n shops that took the most money over all days, most first.
+# Shops that took the same come in alphabetical order.
+fn best(sales: [Sale], n: int) -> [str] {
+  let totals: [str: int] = [:]
+  for s in sales {
+    totals[s.shop] = totals.get(s.shop, 0) + s.cents
+  }
+  let ranked = totals.items().sorted(by: fn(a, b) => a.1 > b.1 or (a.1 == b.1 and a.0 < b.0))
+  let out: [str] = []
+  for p in ranked {
+    if len(out) < n {
+      out.append(p.0)
+    }
+  }
+  return out
+}
+
+# Write an amount of cents the way a shop would: $1,234.50, or -$0.05 when it is below zero.
+fn money(cents: int) -> str {
+  let neg = cents < 0
+  let n = abs(cents)
+  let whole = n / 100
+  let frac = n - whole * 100
+  let digits = str(whole).chars()
+  var body = ""
+  var count = 0
+  for i in 0..len(digits) {
+    let j = len(digits) - 1 - i
+    body = digits[j] + body
+    count = count + 1
+    if count == 3 and j > 0 {
+      body = "," + body
+      count = 0
+    }
+  }
+  let cents_text = if frac < 10 { "0" + str(frac) } else { str(frac) }
+  let prefix = if neg { "-$" } else { "$" }
+  return prefix + body + "." + cents_text
+}

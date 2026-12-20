@@ -22,7 +22,7 @@ Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It
 - **7** (done) editor support: `plank lsp`, written in Plank, and a VS Code extension
 - **8** (done) `spawn`, `Channel` and `parallel`, dict keys of any type
 - **9** (done) `plank lock` pins packages to commits, and a benchmark page against Python, Ruby, Swift and C
-- **10** plain English in a `.pk` file. The model writes Plank, the Plank is saved next to the file and checked in, and builds use the saved copy, so the same source always gives the same program
+- **10** (done) plain English in a `.pk` file. `plank write` has a model write the Plank, the Plank is saved next to the file and checked in, and builds use the saved copy, so the same source always gives the same program
 - **20** runs in a browser (WebAssembly), so the landing and the book run code live
 - **30** runs with no OS underneath, enough to write a Joshua Tree app or driver
 - **50** Joshua's own tools are written in it

@@ -52,6 +52,12 @@ A task is a thread that shares nothing, so there is no lock in a Plank program a
 
 A dict whose keys are not plain gets a row of four functions for its key type: `hash`, `eq`, `copy` and `show`.
 
+## Functions in English
+
+Nothing after the loader knows about them. `fill_in` in `compiler/loader.pk` looks at each file as it is read: a function whose body is only strings (`english_of`) gets the body of the function by that name in `main.written.pk`, if the comment over it there is the same English and the first line is the same. The lines keep the numbers of the written file, so a mistake in it is reported there. One with no Plank becomes a function that throws, plus an error, so the rest of the program is still checked.
+
+`compiler/write.pk` is `plank write`. It loads the program with room for what is missing (`prog.wanted`), and for each one sends the rules of the language, the `plank doc` table, the program's signatures and the English. The answer goes through the parser, the compiler and `check_file`, and whatever they say goes back with the next question. `test.py` does all of that with a pretend model, a shell command that prints answers from files.
+
 ## Packages
 
 `package_path` in `compiler/loader.pk` turns `github.com/user/repo@tag/file.pk` into a file under `~/.plank/pkg`, and `fetch_package` gets it with curl. With a `plank.lock` in the folder or above, the tag is swapped for the commit first, so the file comes from a folder named after the commit and two programs can pin the same tag differently. `plank lock` is the same loading with permission to ask `git ls-remote` for what is missing.

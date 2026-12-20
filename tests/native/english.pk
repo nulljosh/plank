@@ -1,0 +1,33 @@
+# Functions in plain English, with the Plank a model wrote for them in english.written.pk. Nothing here asks a model.
+struct Sale {
+  shop: str
+  day: int
+  cents: int
+}
+
+# a title as it goes in a web address
+fn slug(title: str) -> str
+  ensures { not (" " in result) }
+  ensures { result == result.lower() }
+{
+  "Lowercase the title and turn every run of spaces into one dash."
+  "Drop anything that isn't a letter, a digit or a dash, and never start or end with a dash."
+}
+
+fn best(sales: [Sale], n: int) -> [str] {
+  "The names of the n shops that took the most money over all days, most first."
+  "Shops that took the same come in alphabetical order."
+}
+
+fn money(cents: int) -> str {
+  "Write an amount of cents the way a shop would: $1,234.50, or -$0.05 when it is below zero."
+}
+
+fn main() {
+  assert(slug("Hello,  Big World!") == "hello-big-world", "slug")
+  assert(slug(" - ") == "", "slug of nothing")
+  let sales = [Sale("Elm", 1, 500), Sale("Oak", 1, 900), Sale("Elm", 2, 400), Sale("Ash", 2, 123450), Sale("Fir", 3, 1)]
+  assert(best(sales, 3) == ["Ash", "Elm", "Oak"], "best")
+  assert(money(123450) == "$1,234.50" and money(-5) == "-$0.05" and money(100000000) == "$1,000,000.00", "money")
+  print("ok")
+}

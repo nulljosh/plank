@@ -1,0 +1,317 @@
+# plank write: a function whose body is plain English gets its Plank from a model, once. The Plank goes into
+# main.written.pk, beside main.pk, under the English it came from. You read it and check it in. Builds only ever read
+# that file, so the same source always makes the same program, and nobody needs a model to build it.
+import "build.pk"
+
+import "check.pk"
+
+import "fmt.pk"
+
+import "lsp.pk"
+
+fn write_tries() -> int {
+  return 4
+}
+
+# what a model has to know to write Plank that compiles
+fn lessons() -> str {
+  let rules = [
+    "You write one function in Plank, a small compiled language with static types that reads like Swift.",
+    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires or ensures.",
+    "Keep its name, parameters and return type exactly as given. A helper has to be a closure inside it.",
+    "",
+    "What Plank looks like:",
+    "```",
+    "fn busiest(words: [str], least: int) -> [(str, int)] {",
+    "  let counts: [str: int] = [:]          # let: the name stays, but a list or dict can still change inside",
+    "  var longest = 0                       # var: the name can be given a new value",
+    "  for w in words {",
+    "    if w == \"\" or w in [\"a\", \"the\"] {  # and, or, not, in",
+    "      continue",
+    "    }",
+    "    counts[w] = counts.get(w, 0) + 1",
+    "    longest = max(longest, len(w))",
+    "  }",
+    "  for i in 0..len(words) { }            # 0..n stops before n; for i, w in words gives both",
+    "  let first = words.first() ?? \"none\"   # str? may be nil; ?? gives a default, ! insists",
+    "  if let at = first.find(\"x\") {",
+    "    print(\"x at \\(at) in \\(first[..at])\")  # \\( ) puts a value in a string; s[a..b], s[-1]",
+    "  }",
+    "  let pairs = counts.items().filter(fn(p) => p.1 >= least)",
+    "  return pairs.sorted(by: fn(a, b) => a.1 > b.1)",
+    "}",
+    "```",
+    "",
+    "Rules that catch people out:",
+    "- Braces always, even for one line. No semicolons, no ternary: let x = if a { 1 } else { 2 }",
+    "- int / int drops the remainder. int and float do not mix: float(n) * 1.5, and int(x) drops the fraction. str(x) makes text.",
+    "- No + on lists: use append or a loop. No list comprehensions: use map and filter. An empty list needs its type: let xs: [int] = []",
+    "- Strings use double quotes only, with \\n, \\t, \\\" and \\\\ as escapes. A one-letter string is a character.",
+    "- throw \"why\" stops with an error, and try { } catch err { } handles one. match x { 1 { } else { } } needs an else unless x is an enum.",
+    "- There are no imports you can use and no methods except the ones listed here.",
+    "",
+    "Built in:",
+  ]
+  let more = docs_table().map(fn(d) => "  " + d[1] + "  " + d[2])
+  for ty in ["str", "[str]", "dict"] {
+    more.append(if ty == "str" { "On a string:" } else if ty == "dict" { "On a dict:" } else { "On a list:" })
+    for m in methods_of(ty) {
+      more.append("  ." + m[1] + "  " + m[2])
+    }
+  }
+  return rules.join("\n") + "\n" + more.join("\n") + "\n"
+}
+
+# the model's answer. PLANK_WRITER is any command that reads the question and prints the answer; without one it is
+# Anthropic, with the key in ANTHROPIC_API_KEY
+fn ask_writer(question: str) -> str {
+  let cmd = env("PLANK_WRITER") ?? ""
+  if cmd != "" {
+    let dir = run("mktemp -d").trim()
+    write_file(dir + "/question", question)
+    let said = run("(\(cmd)) < \(quote(dir + "/question"))")
+    let code = status()
+    remove_file(dir + "/question")
+    remove_file(dir)
+    if code != 0 {
+      throw "PLANK_WRITER stopped with exit \(code)"
+    }
+    return said
+  }
+  let key = env("ANTHROPIC_API_KEY") ?? ""
+  if key == "" {
+    throw "plank write needs a model: set ANTHROPIC_API_KEY, or set PLANK_WRITER to a command that reads a question and prints the answer, such as \"claude -p\""
+  }
+  let message = Json.object(["role": Json.string("user"), "content": Json.string(question)])
+  let body = Json.object(["model": Json.string(env("PLANK_MODEL") ?? "claude-opus-5-5"), "max_tokens": Json.number(16000.0), "messages": Json.array([message])])
+  let reply = http("POST", "https://api.anthropic.com/v1/messages", body.text(), ["x-api-key: " + key, "anthropic-version: 2023-06-01", "content-type: application/json"])
+  if status() != 200 {
+    var why = ""
+    try {
+      why = dig_str(json_parse(reply), ["error", "message"])
+    } catch err {
+    }
+    throw "the model did not answer (\(status())): " + (if why != "" { why } else { "no network?" })
+  }
+  var text = ""
+  for part in json_parse(reply).get("content").items() {
+    if part.get("type").str() == "text" {
+      text += part.get("text").str()
+    }
+  }
+  return text
+}
+
+# the code in an answer: what is between the first ``` and the next, or all of it
+fn unfenced(answer: str) -> str {
+  let code = none()
+  var on = false
+  for l in answer.split("\n") {
+    if l.trim().starts_with("```") {
+      if on {
+        return code.join("\n")
+      }
+      on = true
+    } else if on {
+      code.append(l)
+    }
+  }
+  return if on { code.join("\n") } else { answer }
+}
+
+# one function out of an answer, in the house layout, or an error that says what is wrong with it
+fn taken(answer: str, w: Wanted) -> str {
+  let code = unfenced(answer).trim() + "\n"
+  let found = Parser(lex(code)).program()
+  if len(found) != 1 or found[0].kind != "Fn" {
+    throw "1: reply with exactly one fn and nothing else at the top level"
+  }
+  if not same_shape(found[0], w.f) or len(found[0].kids[9].kids) > 0 {
+    throw "\(found[0].line): the first line has to be exactly: \(w.head)"
+  }
+  if english_of(found[0]) != nil {
+    throw "\(found[0].line): write the Plank, not a description"
+  }
+  return format(code).trim()
+}
+
+# everything the function can use from the rest of the program: signatures, and types in full
+fn surroundings(prog: Program, w: Wanted) -> str {
+  let out = none()
+  for it in prog.items {
+    let a = it.a
+    if a.line >= 900 * stride() or a.kids[0].text == "main" or it.key == w.f.kids[0].text {
+      continue
+    }
+    let (path, line) = locate(a.line, prog.files)
+    let lines = prog.texts[path].split("\n")
+    if a.kind == "Fn" {
+      let about = doc_above(prog, path, line)
+      out.append((if about == "" { "" } else { "# " + about.replace("\n", " ") + "\n" }) + head_of(it.key, a))
+    } else {
+      let (from, to) = around(lines, line)
+      out.append(lines[from - 1..to].join("\n").trim())
+    }
+  }
+  return if len(out) == 0 { "" } else { "\nAlso in this program, and yours to use:\n```\n\(out.join("\n"))\n```\n" }
+}
+
+# the pieces of a written file, by the name of the function in each
+fn pieces(text: str) -> [str: str] {
+  let out: [str: str] = [:]
+  var now = none()
+  for l in text.split("\n") {
+    if l != written_top() {
+      now.append(l)
+    }
+    if l == "}" {
+      let whole = now.join("\n").trim()
+      for m in now {
+        if let name = m.captures("^fn ([A-Za-z0-9_]+)") {
+          out[name[1]] = whole
+        }
+      }
+      now = none()
+    }
+  }
+  return out
+}
+
+# a written file: these functions, in the order the English has them
+fn written_text(names: [str], have: [str: str]) -> str {
+  return format(written_top() + "\n" + names.filter(fn(n) => n in have).map(fn(n) => have[n] + "\n").join("\n"))
+}
+
+# every mistake in the program with this text as its written file
+fn mistakes(path: str, file: str, text: str) -> str {
+  let prog = Program([path], texts: [written_path(file): text], wanted: [])
+  try {
+    load(prog, source(path))
+    Gen(prog.files).program(prog)
+  } catch err {
+    prog.errors.append(err)
+  }
+  return if len(prog.errors) > 0 { report(prog) } else { "" }
+}
+
+# ask for one function until it compiles and keeps its promises, and save it
+fn write_one(path: str, prog: Program, w: Wanted, keep: [str], unsure: [Wanted]) {
+  let name = w.f.kids[0].text
+  let at = written_path(w.file)
+  let before = read_file(at)
+  let others = pieces(before ?? "")
+  let promises = w.f.kids[9].kids.map(fn(c) => "\n\(c.kids[0].text) { \(Fmt([]).expr(c.kids[2], 0)) }").join("")
+  let task = lessons() + surroundings(prog, w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
+  var question = task
+  var wrong = ""
+  for go in 0..write_tries() {
+    let answer = ask_writer(question)
+    var code = unfenced(answer).trim()
+    wrong = ""
+    try {
+      code = taken(answer, w)
+      others[name] = w.english.split("\n").map(fn(l) => "# \(l)\n").join("") + code
+      let text = written_text(keep, others)
+      wrong = mistakes(path, w.file, text)
+      if wrong == "" {
+        write_file(at, text)
+        wrong = broken_promise(path, w)
+        if "has no Plank yet" in wrong {  # it calls one that is still to be written
+          unsure.append(w)
+          wrong = ""
+        }
+      }
+    } catch err {
+      wrong = err
+    }
+    if wrong == "" {
+      let lines = len(code.split("\n"))
+      print("wrote \(name) in \(at), \(lines) line\(if lines == 1 { "" } else { "s" })")
+      return
+    }
+    question = task + "\nYou wrote:\n```\n\(code)\n```\nThat is not right yet:\n\(wrong)\nReply with the whole function again, fixed.\n"
+  }
+  if let text = before {  # nothing that does not work is left behind
+    write_file(at, text)
+  } else {
+    remove_file(at)
+  }
+  fail("plank write: \(name) was still wrong after \(write_tries()) tries, so nothing was saved for it:\n\(wrong)\nSay it more exactly, or write this one in Plank.")
+}
+
+# what plank check says against the new function. It only ever runs one that cannot reach files, the network or a shell
+fn broken_promise(path: str, w: Wanted) -> str {
+  if path != w.file or len(w.f.kids[9].kids) == 0 {
+    return ""
+  }
+  let said = none()
+  check_file(path, said, w.f.kids[0].text)
+  return said.filter(fn(l) => l.starts_with("FAIL")).join("\n")
+}
+
+fn write_files(paths: [str]) {
+  if len(paths) == 0 {
+    warn("plank write: need a .pk file")
+    exit(2)
+  }
+  for path in paths {
+    var count = 0
+    let unsure: [Wanted] = []
+    while true {
+      let prog = Program([path], wanted: [])
+      try {
+        load(prog, source(path))
+        prog.texts[path] = source(path)
+        Gen(prog.files).program(prog)
+      } catch err {
+        prog.errors.append(err)
+      }
+      if len(prog.errors) > 0 {
+        fail(report(prog))
+      }
+      tidy_written(prog)
+      let todo = prog.wanted!
+      if len(todo) == 0 {
+        for w in unsure {
+          let wrong = broken_promise(path, w)
+          if wrong != "" {
+            fail("\(wrong)\nDelete \(w.f.kids[0].text) from \(written_path(w.file)) to have it written again, or fix it there.")
+          }
+        }
+        for note in prog.written {
+          if let reach = goes_outside(note.f, prog.items) {
+            print("note \(note.f.kids[0].text) can reach \(reach)(): read it before you run it")
+          }
+        }
+        if count == 0 {
+          print(if len(prog.written) == 0 { "\(path): nothing here is in English" } else { "\(path): everything in English has its Plank" })
+        }
+        break
+      }
+      let w = todo[0]
+      if w.file.starts_with(cache()) {
+        fail("\(w.file): \(w.f.kids[0].text) is in English and the package did not bring its Plank")
+      }
+      write_one(path, prog, w, prog.english[w.file], unsure)
+      count += 1
+    }
+  }
+}
+
+# take out what no English asks for any more
+fn tidy_written(prog: Program) {
+  for file in prog.files {
+    let at = written_path(file)
+    if file.starts_with(cache()) or file.ends_with(".written.pk") or not exists(at) {
+      continue
+    }
+    let have = pieces(read_file(at)!)
+    let names = prog.english.get(file, [])
+    if len(names) == 0 {
+      remove_file(at)
+      print("removed \(at): nothing in \(file) is in English now")
+    } else if len(have.keys().filter(fn(k) => not (k in names))) > 0 {
+      write_file(at, written_text(names, have))
+    }
+  }
+}

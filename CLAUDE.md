@@ -12,4 +12,4 @@ Small compiled language, written in itself. Public repo `nulljosh/plank`, landin
 
 ## What is next
 
-A `/loop` is taking Plank to 10, one number at a time down `roadmap.md`. `docs/LOOP-HANDOFF.md` has the state. From 6 on, features go in `compiler/` only; `plank.py` is the bootstrap and only has to build it.
+The road to 10 is done. Nothing past it in `roadmap.md` starts until something real needs it. `docs/LOOP-HANDOFF.md` has the state. From 6 on, features go in `compiler/` only; `plank.py` is the bootstrap and only has to build it.

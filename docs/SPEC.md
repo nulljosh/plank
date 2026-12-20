@@ -429,6 +429,30 @@ A broken clause is an ordinary error, so `try` catches it. It names the clause's
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs.
 
+## Functions in English
+
+A function whose body is only text is written in English. Each line of the body is a string, and there can be any number of them:
+
+```
+fn slug(title: str) -> str
+  ensures { not (" " in result) }
+{
+  "Lowercase the title and turn every run of spaces into one dash."
+  "Drop anything that isn't a letter, a digit or a dash."
+}
+```
+
+`plank write main.pk` gives every such function its Plank, in that file and in the ones it imports. It asks a model, checks the answer, and saves it in `main.written.pk` next to `main.pk`, under the English it was made from. Read it and check it in. `run`, `build`, `test` and everything else only ever read that file. They never ask a model, so the same source always makes the same program, and building it needs no key and no network.
+
+An answer is saved when it compiles, has exactly the name, parameters and result you gave it, and keeps its `ensures` on the random arguments `plank check` would try. Otherwise the model gets the error and tries again, four times in all; after that nothing is saved and `plank write` exits 1. Only contracts in the file you name are tried, and never on a function that can reach files, the shell, the network, the terminal or C; `plank write` points those out, so read them before you run them. A contract is the best way to say what you mean.
+
+- Change the English or the signature and the old Plank no longer counts: building stops and says to run `plank write`. It only asks for what is missing or changed.
+- You can edit the Plank in `main.written.pk`. It stays until the English changes. Delete a function there to have it written again.
+- A package with functions in English has to bring its `.written.pk`.
+- Methods cannot be in English. `plank test` does not run `.written.pk` files.
+
+The model is Anthropic's, with the key in `ANTHROPIC_API_KEY`; `PLANK_MODEL` picks another one by name. Or set `PLANK_WRITER` to any command that reads a question and prints an answer, such as `claude -p` or a script that asks a model on your own machine. It is sent the English, the function's first line and contracts, and from the rest of your program the types, with their methods, and the first line of each function with the comment above it. The bodies of those functions are not sent.
+
 ## JSON
 
 Every program has the `Json` enum: `null`, `bool(b)`, `number(n)`, `string(s)`, `array(items)`, `object(fields)`. Build one by hand or with `json_parse`, read it with `match` or with the helpers, and turn it back into text with `.text()`.
