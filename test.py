@@ -287,6 +287,90 @@ for name, state, got in wrong:
 if wrong:
     sys.exit(1)
 
+# one run shows every mistake, and a mistake is told once: what only follows from it stays quiet
+MANY = """struct P {
+  x: int
+  y: Nope
+}
+
+struct Q {
+  x: int
+  fn twice() -> int {
+    return self.z * 2
+  }
+}
+
+fn half(x: int) -> int {
+  let y = x / "2"
+  let z = y + 1
+  print(z, y)
+  return z
+}
+
+fn broken(x int) {
+  return 1
+}
+
+fn uses(p: P) -> int {
+  return p.x
+}
+
+fn main() {
+  let a: int = "one"
+  print(a + 1)
+  print(who, who)
+  print(who + 1)
+  if half("3") == 1 {
+    let q = Q(1)
+    print(q.w)
+    break
+  }
+  if nothing {
+    print(1 + 1.0)
+  }
+  let f = fn(x: int) => x + "s"
+  print(f(1))
+  for i in 5 {
+    print(i)
+    a = 3
+  }
+  broken(3)
+  uses(3)
+  let xs = [1, 2].map(fn(x) => x + later)
+  print(xs)
+  return 5
+}
+"""
+WANT = """1: unknown type 'Nope'
+9: Q has no field 'z', it has x
+14: int / str: types must match, use str()
+20: expected ':', got 'int'
+29: 'a' is declared int but assigned str
+31: unknown variable 'who'
+33: half() 'x' should be int, got str
+35: Q has no field 'w', it has x
+36: break outside a loop
+38: unknown variable 'nothing'
+39: int + float: types must match, use int() or float()
+41: int + str: types must match, use str()
+43: for ... in needs a list or a range, got int
+45: 'a' is a let, use var to reassign it
+49: unknown variable 'later'
+51: this function returns nothing, so return cannot carry a int
+"""
+piles = [("many", WANT, MANY), ("20 and a count", "and 5 more\n", "fn main() {\n" + "".join(f"  print({n} + 1.5)\n" for n in range(25)) + "}\n")]
+piles += [(want, None, src) for src, want in BAD]
+wrong = []
+for name, want, src in piles:
+    said = subprocess.run([selfc, "emit", "/dev/stdin"], input=src, capture_output=True, text=True).stderr.replace("/dev/stdin:", "")
+    if (want is None and said.count("\n") > 1) or (name == "many" and said != want) or (name[0] == "2" and (said.count("\n") != 21 or not said.endswith(want))):
+        wrong.append((name, said))
+print(("FAIL " if wrong else "ok   ") + f"compiler/plank.pk shows every mistake in one run, and {len(BAD)} single ones once")
+for name, said in wrong:
+    print(f"  {name}\n{said}")
+if wrong:
+    sys.exit(1)
+
 # the same command line gives the same output, errors and exit code from both
 box = tempfile.mkdtemp()
 for name, body in {"echo": 'print(args(), input("? "))\n  exit(int(args()[0]))', "crash": 'print("x")\n  throw "no"', "unknown": "print(nope)",

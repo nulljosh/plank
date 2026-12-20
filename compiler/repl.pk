@@ -43,8 +43,8 @@ fn rebuild(decls: [str], body: [str], dir: str) -> (str, str) {
   try {
     build(path, decls.join("\n") + "\nfn main() {\n" + body.join("\n") + "\n}\n", exe, false)
   } catch err {
-    let at = err.captures("^[^ ]*:[0-9]+: ")  # the line number is the program's, not one you typed
-    return ("", if at == nil { err } else { err[len(at![0])..] })
+    let said = err.split("\n").map(fn(line) => line[len((line.captures("^[^ ]*:[0-9]+: ") ?? [""])[0])..])
+    return ("", said.join("\n"))  # without the line numbers: they are the program's, not ones you typed
   }
   let out = run("\(quote(exe)) 2>\(quote(errors))")
   if status() == 0 {

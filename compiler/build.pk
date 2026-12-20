@@ -25,12 +25,36 @@ fn explain(err: str, files: [str]) -> str {
 
 fn emit(path: str, src: str) -> str {
   let prog = Program([path])
+  var ir = ""
   try {
     load(prog, src)
-    return Gen(prog.files).program(prog)
+    ir = Gen(prog.files).program(prog)
   } catch err {
-    throw explain(err, prog.files)
+    prog.errors.append(err)
   }
+  if len(prog.errors) > 0 {
+    throw report(prog)
+  }
+  return ir
+}
+
+fn line_of(err: str) -> int {
+  return if err.matches("^[0-9]+:") { int(err.split(":")[0]) } else { 0 }
+}
+
+# every mistake on a line of its own, in the order of the file
+fn report(prog: Program) -> str {
+  let all = none()
+  for e in prog.errors {
+    if not (e in all) {
+      all.append(e)
+    }
+  }
+  let said = all.sorted(by: fn(a, b) => line_of(a) < line_of(b)).map(fn(e) => explain(e, prog.files))
+  if len(said) > 20 {
+    return said[..20].join("\n") + "\nand \(len(said) - 20) more"
+  }
+  return said.join("\n")
 }
 
 # clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do

@@ -2,7 +2,7 @@
 
 Small compiled language, written in itself. Public repo `nulljosh/plank`, landing at plank.jaybulb.com, Homebrew tap `nulljosh/homebrew-tap` (formula `plank-lang`; core brew already has an unrelated `plank`).
 
-- Two compilers, same behaviour. `compiler/*.pk` is what people install; `plank.py` (one Python file on llvmlite) builds the first copy and is the one to read. A change to one goes in the other in the same commit, and `test.py` fails if they differ. Keep `plank.py` one file
+- Two compilers, same behaviour. `compiler/*.pk` is what people install; `plank.py` (one Python file on llvmlite) builds the first copy and is the one to read. A fix to one goes in the other in the same commit, and `test.py` fails if they differ. Keep `plank.py` one file
 - New feature = example in `examples/` with a `.out`, a paragraph in `docs/SPEC.md`, a row in `docs/COMPARE.md`, a note in `docs/ARCHITECTURE.md`, usually a `tests/*.pk` with asserts, all in the same commit. Then `python3 tools/gen-demo.py` so the landing shows it
 - `python3 test.py` before pushing: every example, app and test, 30 error messages, the REPL, `plank fmt --check`, and all of it again with the collector firing every 4KB. CI runs the same on macOS and Ubuntu
 - Release with `tools/release.sh "title" "notes"`: it runs the suite, tags, publishes the GitHub release, bumps the tap formula and deploys the landing, and refuses on a red suite. Never hand-roll that chain
@@ -12,4 +12,4 @@ Small compiled language, written in itself. Public repo `nulljosh/plank`, landin
 
 ## What is next
 
-5.0 shipped. `roadmap.md` has the road past it; nothing there starts until something real needs it. `docs/LOOP-HANDOFF.md` has the state.
+A `/loop` is taking Plank to 10, one number at a time down `roadmap.md`. `docs/LOOP-HANDOFF.md` has the state. From 6 on, features go in `compiler/` only; `plank.py` is the bootstrap and only has to build it.

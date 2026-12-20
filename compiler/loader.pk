@@ -34,6 +34,10 @@ struct Program {
   files: [str]
   items: [Item] = []
   modules: [str: bool] = [:]
+  errors: [str] = []
+  broken: [str: bool] = [:]
+  # what is wrong so far, each with its line in front
+  # functions and types that did not compile; a complaint about one would only repeat that
 }
 
 struct Source {
@@ -110,7 +114,7 @@ fn load(prog: Program, src: str) {
         uses[t.text] = true
       }
     }
-    let found = expand_tools(Parser(toks).program())
+    let found = expand_tools(Parser(toks).program_past(prog.errors, prog.broken))
     let binds: [str: str] = [:]
     if f.alias != "" {
       prog.modules[f.alias] = true

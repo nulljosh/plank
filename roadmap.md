@@ -18,8 +18,8 @@
 Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It is smaller, and it has a collector where Swift counts references. Each number below is one idea finished, not a date. Nothing past 10 starts until something real needs it.
 
 - **5** (done) compiles itself: `compiler/plank.pk` builds itself twice and the output matches. Needs only clang
-- **6** a type checker of its own, before codegen, so one run shows every error instead of the first
-- **7** editor support: a language server on that checker, and a VS Code extension
+- **6** (done) one run shows every error instead of the first. No separate checker: codegen notes a mistake and goes on, so the rules live in one place
+- **7** editor support: a language server on that, and a VS Code extension
 - **8** threads and channels, dict keys of any type
 - **9** package versions with a lockfile, and a benchmark page against Python, Ruby, Swift and C
 - **10** plain English in a `.pk` file. The model writes Plank, the Plank is saved next to the file and checked in, and builds use the saved copy, so the same source always gives the same program
@@ -28,7 +28,7 @@ Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It
 - **50** Joshua's own tools are written in it
 - **100** stable: code from 5.0 still compiles, and the language has stopped changing
 
-How it is built: `plank.py` stays one readable file and becomes the bootstrap after 5.0, fixed but not grown. The Plank compiler is split by job in `compiler/`: lexer, parser, codegen and the command line now, checker at 6.
+How it is built: `plank.py` stays one readable file and becomes the bootstrap after 5.0, fixed but not grown. The Plank compiler is split by job in `compiler/`: lexer, parser, codegen and the command line.
 
 ## After 5.0
 5.0 is done: the `plank` people install is written in Plank and needs only clang.

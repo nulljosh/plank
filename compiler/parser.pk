@@ -146,36 +146,84 @@ struct Parser {
     let items = noasts()
     self.skip_nl()
     while not self.sees("eof") {
-      if self.sees("import") {
-        let line = self.take().line
-        let p = self.expect("str")
-        if len(p.holes) > 0 {
-          throw "\(line): an import path is plain text, no \\( )"
+      items.append(self.item())
+      self.skip_nl()
+    }
+    return items
+  }
+
+  # the same, but a piece that does not parse is noted and stepped over, so one run finds a mistake in every piece
+  fn program_past(errors: [str], broken: [str: bool]) -> [Ast] {
+    let items = noasts()
+    self.skip_nl()
+    while not self.sees("eof") {
+      let start = self.i
+      try {
+        items.append(self.item())
+      } catch err {
+        errors.append(err)
+        self.i = self.past(start)
+        for k in start..self.i {
+          if self.toks[k].kind in ["fn", "struct", "enum"] and self.toks[k + 1].kind == "name" {
+            broken[self.toks[k + 1].text] = true
+          }
         }
-        var alias = nada()
-        if self.sees("name") and self.tok().text == "as" {
-          self.take()
-          let a = self.expect("name").text
-          self.aliases.append(a)
-          alias = s(a)
-        }
-        items.append(node("Import", line, [s(p.parts[0]), alias]))
-      } else if self.sees("extern") {
-        self.take()
-        items.append(self.fn_(true, false, ""))
-      } else if self.sees("name") and self.tok().text == "tool" and self.toks[self.i + 1].kind == "fn" {
-        let doc = self.take().doc  # the comment lines above become the model's description
-        items.append(self.fn_(false, true, doc))
-      } else if self.sees("struct") {
-        items.append(self.struct_())
-      } else if self.sees("enum") {
-        items.append(self.enum_())
-      } else {
-        items.append(self.fn_(false, false, ""))
       }
       self.skip_nl()
     }
     return items
+  }
+
+  # where the piece that starts at token k ends: at the next line, outside any braces, that starts another. With a ( or
+  # [ left open the lexer drops every newline after it, so there is nothing more to learn from this file
+  fn past(k: int) -> int {
+    var at = k
+    var depth = 0
+    while self.toks[at].kind != "eof" {
+      let kind = self.toks[at].kind
+      at += 1
+      if kind == "{" {
+        depth += 1
+      } else if kind == "}" {
+        depth = max(depth - 1, 0)
+      } else if kind == "nl" and depth == 0 and (self.toks[at].kind in ["fn", "struct", "enum", "import", "extern"] or self.toks[at].text == "tool") {
+        return at
+      }
+    }
+    return at
+  }
+
+  fn item() -> Ast {
+    if self.sees("import") {
+      let line = self.take().line
+      let p = self.expect("str")
+      if len(p.holes) > 0 {
+        throw "\(line): an import path is plain text, no \\( )"
+      }
+      var alias = nada()
+      if self.sees("name") and self.tok().text == "as" {
+        self.take()
+        let a = self.expect("name").text
+        self.aliases.append(a)
+        alias = s(a)
+      }
+      return node("Import", line, [s(p.parts[0]), alias])
+    }
+    if self.sees("extern") {
+      self.take()
+      return self.fn_(true, false, "")
+    }
+    if self.sees("name") and self.tok().text == "tool" and self.toks[self.i + 1].kind == "fn" {
+      let doc = self.take().doc  # the comment lines above become the model's description
+      return self.fn_(false, true, doc)
+    }
+    if self.sees("struct") {
+      return self.struct_()
+    }
+    if self.sees("enum") {
+      return self.enum_()
+    }
+    return self.fn_(false, false, "")
   }
 
   fn type_name() -> str {

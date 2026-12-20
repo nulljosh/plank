@@ -86,7 +86,7 @@ The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), 
 
 ## Two compilers
 
-The `plank` you install is written in Plank: `compiler/` holds it, about 6,000 lines. It builds itself, and the copy writes exactly the same code. `plank.py` is where it started, one Python file that does the same job. It builds the first copy, and it is the one to read. `test.py` holds the two to the same output, errors and exit codes. What comes next is in `roadmap.md`.
+The `plank` you install is written in Plank: `compiler/` holds it, about 6,000 lines. It builds itself, and the copy writes exactly the same code. `plank.py` is where it started, one Python file that does the same job. It builds the first copy, and it is the one to read. `test.py` holds the two to the same output, errors and exit codes, with one difference: `plank.py` stops at the first mistake and the installed one lists them all. What comes next is in `roadmap.md`.
 
 ## Develop
 
