@@ -39,6 +39,19 @@ Only `compiler/` does this; `plank.py` stops at the first. There is no second pa
 - In the parser, `program_past` steps over a piece that does not parse, to the next line that starts another.
 - `report` in `build.pk` sorts what was noted, drops repeats and stops at 20.
 
+## Tasks
+
+A task is a thread that shares nothing, so there is no lock in a Plank program and one in the runtime.
+
+- Every task has its own heap and collector: the struct `my` in the runtime. Nobody stops for another's collection.
+- `copy.<type>`, written by the compiler for each type that needs it, copies a value and all it reaches. Closures carry the copier for their variables as a third word.
+- `pk_pack` points the heap at an empty one while that runs. What comes out is a parcel, and whoever receives it adds its blocks to their own table, so a message is copied once. A task's result stays in its parcel and each `wait()` copies it, so anyone can wait twice.
+- `pk_lock` guards the queues, the sleepers and the count of tasks. Going to sleep checks whether everybody now is, with nothing to wake them; then `main` is woken with an error.
+- A channel is a block of kind `PK_HANDLE` that points at something counted. The collector lets go of it when the handle dies.
+- A program with no tasks is built with `PK_ALONE`, which makes all of it plain statics, at no cost.
+
+A dict whose keys are not plain gets a row of four functions for its key type: `hash`, `eq`, `copy` and `show`.
+
 ## The language server
 
 `compiler/lsp.pk` is `plank lsp`. It has no model of the language of its own: for every change it compiles what is in the editor, up to but not including clang, which takes a few milliseconds for most programs.

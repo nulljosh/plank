@@ -20,7 +20,7 @@ Plank is closest to Swift: `let`, `\( )`, optionals, enums that carry values. It
 - **5** (done) compiles itself: `compiler/plank.pk` builds itself twice and the output matches. Needs only clang
 - **6** (done) one run shows every error instead of the first. No separate checker: codegen notes a mistake and goes on, so the rules live in one place
 - **7** (done) editor support: `plank lsp`, written in Plank, and a VS Code extension
-- **8** threads and channels, dict keys of any type
+- **8** (done) `spawn`, `Channel` and `parallel`, dict keys of any type
 - **9** package versions with a lockfile, and a benchmark page against Python, Ruby, Swift and C
 - **10** plain English in a `.pk` file. The model writes Plank, the Plank is saved next to the file and checked in, and builds use the saved copy, so the same source always gives the same program
 - **20** runs in a browser (WebAssembly), so the landing and the book run code live

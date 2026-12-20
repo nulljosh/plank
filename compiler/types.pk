@@ -29,13 +29,20 @@ fn split_top(text: str) -> [str] {
   return parts
 }
 
+# fn() -> int? is a function that may return nil; a function that may be nil is (fn() -> int)?
 fn is_opt(ty: str) -> bool {
-  return ty.ends_with("?")
+  return ty.ends_with("?") and not ty.starts_with("fn(")
+}
+
+# "int?" for "int"
+fn opt(ty: str) -> str {
+  return if ty.starts_with("fn(") { "(\(ty))?" } else { ty + "?" }
 }
 
 # "int" for "int?"
 fn inside(ty: str) -> str {
-  return ty[..-1]
+  let within = ty[..-1]
+  return if within.starts_with("(fn(") and len(tuple_parts(within)) == 1 { within[1..-1] } else { within }
 }
 
 # ["str", "int"] for "[str: int]", empty for anything that is not a dict
@@ -110,6 +117,11 @@ fn fits(got: str, want: str) -> bool {
   return got == want or (got == "[]" and is_list(want)) or (got == "[:]" and is_dict(want))
 }
 
+# a channel or a task: the one kind of value two tasks can both hold
+fn is_shared(ty: str) -> bool {
+  return (ty.starts_with("Channel<") or ty.starts_with("Task<")) and ty.ends_with(">")
+}
+
 # bytes one item takes in a list
 fn size_of(ty: str) -> int {
   return if ty == "bool" { 1 } else { 8 }
@@ -137,7 +149,8 @@ fn swap_names(ty: str, binds: [str: str]) -> str {
     if is_word(c) or c == "." {
       word += c
     } else {
-      out += binds.get(word, word) + c
+      let now = binds.get(word, word)
+      out += if c == "?" and now.starts_with("fn(") { opt(now) } else { now + c }
       word = ""
     }
   }

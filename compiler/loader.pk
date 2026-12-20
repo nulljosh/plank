@@ -15,7 +15,7 @@ fn locate(line: int, files: [str]) -> (str, int) {
   let k = line / stride()
   let n = line % stride()
   if k >= 900 {
-    let name = if k == 900 { "Json" } else if k == 901 { "Set" } else { "Result" }
+    let name = if k == 900 { "Json" } else if k == 901 { "Set" } else if k == 902 { "Result" } else { "parallel" }
     return ("<built-in \(name)>", n)
   }
   return (files[min(k, len(files) - 1)], n)
@@ -41,6 +41,8 @@ struct Program {
   broken: [str: bool] = [:]
   texts: [str: str] = [:]
   offline: bool = false
+  tasks: bool = false
+  # whether it starts any
 }
 
 struct Source {
@@ -166,6 +168,11 @@ fn load(prog: Program, src: str) {
   }
   if "Result" in uses or "attempt" in uses {
     built_in(prog, result_src(), 902)
+  }
+  prog.tasks = "spawn" in uses or "Channel" in uses
+  if "parallel" in uses and len(prog.items.filter(fn(i) => i.key.split(".")[-1] == "parallel")) == 0 {
+    prog.tasks = true
+    built_in(prog, task_src(), 903)
   }
 }
 

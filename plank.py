@@ -20,12 +20,12 @@
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
 """
-import json, os, platform, re, subprocess, sys, tempfile
+import inspect, json, os, platform, re, subprocess, sys, tempfile
 from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "7.0.0"
+VERSION = "8.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -118,7 +118,7 @@ def unescape(body, line):
 
 
 def lex(src, line=1, comments=None):
-    toks, pos, depth = [], 0, 0
+    toks, pos, depth, blocks = [], 0, 0, []
     docs, bare = [], True  # the comment lines just above, and whether this line has had a token yet
     while pos < len(src):
         if src[pos] == '"':
@@ -159,6 +159,12 @@ def lex(src, line=1, comments=None):
             toks.append(Tok(text if text in KEYWORDS else "name", text, line))
             toks[-1].doc = " ".join(d for d in held if d)  # only read for `tool fn`
         else:
+            # inside ( ) and [ ] a newline means nothing, but a { } in there is a block of lines again
+            if text == "{":
+                blocks.append(depth)
+                depth = 0
+            elif text == "}":
+                depth = blocks.pop() if blocks else 0
             depth += (text in "([") - (text in ")]")
             toks.append(Tok(text, text, line))
     toks.append(Tok("nl", None, line))
@@ -528,6 +534,9 @@ class Parser:
                 self.next()
                 parts.append(self.type())
             self.expect(")")
+            if len(parts) == 1 and parts[0].startswith("fn(") and self.at("?"):  # only compiler/ builds these; this is for fmt
+                self.next()
+                return f"({parts[0]})?"
             if len(parts) < 2:
                 raise PlankError(line, "a tuple type has at least two parts: (int, str)")
             return self.optional(f"({', '.join(parts)})")
@@ -1360,6 +1369,7 @@ RUNTIME = r"""
 #include <ctype.h>
 #include <setjmp.h>
 #include <time.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <regex.h>
@@ -1367,26 +1377,53 @@ RUNTIME = r"""
 #include <sys/stat.h>
 
 /* try blocks form a stack; a panic with a try open jumps to it instead of exiting */
-typedef struct PkTry { jmp_buf jb; struct PkTry *prev; } PkTry;
-static PkTry *pk_try_top;
-static const char *pk_caught_msg = "";
+typedef struct PkTry { jmp_buf jb; struct PkTry *prev; int hold; } PkTry;
+typedef struct { char *p; size_t n; unsigned char mark, kind; } PkBlock;  /* kind: PK_WORDS, PK_TEXT or PK_HANDLE */
+enum { PK_WORDS, PK_TEXT, PK_HANDLE };
+typedef struct { PkBlock *blocks; size_t nblocks, capblocks, since; } PkHeap;
+typedef struct { void *old, *copy; } PkPair;
+
+/* each task has its own of these. A program that starts none is built with PK_ALONE, and they are plain statics:
+   finding a thread's own takes a moment, and every allocation would pay it */
+#ifdef PK_ALONE
+#define PK_OWN static
+#else
+#define PK_OWN static _Thread_local
+#endif
+
+/* what each task has to itself: its heap, its open trys, and what its last error was */
+PK_OWN struct {
+    PkTry *try_top;
+    const char *caught_msg, *caught_file;
+    long long caught_line;
+    PkHeap heap, kept;
+    size_t *order, *marks, nmarks, capmarks, limit;
+    int hold;  /* a runtime helper is mid-work with pointers only in C locals, do not collect */
+    int packing, main;
+    char *stack_base;
+    PkPair *pairs;  /* while copying: what has been copied, and to where */
+    size_t npairs, cappairs;
+    unsigned long long seed;
+} my;
 
 void *pk_try_push(void) {
     PkTry *t = malloc(sizeof *t);
-    t->prev = pk_try_top;
-    pk_try_top = t;
+    t->prev = my.try_top;
+    t->hold = my.hold;
+    my.try_top = t;
     return t->jb;
 }
 
-void pk_try_pop(void) { PkTry *t = pk_try_top; pk_try_top = t->prev; free(t); }
+void pk_try_pop(void) { PkTry *t = my.try_top; my.try_top = t->prev; free(t); }
 
-const char *pk_caught(void) { return pk_caught_msg; }
+const char *pk_caught(void) { return my.caught_msg ? my.caught_msg : ""; }
 
 void pk_panic(const char *file, long long line, const char *msg) {
-    if (pk_try_top) {
-        PkTry *t = pk_try_top;
-        pk_try_top = t->prev;
-        pk_caught_msg = msg;
+    if (my.try_top) {
+        PkTry *t = my.try_top;
+        my.try_top = t->prev;
+        my.hold = t->hold;
+        my.caught_msg = msg; my.caught_file = file; my.caught_line = line;
         longjmp(t->jb, 1);  /* t stays allocated: its jmp_buf is in use; one small leak per catch */
     }
     fflush(stdout);
@@ -1398,80 +1435,82 @@ void pk_panic(const char *file, long long line, const char *msg) {
    Every allocation gets a 16-byte header holding its slot in a table of blocks. A collection starts
    from the stack, the registers (spilled by setjmp) and the open try frames, treats every word that
    points into a block as a reference, follows them, and frees the blocks nothing reached. It never
-   moves anything, so the pointers LLVM keeps in registers stay valid. Strings are marked atomic:
-   their bytes are text, not pointers, so they are never scanned. */
+   moves anything, so the pointers LLVM keeps in registers stay valid. Strings are PK_TEXT: their
+   bytes are not pointers, so they are never scanned. Every task has a heap of its own and collects
+   it alone, so nobody stops for anybody else's collection. */
 typedef struct { size_t idx, pad; } PkHdr;
-typedef struct { char *p; size_t n; unsigned char mark, atomic; } PkBlock;
-
-static PkBlock *pk_blocks;
-static size_t pk_nblocks, pk_capblocks;
-static size_t *pk_order, *pk_marks, pk_nmarks, pk_capmarks;
-static size_t pk_since, pk_min = 8u << 20, pk_limit = 8u << 20;
-static int pk_fixed_limit, pk_hold;  /* pk_hold: a runtime helper is mid-work with pointers only in C locals, do not collect */
-static char *pk_stack_base;
+static size_t pk_min = 8u << 20;
+static int pk_fixed_limit;
 
 void pk_collect(void);
+static void pk_let_go(void *shared);
 static void pk_oom(void) { fputs("plank: out of memory\n", stderr); exit(1); }
 
-static void *pk_new(size_t n, int atomic) {
-    if (pk_since >= pk_limit && !pk_hold) pk_collect();
+/* enter a block in this task's table */
+static void pk_keep(PkBlock b) {
+    PkHeap *h = &my.heap;
+    if (h->nblocks == h->capblocks) {
+        h->capblocks = h->capblocks ? h->capblocks * 2 : my.packing ? 8 : 1024;
+        h->blocks = realloc(h->blocks, h->capblocks * sizeof *h->blocks);
+        if (!h->blocks) pk_oom();
+    }
+    ((PkHdr *)b.p - 1)->idx = h->nblocks;
+    h->blocks[h->nblocks++] = b;
+    h->since += b.n + sizeof(PkHdr);
+}
+
+static void *pk_new(size_t n, int kind) {
+    if (my.heap.since >= my.limit && !my.hold) pk_collect();
     PkHdr *h = calloc(1, sizeof *h + n);
     if (!h) pk_oom();
-    if (pk_nblocks == pk_capblocks) {
-        pk_capblocks = pk_capblocks ? pk_capblocks * 2 : 1024;
-        pk_blocks = realloc(pk_blocks, pk_capblocks * sizeof *pk_blocks);
-        if (!pk_blocks) pk_oom();
-    }
-    h->idx = pk_nblocks;
-    pk_blocks[pk_nblocks++] = (PkBlock){(char *)(h + 1), n, 0, (unsigned char)atomic};
-    pk_since += n + sizeof *h;
+    pk_keep((PkBlock){(char *)(h + 1), n, 0, (unsigned char)kind});
     return h + 1;
 }
 
-void *pk_alloc(long long n) { return pk_new(n, 0); }
-void *pk_alloc_text(long long n) { return pk_new(n, 1); }
+void *pk_alloc(long long n) { return pk_new(n, PK_WORDS); }
+void *pk_alloc_text(long long n) { return pk_new(n, PK_TEXT); }
 
 /* grow a block in place in the table; the new tail is zeroed */
 static void *pk_grow(void *p, size_t n) {
     PkHdr *h = (PkHdr *)p - 1;
-    size_t i = h->idx, old = pk_blocks[i].n;
+    size_t i = h->idx, old = my.heap.blocks[i].n;
     PkHdr *r = realloc(h, sizeof *h + n);
     if (!r) pk_oom();
     if (n > old) memset((char *)(r + 1) + old, 0, n - old);
-    pk_blocks[i].p = (char *)(r + 1);
-    pk_blocks[i].n = n;
-    pk_since += n > old ? n - old : 0;
+    my.heap.blocks[i].p = (char *)(r + 1);
+    my.heap.blocks[i].n = n;
+    my.heap.since += n > old ? n - old : 0;
     return r + 1;
 }
 
 static int pk_by_addr(const void *a, const void *b) {
-    char *x = pk_blocks[*(const size_t *)a].p, *y = pk_blocks[*(const size_t *)b].p;
+    char *x = my.heap.blocks[*(const size_t *)a].p, *y = my.heap.blocks[*(const size_t *)b].p;
     return x < y ? -1 : x > y;
 }
 
 /* the block holding addr, or -1. One past the end counts, so a pointer that walked off an array still keeps it. */
 static long pk_block_at(char *addr) {
-    long lo = 0, hi = (long)pk_nblocks - 1, hit = -1;
+    long lo = 0, hi = (long)my.heap.nblocks - 1, hit = -1;
     while (lo <= hi) {
         long mid = (lo + hi) / 2;
-        if (pk_blocks[pk_order[mid]].p <= addr) { hit = mid; lo = mid + 1; } else hi = mid - 1;
+        if (my.heap.blocks[my.order[mid]].p <= addr) { hit = mid; lo = mid + 1; } else hi = mid - 1;
     }
     if (hit < 0) return -1;
-    PkBlock *b = &pk_blocks[pk_order[hit]];
-    return addr <= b->p + b->n ? (long)pk_order[hit] : -1;
+    PkBlock *b = &my.heap.blocks[my.order[hit]];
+    return addr <= b->p + b->n ? (long)my.order[hit] : -1;
 }
 
 static void pk_mark_word(char *w) {
     long i = pk_block_at(w);
-    if (i < 0 || pk_blocks[i].mark) return;
-    pk_blocks[i].mark = 1;
-    if (pk_blocks[i].atomic) return;
-    if (pk_nmarks == pk_capmarks) {
-        pk_capmarks = pk_capmarks ? pk_capmarks * 2 : 4096;
-        pk_marks = realloc(pk_marks, pk_capmarks * sizeof *pk_marks);
-        if (!pk_marks) pk_oom();
+    if (i < 0 || my.heap.blocks[i].mark) return;
+    my.heap.blocks[i].mark = 1;
+    if (my.heap.blocks[i].kind != PK_WORDS) return;
+    if (my.nmarks == my.capmarks) {
+        my.capmarks = my.capmarks ? my.capmarks * 2 : 4096;
+        my.marks = realloc(my.marks, my.capmarks * sizeof *my.marks);
+        if (!my.marks) pk_oom();
     }
-    pk_marks[pk_nmarks++] = i;
+    my.marks[my.nmarks++] = i;
 }
 
 static void pk_scan(char *lo, char *hi) {
@@ -1480,36 +1519,37 @@ static void pk_scan(char *lo, char *hi) {
 }
 
 static void pk_collect_from(char *sp) {
-    pk_order = realloc(pk_order, (pk_nblocks + 1) * sizeof *pk_order);
-    if (!pk_order) pk_oom();
-    for (size_t i = 0; i < pk_nblocks; i++) pk_order[i] = i;
-    qsort(pk_order, pk_nblocks, sizeof *pk_order, pk_by_addr);
-    pk_scan(sp, pk_stack_base);
-    for (PkTry *t = pk_try_top; t; t = t->prev) pk_scan((char *)t->jb, (char *)t->jb + sizeof t->jb);
-    pk_mark_word((char *)pk_caught_msg);
-    while (pk_nmarks) {
-        PkBlock *b = &pk_blocks[pk_marks[--pk_nmarks]];
+    my.order = realloc(my.order, (my.heap.nblocks + 1) * sizeof *my.order);
+    if (!my.order) pk_oom();
+    for (size_t i = 0; i < my.heap.nblocks; i++) my.order[i] = i;
+    qsort(my.order, my.heap.nblocks, sizeof *my.order, pk_by_addr);
+    pk_scan(sp, my.stack_base);
+    for (PkTry *t = my.try_top; t; t = t->prev) pk_scan((char *)t->jb, (char *)t->jb + sizeof t->jb);
+    pk_mark_word((char *)my.caught_msg);
+    while (my.nmarks) {
+        PkBlock *b = &my.heap.blocks[my.marks[--my.nmarks]];
         pk_scan(b->p, b->p + b->n);
     }
     size_t keep = 0, live = 0;
-    for (size_t i = 0; i < pk_nblocks; i++) {
-        PkBlock b = pk_blocks[i];
+    for (size_t i = 0; i < my.heap.nblocks; i++) {
+        PkBlock b = my.heap.blocks[i];
         if (b.mark) {
             b.mark = 0;
-            pk_blocks[keep] = b;
+            my.heap.blocks[keep] = b;
             ((PkHdr *)b.p - 1)->idx = keep++;
             live += b.n;
         } else {
+            if (b.kind == PK_HANDLE) pk_let_go(*(void **)b.p);
             free((PkHdr *)b.p - 1);
         }
     }
-    pk_nblocks = keep;
-    pk_since = 0;
-    if (!pk_fixed_limit) pk_limit = live > pk_min ? live : pk_min;  /* collect again once as much new has piled up as survived */
+    my.heap.nblocks = keep;
+    my.heap.since = 0;
+    if (!pk_fixed_limit) my.limit = live > pk_min ? live : pk_min;  /* collect again once as much new has piled up as survived */
 }
 
 __attribute__((noinline)) void pk_collect(void) {
-    if (pk_hold) { fputs("plank: collector guard unbalanced, this is a Plank bug\n", stderr); abort(); }
+    if (my.hold) { fputs("plank: collector guard unbalanced, this is a Plank bug\n", stderr); abort(); }
     /* put every callee-saved register on the stack, where the scan finds it. setjmp alone is not enough: glibc
        scrambles rbp in the jmp_buf, and without a frame pointer rbp can be the only place a live pointer is */
     __builtin_unwind_init();
@@ -1519,18 +1559,20 @@ __attribute__((noinline)) void pk_collect(void) {
 }
 
 void pk_gc_init(char **argv) {
-    pk_stack_base = (char *)argv;
+    my.stack_base = (char *)argv;
+    my.main = 1;
     const char *knob = getenv("PLANK_GC");  /* a byte count: collect every that-many bytes, to shake out bugs */
-    if (knob && atoll(knob) > 0) { pk_min = pk_limit = (size_t)atoll(knob); pk_fixed_limit = 1; }
+    if (knob && atoll(knob) > 0) { pk_min = (size_t)atoll(knob); pk_fixed_limit = 1; }
+    my.limit = pk_min;
 }
 
 char *pk_concat(const char *a, const char *b) {
-    pk_hold++;
+    my.hold++;
     size_t x = strlen(a), y = strlen(b);
     char *r = pk_alloc_text(x + y + 1);
     memcpy(r, a, x);
     memcpy(r + x, b, y + 1);
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 /* length in characters, not bytes: count every byte that does not continue a UTF-8 sequence */
@@ -1584,24 +1626,41 @@ void *pk_list_pop(PkList *l, long long size, const char *file, long long line) {
     return l->data + size * --l->len;
 }
 
+/* what a dict does with a key that is not an int, str, float or bool; the compiler writes these for each type.
+   copy is there for a key someone could change later: the dict keeps its own, and gives out copies */
+typedef struct { long long (*hash)(void *); unsigned char (*same)(void *, void *); void *(*copy)(void *); char *(*show)(void *); } PkKey;
+enum { PK_INT, PK_STR, PK_FLOAT, PK_BOOL };
+
 /* Dicts keep insertion order, like Python: entries in arrays, an open-addressing index on top.
-   Keys are 8 bytes, an int or a string pointer; values are 8-byte slots. */
-typedef struct { long long len, cap, mask, isstr; long long *keys, *vals, *index; } PkDict;
+   Keys and values are 8 bytes each. kind is one of the four above, or a PkKey's address. */
+typedef struct { long long len, cap, mask, kind; long long *keys, *vals, *index; } PkDict;
+
+long long pk_mix(long long h, long long x) {
+    unsigned long long v = ((unsigned long long)h ^ (unsigned long long)x) * 0x9E3779B97F4A7C15ULL;
+    return (long long)(v ^ (v >> 32));
+}
+
+long long pk_hash_text(const char *s) {
+    unsigned long long h = 1469598103934665603ULL;
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++) h = (h ^ *c) * 1099511628211ULL;
+    return (long long)h;
+}
 
 static unsigned long long pk_hash(PkDict *d, long long k) {
-    unsigned long long h = 1469598103934665603ULL;
-    if (!d->isstr) return ((unsigned long long)k * 0x9E3779B97F4A7C15ULL) >> 7;
-    for (const unsigned char *c = (const unsigned char *)k; *c; c++) h = (h ^ *c) * 1099511628211ULL;
-    return h;
+    if (d->kind == PK_STR) return (unsigned long long)pk_hash_text((char *)k);
+    if (d->kind > PK_BOOL) return (unsigned long long)((PkKey *)d->kind)->hash((void *)k);
+    return ((unsigned long long)k * 0x9E3779B97F4A7C15ULL) >> 7;
 }
 
 static int pk_same(PkDict *d, long long a, long long b) {
-    return d->isstr ? strcmp((char *)a, (char *)b) == 0 : a == b;
+    if (d->kind == PK_STR) return strcmp((char *)a, (char *)b) == 0;
+    if (d->kind > PK_BOOL) return ((PkKey *)d->kind)->same((void *)a, (void *)b) & 1;
+    return a == b;
 }
 
-PkDict *pk_dict_new(long long isstr) {
+PkDict *pk_dict_new(long long kind) {
     PkDict *d = pk_alloc(sizeof *d);
-    d->len = 0; d->cap = 8; d->mask = 15; d->isstr = isstr;
+    d->len = 0; d->cap = 8; d->mask = 15; d->kind = kind;
     d->keys = pk_alloc(8 * d->cap);
     d->vals = pk_alloc(8 * d->cap);
     d->index = pk_alloc_text((d->mask + 1) * 8);  /* just numbers, nothing to scan */
@@ -1609,9 +1668,17 @@ PkDict *pk_dict_new(long long isstr) {
 }
 
 /* the index cell for key: entry number + 1, or 0 where the key would go */
-static long long *pk_probe(PkDict *d, long long key) {
+static long long *pk_probe_any(PkDict *d, long long key) {
+    my.hold++;  /* comparing may allocate */
     unsigned long long i = pk_hash(d, key) & d->mask;
     while (d->index[i] && !pk_same(d, d->keys[d->index[i] - 1], key)) i = (i + 1) & d->mask;
+    my.hold--; return &d->index[i];
+}
+
+static inline __attribute__((always_inline)) long long *pk_probe(PkDict *d, long long key) {
+    if (d->kind != PK_INT) return pk_probe_any(d, key);
+    unsigned long long i = (((unsigned long long)key * 0x9E3779B97F4A7C15ULL) >> 7) & d->mask;
+    while (d->index[i] && d->keys[d->index[i] - 1] != key) i = (i + 1) & d->mask;
     return &d->index[i];
 }
 
@@ -1621,37 +1688,52 @@ static void pk_reindex(PkDict *d) {
 }
 
 static void pk_missing(PkDict *d, long long key, const char *file, long long line) {
-    static char msg[160];
-    if (d->isstr) snprintf(msg, sizeof msg, "key \"%.100s\" is not in this dict", (char *)key);
+    PK_OWN char msg[160];
+    double f;
+    memcpy(&f, &key, 8);
+    if (d->kind == PK_STR) snprintf(msg, sizeof msg, "key \"%.100s\" is not in this dict", (char *)key);
+    else if (d->kind == PK_FLOAT) snprintf(msg, sizeof msg, "key %.15g is not in this dict", f);
+    else if (d->kind == PK_BOOL) snprintf(msg, sizeof msg, "key %s is not in this dict", key ? "true" : "false");
+    else if (d->kind > PK_BOOL) snprintf(msg, sizeof msg, "key %.100s is not in this dict", ((PkKey *)d->kind)->show((void *)key));
     else snprintf(msg, sizeof msg, "key %lld is not in this dict", key);
     pk_panic(file, line, msg);
 }
 
+static void pk_copied_all(void);
+static long long pk_own_key(PkDict *d, long long key) {
+    if (d->kind <= PK_BOOL || !((PkKey *)d->kind)->copy) return key;
+    my.hold++;
+    key = (long long)((PkKey *)d->kind)->copy((void *)key);
+    pk_copied_all();
+    my.hold--; return key;
+}
+
 /* every call that takes a key says what kind it is, so an empty [:] learns its kind on first use */
-long long *pk_dict_put(PkDict *d, long long key, long long isstr) {
-    d->isstr = isstr;
+long long *pk_dict_put(PkDict *d, long long key, long long kind) {
+    d->kind = kind;
     long long *cell = pk_probe(d, key);
     if (*cell) return &d->vals[*cell - 1];
+    my.hold++;
     if (d->len == d->cap) {
         d->cap *= 2;
         d->keys = pk_grow(d->keys, 8 * d->cap);
         d->vals = pk_grow(d->vals, 8 * d->cap);
     }
-    d->keys[d->len] = key;
+    d->keys[d->len] = pk_own_key(d, key);
     d->vals[d->len] = 0;
     *cell = ++d->len;
     if (d->len * 2 > d->mask) { d->mask = d->mask * 2 + 1; pk_reindex(d); }
-    return &d->vals[d->len - 1];
+    my.hold--; return &d->vals[d->len - 1];
 }
 
-long long *pk_dict_find(PkDict *d, long long key, long long isstr) {
-    d->isstr = isstr;
+long long *pk_dict_find(PkDict *d, long long key, long long kind) {
+    d->kind = kind;
     long long e = *pk_probe(d, key);
     return e ? &d->vals[e - 1] : 0;
 }
 
-long long *pk_dict_get(PkDict *d, long long key, long long isstr, const char *file, long long line) {
-    long long *v = pk_dict_find(d, key, isstr);
+long long *pk_dict_get(PkDict *d, long long key, long long kind, const char *file, long long line) {
+    long long *v = pk_dict_find(d, key, kind);
     if (!v) pk_missing(d, key, file, line);
     return v;
 }
@@ -1659,30 +1741,33 @@ long long *pk_dict_get(PkDict *d, long long key, long long isstr, const char *fi
 long long pk_dict_len(PkDict *d) { return d->len; }
 
 /* ponytail: O(n), shifts the entries down and rebuilds the index; tombstones if big dicts churn */
-void pk_dict_remove(PkDict *d, long long key, long long isstr, const char *file, long long line) {
-    d->isstr = isstr;
+void pk_dict_remove(PkDict *d, long long key, long long kind, const char *file, long long line) {
+    d->kind = kind;
     long long e = *pk_probe(d, key);
     if (!e) pk_missing(d, key, file, line);
     memmove(&d->keys[e - 1], &d->keys[e], 8 * (d->len - e));
     memmove(&d->vals[e - 1], &d->vals[e], 8 * (d->len - e));
     d->len--;
+    my.hold++;
     pk_reindex(d);
+    my.hold--;
 }
 
 PkList *pk_dict_keys(PkDict *d) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(d->len, 8);
-    memcpy(l->data, d->keys, 8 * d->len);
+    if (d->kind == PK_BOOL) for (long long e = 0; e < d->len; e++) l->data[e] = (char)d->keys[e];
+    else for (long long e = 0; e < d->len; e++) ((long long *)l->data)[e] = pk_own_key(d, d->keys[e]);
     l->len = d->len;
-    pk_hold--; return l;
+    my.hold--; return l;
 }
 
 PkList *pk_dict_values(PkDict *d, long long size) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(d->len, size);
     for (long long e = 0; e < d->len; e++) memcpy(l->data + e * size, &d->vals[e], size);
     l->len = d->len;
-    pk_hold--; return l;
+    my.hold--; return l;
 }
 
 long long pk_list_find(PkList *l, long long size, long long bits, long long isstr) {
@@ -1694,11 +1779,11 @@ long long pk_list_find(PkList *l, long long size, long long bits, long long isst
 }
 
 PkList *pk_list_copy(PkList *l, long long size) {
-    pk_hold++;
+    my.hold++;
     PkList *r = pk_list_new(l->len, size);
     memcpy(r->data, l->data, size * l->len);
     r->len = l->len;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 /* stable merge sort; less(env, a, b) says whether a goes before b */
@@ -1733,11 +1818,11 @@ static long long pk_skip(const char *s, long long n) {  /* byte offset of charac
 }
 
 static char *pk_strndup(const char *s, long long n) {
-    pk_hold++;
+    my.hold++;
     char *r = pk_alloc_text(n + 1);
     memcpy(r, s, n);
     r[n] = 0;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 static void pk_clamp(long long len, long long *a, long long *b) {
@@ -1749,36 +1834,36 @@ static void pk_clamp(long long len, long long *a, long long *b) {
 }
 
 char *pk_str_slice(const char *s, long long a, long long b) {
-    pk_hold++;
+    my.hold++;
     pk_clamp(pk_len(s), &a, &b);
     long long from = pk_skip(s, a);
-    { void *pk_r = (void *)(pk_strndup(s + from, pk_skip(s + from, b - a))); pk_hold--; return pk_r; }
+    { void *pk_r = (void *)(pk_strndup(s + from, pk_skip(s + from, b - a))); my.hold--; return pk_r; }
 }
 
 char *pk_char_at(const char *s, long long i, const char *file, long long line) {
-    pk_hold++;
+    my.hold++;
     long long n = pk_len(s), at = i < 0 ? i + n : i;
     if (at < 0 || at >= n) {
-        static char msg[96];
+        PK_OWN char msg[96];
         snprintf(msg, sizeof msg, "index %lld is out of range for a string of %lld", i, n);
         pk_panic(file, line, msg);
     }
-    { void *pk_r = (void *)(pk_str_slice(s, at, at + 1)); pk_hold--; return pk_r; }
+    { void *pk_r = (void *)(pk_str_slice(s, at, at + 1)); my.hold--; return pk_r; }
 }
 
 PkList *pk_chars(const char *s) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(pk_len(s), 8);
     while (*s) {
         long long n = pk_skip(s, 1);
         *(char **)pk_list_push(l, 8) = pk_strndup(s, n);
         s += n;
     }
-    pk_hold--; return l;
+    my.hold--; return l;
 }
 
 PkList *pk_split(const char *s, const char *sep) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(4, 8);
     size_t k = strlen(sep);
     if (!k) {  /* no separator: split on runs of whitespace, like Python */
@@ -1788,16 +1873,16 @@ PkList *pk_split(const char *s, const char *sep) {
             while (*s && !isspace((unsigned char)*s)) s++;
             if (s > start) *(char **)pk_list_push(l, 8) = pk_strndup(start, s - start);
         }
-        pk_hold--; return l;
+        my.hold--; return l;
     }
     for (const char *hit; (hit = strstr(s, sep)); s = hit + k)
         *(char **)pk_list_push(l, 8) = pk_strndup(s, hit - s);
     *(char **)pk_list_push(l, 8) = pk_strndup(s, strlen(s));
-    pk_hold--; return l;
+    my.hold--; return l;
 }
 
 char *pk_join(PkList *l, const char *sep) {
-    pk_hold++;
+    my.hold++;
     size_t n = 1, k = strlen(sep);
     char **items = (char **)l->data;
     for (long long i = 0; i < l->len; i++) n += strlen(items[i]) + k;
@@ -1809,36 +1894,36 @@ char *pk_join(PkList *l, const char *sep) {
         p += m;
     }
     *p = 0;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 char *pk_trim(const char *s) {
-    pk_hold++;
+    my.hold++;
     while (isspace((unsigned char)*s)) s++;
     size_t n = strlen(s);
     while (n && isspace((unsigned char)s[n - 1])) n--;
-    { void *pk_r = (void *)(pk_strndup(s, n)); pk_hold--; return pk_r; }
+    { void *pk_r = (void *)(pk_strndup(s, n)); my.hold--; return pk_r; }
 }
 
 char *pk_case(const char *s, long long upper) {
-    pk_hold++;  /* ASCII letters only; other characters pass through */
+    my.hold++;  /* ASCII letters only; other characters pass through */
     char *r = pk_strndup(s, strlen(s));
     for (char *p = r; *p; p++) *p = upper ? toupper((unsigned char)*p) : tolower((unsigned char)*p);
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 char *pk_replace(const char *s, const char *a, const char *b) {
-    pk_hold++;
+    my.hold++;
     if (!*a) return pk_strndup(s, strlen(s));
     PkList *parts = pk_split(s, a);
-    { void *pk_r = (void *)(pk_join(parts, b)); pk_hold--; return pk_r; }
+    { void *pk_r = (void *)(pk_join(parts, b)); my.hold--; return pk_r; }
 }
 
 long long pk_find(const char *s, const char *x) {
-    pk_hold++;
+    my.hold++;
     const char *hit = strstr(s, x);
     long long at = hit ? pk_len(pk_strndup(s, hit - s)) : -1;
-    pk_hold--;
+    my.hold--;
     return at;
 }
 
@@ -1850,19 +1935,19 @@ long long pk_ends(const char *s, const char *p) {
 }
 
 char *pk_fixed(double v, long long digits) {
-    pk_hold++;
+    my.hold++;
     char *r = pk_alloc_text(64);
     snprintf(r, 64, "%.*f", (int)(digits < 0 ? 0 : digits > 30 ? 30 : digits), v);
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 PkList *pk_list_slice(PkList *l, long long size, long long a, long long b) {
-    pk_hold++;
+    my.hold++;
     pk_clamp(l->len, &a, &b);
     PkList *r = pk_list_new(b - a, size);
     memcpy(r->data, l->data + a * size, (b - a) * size);
     r->len = b - a;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 void pk_sleep(double seconds) {
@@ -1873,14 +1958,15 @@ void pk_sleep(double seconds) {
 
 /* ---- regular expressions: POSIX extended, from the C library. One compiled pattern is cached. */
 static regex_t *pk_re(const char *pat, const char *file, long long line) {
-    static regex_t re;
-    static char last[512];
-    static int have;
-    if (have && !strcmp(last, pat)) return &re;
+    PK_OWN regex_t re;
+    PK_OWN char last[512];
+    PK_OWN int have;
+    if (pat && have && !strcmp(last, pat)) return &re;
     if (have) { regfree(&re); have = 0; }
+    if (!pat) return 0;  /* a task is ending */
     int err = regcomp(&re, pat, REG_EXTENDED);
     if (err) {
-        static char msg[256];
+        PK_OWN char msg[256];
         char why[160];
         regerror(err, &re, why, sizeof why);
         snprintf(msg, sizeof msg, "bad pattern \"%.60s\": %s", pat, why);
@@ -1900,18 +1986,18 @@ PkList *pk_captures(const char *s, const char *pat, const char *file, long long 
     regex_t *re = pk_re(pat, file, line);
     regmatch_t m[16];
     if (regexec(re, s, 16, m, 0)) return 0;
-    pk_hold++;
+    my.hold++;
     size_t n = re->re_nsub + 1 < 16 ? re->re_nsub + 1 : 16;
     PkList *l = pk_list_new(n, 8);
     for (size_t i = 0; i < n; i++)
         *(char **)pk_list_push(l, 8) = m[i].rm_so < 0 ? "" : pk_strndup(s + m[i].rm_so, m[i].rm_eo - m[i].rm_so);
-    pk_hold--;
+    my.hold--;
     return l;
 }
 
 PkList *pk_find_all(const char *s, const char *pat, const char *file, long long line) {
     regex_t *re = pk_re(pat, file, line);
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(4, 8);
     regmatch_t m;
     int flags = 0;
@@ -1920,13 +2006,13 @@ PkList *pk_find_all(const char *s, const char *pat, const char *file, long long 
         s += m.rm_eo > 0 ? m.rm_eo : 1;
         flags = REG_NOTBOL;
     }
-    pk_hold--;
+    my.hold--;
     return l;
 }
 
 char *pk_replace_all(const char *s, const char *pat, const char *rep, const char *file, long long line) {
     regex_t *re = pk_re(pat, file, line);
-    pk_hold++;
+    my.hold++;
     size_t cap = strlen(s) * 2 + strlen(rep) * 4 + 16, n = 0, k = strlen(rep);
     char *out = pk_alloc_text(cap);
     regmatch_t m;
@@ -1943,7 +2029,7 @@ char *pk_replace_all(const char *s, const char *pat, const char *rep, const char
     size_t rest = strlen(s);
     if (n + rest + 1 > cap) out = pk_grow(out, n + rest + 1);
     memcpy(out + n, s, rest + 1);
-    pk_hold--;
+    my.hold--;
     return out;
 }
 
@@ -1958,7 +2044,7 @@ static int pk_by_name(const void *a, const void *b) { return strcmp(*(char *cons
 
 /* the names inside a folder, sorted, without . and .. ; empty when the folder cannot be read */
 PkList *pk_list_dir(const char *path) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(8, 8);
     DIR *d = opendir(path);
     if (d) {
@@ -1969,7 +2055,7 @@ PkList *pk_list_dir(const char *path) {
         closedir(d);
         qsort(l->data, l->len, 8, pk_by_name);
     }
-    pk_hold--;
+    my.hold--;
     return l;
 }
 
@@ -1983,7 +2069,8 @@ long long pk_append_file(const char *path, const char *text) {
 char *pk_clock(const char *fmt, double at, long long given) {
     time_t when = given ? (time_t)at : time(0);
     char buf[256];
-    size_t n = strftime(buf, sizeof buf, *fmt ? fmt : "%Y-%m-%d %H:%M:%S", localtime(&when));
+    struct tm at_hand;
+    size_t n = strftime(buf, sizeof buf, *fmt ? fmt : "%Y-%m-%d %H:%M:%S", localtime_r(&when, &at_hand));
     return pk_strndup(buf, n);
 }
 
@@ -1997,7 +2084,7 @@ double pk_parse_time(const char *text, const char *fmt) {
 }
 
 char *pk_url_encode(const char *s) {
-    pk_hold++;
+    my.hold++;
     char *r = pk_alloc_text(strlen(s) * 3 + 1), *q = r;
     for (; *s; s++) {
         unsigned char c = *s;
@@ -2005,7 +2092,7 @@ char *pk_url_encode(const char *s) {
         else q += sprintf(q, "%%%02X", c);
     }
     *q = 0;
-    pk_hold--;
+    my.hold--;
     return r;
 }
 
@@ -2015,32 +2102,32 @@ static char **pk_argv;
 void pk_set_args(int argc, char **argv) { pk_argc = argc; pk_argv = argv; pk_gc_init(argv); }
 
 PkList *pk_args(void) {
-    pk_hold++;
+    my.hold++;
     PkList *l = pk_list_new(pk_argc, 8);
     for (int i = 1; i < pk_argc; i++) *(char **)pk_list_push(l, 8) = pk_argv[i];
-    pk_hold--; return l;
+    my.hold--; return l;
 }
 
 static char *pk_slurp(FILE *f) {
     size_t cap = 4096, n = 0, got;
-    pk_hold++;
+    my.hold++;
     char *buf = pk_alloc_text(cap);
     while ((got = fread(buf + n, 1, cap - n - 1, f)) > 0) {
         n += got;
         if (cap - n < 2) { cap *= 2; buf = pk_grow(buf, cap); }
     }
     buf[n] = 0;
-    pk_hold--;
+    my.hold--;
     return buf;
 }
 
 char *pk_read_file(const char *path) {
-    pk_hold++;
+    my.hold++;
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
     char *text = pk_slurp(f);
     fclose(f);
-    pk_hold--; return text;
+    my.hold--; return text;
 }
 
 char *pk_read_stdin(void) { return pk_slurp(stdin); }
@@ -2080,23 +2167,23 @@ char *pk_unpercent(const char *s) {
 
 /* ---- shell: run a command through /bin/sh, hand back its output and exit code */
 typedef struct { char *out; long long code; } PkRun;
-static PkRun pk_last_run;
+PK_OWN PkRun pk_last_run;
 
 char *pk_run(const char *cmd) {
-    pk_hold++;
+    my.hold++;
     FILE *f = popen(cmd, "r");
-    if (!f) { pk_last_run.code = 127; return ""; }
+    if (!f) { pk_last_run.code = 127; my.hold--; return ""; }
     char *out = pk_slurp(f);
     int st = pclose(f);
     pk_last_run.code = st == -1 ? 127 : WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
-    pk_hold--; return out;
+    my.hold--; return out;
 }
 
 long long pk_run_code(void) { return pk_last_run.code; }
 
 /* shell-quote one argument so run("ls " + quote(name)) is safe with any name */
 char *pk_quote(const char *s) {
-    pk_hold++;
+    my.hold++;
     size_t n = strlen(s), extra = 0;
     for (const char *p = s; *p; p++) extra += *p == '\'' ? 3 : 0;
     char *r = pk_alloc_text(n + extra + 3), *q = r;
@@ -2107,13 +2194,13 @@ char *pk_quote(const char *s) {
     }
     *q++ = '\'';
     *q = 0;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 /* ---- http: curl does the networking; the body comes back, the status is in pk_last_run.code.
    ponytail: one process per request; a libcurl binding when someone needs keep-alive. */
 char *pk_http(const char *method, const char *url, const char *body, PkList *headers) {
-    pk_hold++;
+    my.hold++;
     size_t cap = 512 + strlen(url) + strlen(body) * 2;
     for (long long i = 0; i < headers->len; i++) cap += strlen(((char **)headers->data)[i]) * 2 + 8;
     char *cmd = malloc(cap), *q = cmd;
@@ -2126,12 +2213,12 @@ char *pk_http(const char *method, const char *url, const char *body, PkList *hea
     if (pk_last_run.code) return out;  /* curl itself failed: its message is the body, code is nonzero */
     char *nl = strrchr(out, '\n');
     if (nl) { pk_last_run.code = atoll(nl + 1); *nl = 0; }
-    pk_hold--; return out;
+    my.hold--; return out;
 }
 
 /* ---- JSON text: escape a string for output, and a cursor for parsing */
 char *pk_json_quote(const char *s) {
-    pk_hold++;
+    my.hold++;
     size_t n = 2;
     for (const char *p = s; *p; p++) n += (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) ? 6 : 1;
     char *r = pk_alloc_text(n + 1), *q = r;
@@ -2147,15 +2234,15 @@ char *pk_json_quote(const char *s) {
     }
     *q++ = '"';
     *q = 0;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
-static const char *pk_jp;  /* the parse cursor */
-static const char *pk_jfile;
-static long long pk_jline;
+PK_OWN const char *pk_jp;  /* the parse cursor */
+PK_OWN const char *pk_jfile;
+PK_OWN long long pk_jline;
 
 static void pk_jfail(const char *what) {
-    static char msg[96];
+    PK_OWN char msg[96];
     snprintf(msg, sizeof msg, "bad JSON: %s", what);
     pk_panic(pk_jfile, pk_jline, msg);
 }
@@ -2190,7 +2277,7 @@ static void pk_utf8(char **q, unsigned cp) {
 }
 
 char *pk_json_string(void) {
-    pk_hold++;
+    my.hold++;
     if (*pk_jp != '"') pk_jfail("expected a string");
     pk_jp++;
     char *r = pk_alloc_text(strlen(pk_jp) + 1), *q = r;
@@ -2216,14 +2303,14 @@ char *pk_json_string(void) {
     if (*pk_jp != '"') pk_jfail("a string never ends");
     pk_jp++;
     *q = 0;
-    pk_hold--; return r;
+    my.hold--; return r;
 }
 
 void pk_json_expect(long long c) {
     pk_jws();
     if (c == 'v') pk_jfail(*pk_jp ? "expected a value" : "the text ends in the middle of a value");
     if (*pk_jp != c) {
-        static char m[48];
+        PK_OWN char m[48];
         snprintf(m, sizeof m, *pk_jp ? "expected %c, got %c" : "expected %c before the end", (char)c, *pk_jp);
         pk_jfail(m);
     }
@@ -2250,13 +2337,12 @@ double pk_time(void) {
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 
-static unsigned long long pk_seed;
 static unsigned long long pk_next(void) {  /* xorshift64*, seeded from PLANK_SEED, or the clock and the process id */
-    const char *said = pk_seed ? 0 : getenv("PLANK_SEED");
-    if (said) pk_seed = (strtoull(said, 0, 10) * 0x9E3779B97F4A7C15ULL) | 1;
-    if (!pk_seed) pk_seed = ((unsigned long long)(pk_time() * 1e6) ^ ((unsigned long long)getpid() << 32)) | 1;
-    pk_seed ^= pk_seed >> 12; pk_seed ^= pk_seed << 25; pk_seed ^= pk_seed >> 27;
-    return pk_seed * 2685821657736338717ULL;
+    const char *said = my.seed ? 0 : getenv("PLANK_SEED");
+    if (said) my.seed = (strtoull(said, 0, 10) * 0x9E3779B97F4A7C15ULL) | 1;
+    if (!my.seed) my.seed = ((unsigned long long)(pk_time() * 1e6) ^ ((unsigned long long)getpid() << 32)) | 1;
+    my.seed ^= my.seed >> 12; my.seed ^= my.seed << 25; my.seed ^= my.seed >> 27;
+    return my.seed * 2685821657736338717ULL;
 }
 
 long long pk_random_int(long long lo, long long hi) {
@@ -2279,7 +2365,7 @@ void *pk_list_insert(PkList *l, long long size, long long i, const char *file, l
     return l->data + size * i;
 }
 
-static long long pk_removed;
+PK_OWN long long pk_removed;
 void *pk_list_remove_at(PkList *l, long long size, long long i, const char *file, long long line) {
     if (i < 0) i += l->len;
     pk_list_check(l, i, l->len, file, line);
@@ -2299,7 +2385,7 @@ void pk_list_reverse(PkList *l, long long size) {
 }
 
 void pk_index_panic(const char *file, long long line, long long i, long long len) {
-    static char msg[96];
+    PK_OWN char msg[96];
     snprintf(msg, sizeof msg, "index %lld is out of range for a list of %lld", i, len);
     pk_panic(file, line, msg);
 }
@@ -2307,17 +2393,367 @@ void pk_index_panic(const char *file, long long line, long long i, long long len
 void pk_div_panic(const char *file, long long line) { pk_panic(file, line, "division by zero"); }
 
 char *pk_input(const char *prompt) {
-    pk_hold++;
+    my.hold++;
     fputs(prompt, stdout);
     fflush(stdout);
     size_t cap = 0;
     char *buf = NULL;
     ssize_t n = getline(&buf, &cap, stdin);
-    if (n <= 0) { free(buf); return ""; }
+    if (n <= 0) { free(buf); my.hold--; return ""; }
     if (buf[n - 1] == '\n') n--;
     char *r = pk_strndup(buf, n);  /* getline's buffer is plain malloc; hand the program a collected copy */
     free(buf);
-    pk_hold--; return r;
+    my.hold--; return r;
+}
+
+/* ---- copies. The compiler writes one function per type that copies a value and everything it reaches; these are
+   the pieces. pairs remembers what was copied, so two names for one thing stay that, and a loop ends. */
+static PkPair *pk_seat(void *old) {
+    size_t i = (size_t)pk_mix(0, (long long)old) & (my.cappairs - 1);
+    while (my.pairs[i].old && my.pairs[i].old != old) i = (i + 1) & (my.cappairs - 1);
+    return &my.pairs[i];
+}
+
+void *pk_copied(void *old) { return my.npairs ? pk_seat(old)->copy : 0; }
+
+static void *pk_pair(void *old, void *copy) {
+    if (my.npairs * 2 >= my.cappairs) {
+        PkPair *was = my.pairs;
+        size_t n = my.cappairs;
+        my.cappairs = n ? n * 2 : 64;
+        my.pairs = calloc(my.cappairs, sizeof *my.pairs);
+        if (!my.pairs) pk_oom();
+        for (size_t i = 0; i < n; i++) if (was[i].old) *pk_seat(was[i].old) = was[i];
+        free(was);
+    }
+    *pk_seat(old) = (PkPair){old, copy};
+    my.npairs++;
+    return copy;
+}
+
+static void pk_copied_all(void) {
+    if (!my.npairs) return;
+    my.npairs = 0;
+    if (my.cappairs <= 256) { memset(my.pairs, 0, my.cappairs * sizeof *my.pairs); return; }
+    free(my.pairs);
+    my.pairs = 0;
+    my.cappairs = 0;
+}
+
+void *pk_copy_new(void *old, long long n) { return pk_pair(old, pk_alloc(n)); }
+char *pk_copy_text(const char *s) { size_t n = strlen(s) + 1; return memcpy(pk_alloc_text(n), s, n); }
+
+PkList *pk_copy_list(PkList *l, long long size) {
+    PkList *r = pk_list_new(l->len, size);
+    memcpy(r->data, l->data, size * l->len);
+    r->len = l->len;
+    return pk_pair(l, r);
+}
+
+PkDict *pk_copy_dict(PkDict *d) {
+    PkDict *r = pk_alloc(sizeof *r);
+    *r = *d;
+    r->keys = memcpy(pk_alloc(8 * d->cap), d->keys, 8 * d->len);
+    r->vals = memcpy(pk_alloc(8 * d->cap), d->vals, 8 * d->len);
+    r->index = memcpy(pk_alloc_text((d->mask + 1) * 8), d->index, (d->mask + 1) * 8);
+    return pk_pair(d, r);
+}
+
+long long *pk_dict_key_at(PkDict *d, long long i) { return &d->keys[i]; }
+long long *pk_dict_val_at(PkDict *d, long long i) { return &d->vals[i]; }
+
+/* a closure is its code, the variables it uses, and how to copy those; one that uses none is a constant */
+typedef struct PkFn { void *code, *vars; void *(*copy)(void *); } PkFn;
+PkFn *pk_copy_fn(PkFn *f) {
+    if (!f->vars) return f;
+    PkFn *r = pk_copied(f);
+    if (r) return r;
+    r = pk_copy_new(f, sizeof *r);
+    r->code = f->code;
+    r->copy = f->copy;
+    r->vars = f->copy(f->vars);
+    return r;
+}
+
+/* ---- tasks. Each is a thread with its own heap, and shares nothing. A value that goes from one to another is copied
+   into a parcel, a small heap that whoever opens it takes over. One lock guards the little that is shared: what is
+   waiting in channels, who is asleep, and how many tasks are left. */
+typedef struct PkParcel { long long bits; PkHeap heap; struct PkParcel *next; } PkParcel;
+typedef struct PkFail { char *msg; const char *file; long long line; int seen; struct PkFail *next; } PkFail;
+typedef struct { int refs, closed, done, ignored; long long room, len; PkParcel *first, *last; PkFail *fail; } PkShared;  /* a channel, or a task's result */
+enum { PK_TAKE, PK_PUT, PK_RESULT, PK_ROOM, PK_END };
+typedef struct PkSleeper { PkShared *on; int what, main, poked, stuck; pthread_cond_t wake; struct PkSleeper *next; } PkSleeper;
+typedef struct { PkParcel *work; PkParcel *(*run)(void *); PkShared *to; unsigned long long seed; } PkStart;
+#define PK_MOST 1000  /* tasks at once; past that, spawn waits for one to end */
+
+static pthread_mutex_t pk_lock = PTHREAD_MUTEX_INITIALIZER;
+static PkSleeper *pk_sleepers;
+static int pk_alive = 1, pk_asleep;
+static PkFail *pk_fails;
+
+void pk_pack(void) {
+    my.hold++;
+    my.packing = 1;
+    my.kept = my.heap;
+    my.heap = (PkHeap){0};
+}
+
+PkParcel *pk_packed(long long bits) {
+    PkParcel *p = calloc(1, sizeof *p);
+    if (!p) pk_oom();
+    p->bits = bits;
+    p->heap = my.heap;
+    my.heap = my.kept;
+    my.kept = (PkHeap){0};
+    pk_copied_all();
+    my.packing = 0;
+    my.hold--; return p;
+}
+
+static long long pk_unpack(PkParcel *p) {
+    for (size_t i = 0; i < p->heap.nblocks; i++) pk_keep(p->heap.blocks[i]);
+    long long bits = p->bits;
+    free(p->heap.blocks);
+    free(p);
+    return bits;
+}
+
+static void pk_empty(PkHeap *h) {
+    for (size_t i = 0; i < h->nblocks; i++) {
+        PkBlock b = h->blocks[i];
+        if (b.kind == PK_HANDLE) pk_let_go(*(void **)b.p);
+        free((PkHdr *)b.p - 1);
+    }
+    free(h->blocks);
+    *h = (PkHeap){0};
+}
+
+static void pk_let_go(void *shared) {
+    PkShared *s = shared;
+    pthread_mutex_lock(&pk_lock);
+    int left = --s->refs;
+    pthread_mutex_unlock(&pk_lock);
+    if (left) return;
+    for (PkParcel *p = s->first, *next; p; p = next) { next = p->next; pk_empty(&p->heap); free(p); }
+    free(s);
+}
+
+static void *pk_handle(PkShared *s) { void **h = pk_new(8, PK_HANDLE); *h = s; return h; }
+
+void *pk_copy_handle(void **h) {
+    PkShared *s = *h;
+    pthread_mutex_lock(&pk_lock);
+    s->refs++;
+    pthread_mutex_unlock(&pk_lock);
+    return pk_handle(s);
+}
+
+/* all of these from here to pk_nap want the lock held */
+static int pk_ready(PkSleeper *w) {
+    switch (w->what) {
+        case PK_TAKE: return w->on->first || w->on->closed;
+        case PK_PUT: return w->on->closed || w->on->len < w->on->room;
+        case PK_RESULT: return w->on->done;
+        case PK_ROOM: return pk_alive < PK_MOST;
+        default: return pk_alive == 1;
+    }
+}
+
+static void pk_wake(PkShared *on, int one) {
+    for (PkSleeper *w = pk_sleepers; w; w = w->next) {
+        if (w->on != on || w->poked || !pk_ready(w)) continue;
+        w->poked = 1;
+        pthread_cond_signal(&w->wake);
+        if (one) return;
+    }
+}
+
+/* everyone is asleep and nobody can be woken: tell a spawn that waits for room to go ahead, or tell main */
+static void pk_check_stuck(void) {
+    if (pk_asleep < pk_alive) return;
+    PkSleeper *pick = 0;
+    for (PkSleeper *w = pk_sleepers; w; w = w->next) {
+        if (w->stuck || pk_ready(w)) return;
+        if (w->what == PK_ROOM || (w->main && !pick)) pick = w;
+    }
+    if (pick) { pick->stuck = 1; pthread_cond_signal(&pick->wake); }
+}
+
+/* sleep until there is something to do; 0 when there never will be */
+static int pk_nap(PkShared *on, int what) {
+    PkSleeper w = {.on = on, .what = what, .main = my.main};
+    if (pk_ready(&w)) return 1;
+    pthread_cond_init(&w.wake, 0);
+    w.next = pk_sleepers;
+    pk_sleepers = &w;
+    pk_asleep++;
+    pk_check_stuck();
+    while (!w.stuck && !pk_ready(&w)) { w.poked = 0; pthread_cond_wait(&w.wake, &pk_lock); }
+    int can = pk_ready(&w);
+    for (PkSleeper **at = &pk_sleepers; *at; at = &(*at)->next) if (*at == &w) { *at = w.next; break; }
+    pk_asleep--;
+    pthread_cond_destroy(&w.wake);
+    return can;
+}
+
+void *pk_channel(long long room, const char *file, long long line) {
+    if (room < 0) pk_panic(file, line, "a Channel's room cannot be negative");
+    PkShared *s = calloc(1, sizeof *s);
+    if (!s) pk_oom();
+    s->refs = 1;
+    s->room = room;
+    return pk_handle(s);
+}
+
+void pk_send(void **h, PkParcel *p, const char *file, long long line) {
+    PkShared *s = *h;
+    int can = 1;
+    pthread_mutex_lock(&pk_lock);
+    if (s->room) can = pk_nap(s, PK_PUT);
+    int closed = s->closed;
+    if (can && !closed) {
+        *(s->last ? &s->last->next : &s->first) = p;
+        s->last = p;
+        s->len++;
+        pk_wake(s, 1);
+    }
+    pthread_mutex_unlock(&pk_lock);
+    if (can && !closed) return;
+    pk_empty(&p->heap);
+    free(p);
+    pk_panic(file, line, closed ? "this Channel is closed" : "this Channel is full and no task is left that could take from it");
+}
+
+/* the next value, or 0 once the channel is closed and empty */
+void *pk_receive(void **h, const char *file, long long line) {
+    PkShared *s = *h;
+    pthread_mutex_lock(&pk_lock);
+    int can = pk_nap(s, PK_TAKE);
+    PkParcel *p = s->first;
+    if (p) {
+        s->first = p->next;
+        if (!s->first) s->last = 0;
+        s->len--;
+        pk_wake(s, 1);
+    }
+    pthread_mutex_unlock(&pk_lock);
+    if (!can) pk_panic(file, line, "nothing left to receive: no task is left that could send, and nobody called close()");
+    return p ? (void *)pk_unpack(p) : 0;
+}
+
+void pk_close(void **h) {
+    PkShared *s = *h;
+    pthread_mutex_lock(&pk_lock);
+    s->closed = 1;
+    pk_wake(s, 0);
+    pthread_mutex_unlock(&pk_lock);
+}
+
+/* run the task's function on what it was sent. Never inlined, so everything it holds is below stack_base */
+__attribute__((noinline)) static PkParcel *pk_work(PkStart *st) {
+    void *volatile f = (void *)pk_unpack(st->work);
+    if (setjmp(*(jmp_buf *)pk_try_push())) return 0;
+    PkParcel *out = st->run((void *)f);
+    pk_try_pop();
+    return out;
+}
+
+static void *pk_task(void *arg) {
+    PkStart *st = arg;
+    PkShared *to = st->to;
+    my.stack_base = __builtin_frame_address(0);
+    my.limit = pk_min;
+    my.seed = st->seed;
+    PkParcel *out = pk_work(st);
+    PkFail *bad = 0;
+    if (!out) {
+        bad = calloc(1, sizeof *bad);
+        if (!bad) pk_oom();
+        *bad = (PkFail){strdup(my.caught_msg), my.caught_file, my.caught_line};
+    }
+    free(st);
+    pk_empty(&my.heap);
+    free(my.order);
+    free(my.marks);
+    free(my.pairs);
+    pk_re(0, 0, 0);
+    pthread_mutex_lock(&pk_lock);
+    to->first = out;
+    to->fail = bad;
+    to->done = 1;
+    if (bad) { bad->seen = to->ignored; bad->next = pk_fails; pk_fails = bad; }
+    pk_alive--;
+    pk_wake(to, 0);
+    pk_wake(0, 0);
+    pk_check_stuck();
+    pthread_mutex_unlock(&pk_lock);
+    pk_let_go(to);
+    return 0;
+}
+
+static unsigned long long pk_next(void);
+void *pk_spawn(PkParcel *work, void *run, const char *file, long long line) {
+    PkShared *s = calloc(1, sizeof *s);
+    PkStart *st = malloc(sizeof *st);
+    if (!s || !st) pk_oom();
+    s->refs = 2;
+    *st = (PkStart){work, (PkParcel *(*)(void *))run, s, pk_next()};
+    pthread_mutex_lock(&pk_lock);
+    pk_nap(0, PK_ROOM);
+    pk_alive++;
+    pthread_mutex_unlock(&pk_lock);
+    pthread_attr_t how;
+    pthread_t id;
+    pthread_attr_init(&how);
+    pthread_attr_setdetachstate(&how, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&how, 8u << 20);
+    int err = pthread_create(&id, &how, pk_task, st);
+    pthread_attr_destroy(&how);
+    if (err) {
+        pthread_mutex_lock(&pk_lock);
+        pk_alive--;
+        pthread_mutex_unlock(&pk_lock);
+        pk_panic(file, line, "this computer would not start another task");
+    }
+    return pk_handle(s);
+}
+
+/* if this one fails and nobody waits for it, say nothing */
+void pk_ignore(void **h) {
+    PkShared *s = *h;
+    pthread_mutex_lock(&pk_lock);
+    s->ignored = 1;
+    if (s->fail) s->fail->seen = 1;
+    pthread_mutex_unlock(&pk_lock);
+}
+
+/* what the task returned, as it lies in its parcel: the caller copies it, so anyone can wait, any number of times */
+long long pk_wait(void **h, const char *file, long long line) {
+    PkShared *s = *h;
+    pthread_mutex_lock(&pk_lock);
+    int can = pk_nap(s, PK_RESULT);
+    PkFail *bad = s->fail;
+    if (bad) bad->seen = 1;
+    pthread_mutex_unlock(&pk_lock);
+    if (!can) pk_panic(file, line, "this task will never end: it is waiting, and no task is left that could wake it");
+    if (bad) pk_panic(bad->file, bad->line, bad->msg);
+    return s->first->bits;
+}
+
+void pk_copy_begin(void) { my.hold++; }
+void pk_copy_end(void) { pk_copied_all(); my.hold--; }
+
+long long pk_cores(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? n : 1; }
+
+/* main is done: let the tasks that still can finish, then own up to the errors nobody waited for */
+void pk_finish(void) {
+    int bad = 0;
+    pthread_mutex_lock(&pk_lock);
+    pk_nap(0, PK_END);
+    fflush(stdout);
+    for (PkFail *f = pk_fails; f; f = f->next) if (!f->seen) { fprintf(stderr, "%s:%lld: %s\n", f->file, f->line, f->msg); bad = 1; }
+    pthread_mutex_unlock(&pk_lock);
+    if (bad) exit(1);
 }
 """
 
@@ -2670,6 +3106,50 @@ fn attempt<T>(f: fn() -> T) -> Result<T> {
   } catch e {
     return Result.err(e)
   }
+}
+"""
+
+    TASK_SRC = """
+# f of every item, in order, worked out on every core
+fn parallel<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
+  let hands = min(cores(), len(xs))
+  if hands < 2 {
+    return xs.map(f)
+  }
+  let size = max(1, len(xs) / (hands * 8))  # small enough that a slow one does not hold up the rest
+  let todo = Channel<(int, [T])>()
+  var at = 0
+  while at < len(xs) {
+    todo.send((at / size, xs[at..at + size]))
+    at += size
+  }
+  todo.close()
+  let tasks: [Task<[(int, [U])]>] = []
+  for _ in 0..hands {
+    tasks.append(spawn(fn() {
+      let done: [(int, [U])] = []
+      for job in todo {
+        done.append((job.0, job.1.map(f)))
+      }
+      return done
+    }))
+  }
+  for t in tasks {
+    t.ignore()  # the first error is enough
+  }
+  let parts: [int: [U]] = [:]
+  for t in tasks {
+    for part in t.wait() {
+      parts[part.0] = part.1
+    }
+  }
+  let out: [U] = []
+  for i in 0..len(parts) {
+    for x in parts[i] {
+      out.append(x)
+    }
+  }
+  return out
 }
 """
 
@@ -5309,7 +5789,7 @@ def build(path, out=None, static=False, src=None):
         if static and sys.platform == "darwin":
             print("plank: macOS has no static libc, so --static builds a normal binary here; it works as asked on Linux", file=sys.stderr)
         flags = ["-static"] if static and sys.platform != "darwin" else []
-        link = subprocess.run(["cc", "-O2", "-w"] + flags + [obj, rt, "-o", out, "-lm"] + libs, capture_output=True, text=True)
+        link = subprocess.run(["cc", "-O2", "-w", "-pthread", "-DPK_ALONE"] + flags + [obj, rt, "-o", out, "-lm"] + libs, capture_output=True, text=True)
         if link.returncode:
             missing = [a or b or c for a, b, c in re.findall(r'"_?(\w+)", referenced from|undefined reference to [`\x27]_?(\w+)|^\s+_(\w+), referenced from', link.stderr, re.M)]
             if missing:
@@ -5419,6 +5899,10 @@ DOCS = {
     "clock": ("clock(fmt = \"%Y-%m-%d %H:%M:%S\", at = now) -> str", "The local time as text in a strftime layout, now or at another moment."),
     "parse_time": ("parse_time(text, layout = \"%Y-%m-%d\") -> float?", "Text to seconds since 1970, or nil when it does not fit the layout."),
     "sleep": ("sleep(seconds: float)", "Waits that long."),
+    "spawn": ("spawn(fn() => ...) -> Task<T>", "Runs the function at the same time as everything else, on copies of what it uses. wait() gives what it returned."),
+    "parallel": ("parallel(xs, fn(x) => ...) -> [U]", "The function of every item, in order, worked out on every core."),
+    "cores": ("cores() -> int", "How many things this computer can do at once."),
+    "Channel": ("Channel<T>(room = no limit)", "Carries values between tasks: send(x), receive() or for x in channel, and close()."),
     "random": ("random(lo, hi) -> int, random() -> float", "An int from lo to hi inclusive, or a float from 0 up to 1."),
     "zip": ("zip(xs, ys) -> [(X, Y)]", "Pairs two lists as far as the shorter one goes."),
     "assert": ("assert(cond, message = \"\")", "Stops the program, or lands in the nearest catch, when cond is false."),
@@ -5685,7 +6169,7 @@ def show_ast(paths):
 
 def main(argv=sys.argv[1:]):
     if not argv or argv[0] in ("-h", "--help"):
-        print(__doc__.strip())
+        print(inspect.cleandoc(__doc__))
         return 0
     if argv[0] == "--version":
         print(f"plank {VERSION}")

@@ -36,7 +36,6 @@ BAD = [
     ("fn main() {\n  print(\"abc)\n}\n", ":2: this string never ends"),
     ("fn main() {\n  let xs = []\n}\n", ":2: an empty list needs its type"),
     ("fn main() {\n  let xs = [1, \"a\"]\n}\n", ":2: a list holds one type"),
-    ("fn main() {\n  let d = [true: 1]\n}\n", ":2: dict keys are int or str"),
     ("struct P {\n  x: int\n}\nfn main() {\n  print(P().x)\n}\n", ":5: P is missing 'x'"),
     ("struct P {\n  x: int\n}\nfn main() {\n  print(P(1).y)\n}\n", ":5: P has no field 'y', it has x"),
     ("enum S {\n  a\n  b\n}\nfn main() {\n  match S.a {\n    .a { }\n  }\n}\n", ":6: match on S misses .b"),
@@ -171,7 +170,7 @@ if fmt.returncode:
 # plank doc knows every built-in the compiler has, and nothing it does not
 import importlib.util
 spec_mod = importlib.util.spec_from_file_location("plankmod", "plank.py")
-builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"}
+builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # the last four are in compiler/ only
 docs_names = set(re.findall(r'^    "(\w+)": \(', open("plank.py").read(), re.M))
 undoc = sorted(builtins - docs_names)
 extra = sorted(docs_names - builtins)
@@ -223,6 +222,39 @@ def editor(plank):
         print(out.stderr)
         sys.exit(1)
 
+# what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
+# do not run in the same order twice. Then the errors
+LATE = [
+    ("fn main() {\n  var n = 0\n  spawn(fn() {\n    n += 1\n  })\n}\n", ":4: a task has its own copy of n, so this change would be lost"),
+    ("fn main() {\n  let xs: [int] = []\n  spawn(fn() => xs.append(1))\n}\n", ":3: a task has its own copy of xs"),
+    ("fn main() {\n  spawn(fn(x: int) => x)\n}\n", ":2: spawn() takes one function that takes nothing"),
+    ("fn main() {\n  let c = Channel<int>()\n  c.send(\"a\")\n}\n", ":3: this Channel takes int, got str"),
+    ("fn main() {\n  let c = Channel<int?>()\n}\n", ":2: Channel takes one type, and not one that can be nil"),
+    ("fn main() {\n  let d: [fn() -> int: int] = [:]\n}\n", ":2: a dict key has to be a value that can be compared"),
+    ("fn main() {\n  let d = [(1, 2): 3]\n  print(d[(1, \"a\")])\n}\n", ":3: this dict's keys are (int, int), got (int, str)"),
+    ("fn main() {\n  let d = [(1, 2): 3]\n  print(d[(2, 1)])\n}\n", ":3: key (2, 1) is not in this dict"),
+    ("fn main() {\n  for x in Channel<int>() {\n    print(x)\n  }\n}\n", ":2: nothing left to receive"),
+    ("fn main() {\n  spawn(fn() {\n    print([1][5])\n  })\n  print(\"first\")\n}\n", "first\n/dev/stdin:3: index 5 is out of range for a list of 1"),
+]
+def newer(plank):
+    bad, files = [], sorted(glob.glob("tests/native/*.pk"))
+    for src in files:
+        exe = os.path.join(tempfile.mkdtemp(), "t")
+        made = subprocess.run([plank, "build", src, "-o", exe], capture_output=True, text=True)
+        for env in ({}, {"PLANK_GC": "4000"}, {"PLANK_GC": "4000"}, {"PLANK_GC": "4000"}):
+            out = made if made.returncode else subprocess.run([exe], capture_output=True, text=True, timeout=120, env={**os.environ, **env})
+            if made.returncode or out.returncode or out.stdout != "ok\n":
+                bad.append(f"{src} {env}\n{out.stdout}{out.stderr}")
+                break
+    for src, want in LATE:
+        out = subprocess.run([plank, "run", "/dev/stdin"], input=src, capture_output=True, text=True, timeout=60)
+        if out.returncode != 1 or want not in out.stdout + out.stderr:
+            bad.append(f"wanted {want}\n{out.stdout}{out.stderr}")
+    print(("FAIL " if bad else "ok   ") + f"tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
+    if bad:
+        print("\n".join(bad))
+        sys.exit(1)
+
 # the VS Code extension goes out with the plank it was tested with
 import json
 ext = json.load(open("editors/vscode/package.json"))["version"]
@@ -231,6 +263,7 @@ if ext != re.search(r'^VERSION = "(.*)"', open("plank.py").read(), re.M).group(1
 
 if PLANK != "./plank":
     editor(PLANK)
+    newer(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
 
@@ -303,6 +336,7 @@ if wrong:
     sys.exit(1)
 
 editor(selfc)
+newer(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet
 MANY = """struct P {
@@ -489,7 +523,7 @@ if not ok:
     sys.exit(1)
 
 # every program in the book compiles, prints what the book says, and is formatted; the book page is current
-book = subprocess.run([sys.executable, "tools/gen-book.py", "--check"], capture_output=True, text=True)
+book = subprocess.run([sys.executable, "tools/gen-book.py", "--check"], capture_output=True, text=True, env={**os.environ, "PLANK": selfc})
 print(("ok   " if book.returncode == 0 else "FAIL ") + "the book: " + book.stdout.strip().splitlines()[-1])
 if book.returncode:
     print(book.stdout); sys.exit(1)

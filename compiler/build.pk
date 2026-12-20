@@ -71,7 +71,8 @@ fn build(path: str, src: str, out: str, static: bool) {
     warn("plank: macOS has no static libc, so --static builds a normal binary here; it works as asked on Linux")
   }
   let how = if static and not mac { "-static" } else { "" }
-  let said = run("clang -O2 -w \(how) \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
+  let alone = if "@pk_finish()" in ir { "" } else { "-DPK_ALONE" }  # no tasks, so nothing to keep apart
+  let said = run("clang -O2 -w -pthread \(alone) \(how) \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
   let bad = status() != 0
   remove_file(dir + "/prog.ll")
   remove_file(dir + "/runtime.c")

@@ -1,0 +1,206 @@
+# tasks, channels and parallel: nothing is shared, so nothing can be torn
+struct Node {
+  name: str
+  kids: [Node] = []
+  up: Node? = nil
+}
+
+enum Shape {
+  dot
+  circle(r: float)
+  group(all: [Shape])
+}
+
+fn fib(n: int) -> int {
+  return if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn fails(x: int) -> int {
+  let xs = [1, 2, 3]
+  return xs[x]
+}
+
+fn error_of(f: fn() -> int) -> str {
+  try {
+    f()
+  } catch e {
+    return e
+  }
+  return ""
+}
+
+fn main() {
+  # a task gives back what its function returns
+  let t = spawn(fn() => fib(20))
+  assert(t.wait() == 6765, "wait")
+  assert(t.wait() == 6765, "wait again")
+  let tasks = [1, 2, 3].map(fn(n) => spawn(fn() => n * 10))
+  assert(tasks.map(fn(t) => t.wait()) == [10, 20, 30], "one each")
+
+  # it works on copies, both ways
+  let xs = ["a", "b"]
+  let grown = spawn(fn() {
+    let mine = xs
+    mine.append("c")
+    return mine
+  })
+  assert(grown.wait() == ["a", "b", "c"], "its copy")
+  assert(xs == ["a", "b"], "not ours")
+  let first = grown.wait()
+  first.append("d")
+  assert(len(grown.wait()) == 3, "every wait is a fresh copy")
+
+  # a copy keeps its shape: the same thing twice, and a loop
+  let root = Node("root")
+  let kid = Node("kid", up: root)
+  root.kids.append(kid)
+  root.kids.append(kid)
+  let back = spawn(fn() {
+    let r = root
+    r.kids[0].name = "renamed"
+    return r
+  }).wait()
+  assert(back.kids[1].name == "renamed", "one kid, twice")
+  back.name = "top"
+  assert(back.kids[0].up!.name == "top", "up is the same root")
+  assert(root.kids[0].name == "kid" and root.name == "root", "ours is as it was")
+
+  # every kind of value goes through
+  let odd = spawn(fn() => ([1.5, -0.0], ["k": [true, false]], Shape.group([Shape.circle(2.0), Shape.dot]), (1, "two"), set_of(["x", "y"]), json_parse("{\"a\": [1, null]}")))
+  let (floats, flags, shape, pair, letters, json) = odd.wait()
+  assert(floats == [1.5, 0.0] and flags["k"] == [true, false] and pair == (1, "two"), "plain")
+  assert(shape == Shape.group([Shape.circle(2.0), Shape.dot]) and letters.has("y"), "shapes and sets")
+  assert(str(json) == str(json_parse("{\"a\": [1, null]}")), "json")
+  let nothing: str? = nil
+  assert(spawn(fn() => nothing).wait() == nil, "nil")
+  let twice = fn(n: int) => n * 2
+  let both = fn(n: int) => twice(twice(n))
+  assert(spawn(fn() => both(5)).wait() == 20, "closures")
+  let made = spawn(fn() {
+    var n = 0
+    return fn() {
+      n += 1
+      return n
+    }
+  }).wait()
+  made()
+  assert(made() == 2, "a closure that came back still counts")
+
+  # an error waits to be asked for
+  let bad = spawn(fn() => fails(7))
+  assert(error_of(fn() => bad.wait()).starts_with("index 7 is out of range"), "its error")
+  assert(error_of(fn() => bad.wait()) != "", "and again")
+
+  # channels
+  let numbers = Channel<int>()
+  let sender = spawn(fn() {
+    for i in 0..1000 {
+      numbers.send(i)
+    }
+    numbers.close()
+  })
+  var sum = 0
+  for n in numbers {
+    if n == 3 {
+      continue
+    }
+    sum += n
+  }
+  sender.wait()
+  assert(sum == 499497, "all of them")
+  assert(numbers.receive() == nil, "closed and empty")
+  assert(error_of(fn() {
+    numbers.send(1)
+    return 0
+  }) == "this Channel is closed", "closed")
+
+  # many senders, many takers, little room, and answers on a channel sent along
+  let asks = Channel<(int, Channel<int>)>(2)
+  let workers = [0, 0, 0, 0].map(fn(_) => spawn(fn() {
+    var done = 0
+    for ask in asks {
+      ask.1.send(ask.0 * ask.0)
+      done += 1
+    }
+    return done
+  }))
+  let answers = Channel<int>()
+  for who in 0..4 {
+    spawn(fn() {
+      for i in 0..250 {
+        asks.send((who * 250 + i, answers))
+      }
+    })
+  }
+  var squares = 0
+  for _ in 0..1000 {
+    squares += answers.receive()!
+  }
+  asks.close()
+  assert(squares == 332833500, "squares")
+  assert(workers.map(fn(w) => w.wait()).reduce(0, fn(a, b) => a + b) == 1000, "each once")
+
+  # nobody is left to send: an error, not a hang
+  let quiet = Channel<str>()
+  assert(error_of(fn() => len(quiet.receive() ?? "")).starts_with("nothing left to receive"), "stuck")
+  let asleep = spawn(fn() => quiet.receive())
+  assert(error_of(fn() => len(asleep.wait() ?? "")).starts_with("this task will never end"), "stuck on a task")
+  let full = Channel<int>(1)
+  full.send(1)
+  assert(error_of(fn() {
+    full.send(2)
+    return 0
+  }).starts_with("this Channel is full"), "full")
+  quiet.send("wake up")
+  assert(asleep.wait() == "wake up", "it was only asleep")
+
+  # a function that uses nothing from outside outlives the memory of whoever sent it
+  var sevens = 0
+  for _ in 0..100 {
+    let work = Channel<fn() -> int>()
+    for _ in 0..20 {
+      work.send(fn() => 7)
+    }
+    for i in 0..300 {
+      sevens += len("\(i)") * 0
+    }
+    work.close()
+    for f in work {
+      sevens += f()
+    }
+  }
+  assert(sevens == 14000, "functions on a channel")
+
+  # more tasks than a computer likes at once
+  let many: [Task<int>] = []
+  for i in 0..3000 {
+    many.append(spawn(fn() => i))
+  }
+  var all = 0
+  for m in many {
+    all += m.wait()
+  }
+  assert(all == 4498500, "three thousand")
+
+  # parallel: a map on every core, in order
+  let range: [int] = []
+  for i in 0..5000 {
+    range.append(i)
+  }
+  assert(parallel(range, fn(n) => "n\(n)") == range.map(fn(n) => "n\(n)"), "in order")
+  let none: [int] = []
+  assert(len(parallel(none, fn(n) => n + 1)) == 0 and parallel([4], fn(n) => n + 1) == [5], "none and one")
+  assert(error_of(fn() => len(parallel(range, fn(n) => fails(n % 4)))).starts_with("index 3 is out of range"), "its error")
+  assert(cores() > 0, "cores")
+
+  # a task's memory goes when it does, and collecting is its own business
+  let words = parallel(range, fn(n) {
+    var all = ""
+    for i in 0..200 {
+      all = all + str(i % 10)
+    }
+    return len(all) + n
+  })
+  assert(words[4999] == 5199, "strings made in tasks")
+  print("ok")
+}

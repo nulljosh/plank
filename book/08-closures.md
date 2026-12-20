@@ -179,6 +179,71 @@ Saw4Planks: fine
 
 > **Note** `passes` is a field that holds a function, not a method, so take it out with `let passes = r.passes` before you call it. `r.passes(password)` looks for a method of that name and tells you there is none.
 
+## Doing things at once
+
+<!-- index: tasks; parallel; channels; threads -->
+
+A computer has several cores, and so far your programs have used one. `parallel` is `map` on all of them:
+
+```plank
+fn collatz(start: int) -> int {
+  var n = start
+  var steps = 0
+  while n != 1 {
+    n = if n % 2 == 0 { n / 2 } else { n * 3 + 1 }
+    steps += 1
+  }
+  return steps
+}
+
+fn main() {
+  let starts: [int] = []
+  for i in 1..20000 {
+    starts.append(i)
+  }
+  let steps = parallel(starts, collatz)
+  print("longest:", steps.max()!, "steps, from", steps.index_of(steps.max()!)! + 1)
+}
+```
+
+```output
+longest: 278 steps, from 17647
+```
+
+The answers come back in the order of the list. Use it when each item takes real work: copying a value to another core and back costs more than adding two numbers.
+
+Under it is `spawn`, which starts a task: a function that runs while the rest of your program goes on. `wait()` gives what it returned. If the task failed, `wait()` fails the same way, so `try` around it works.
+
+Tasks share nothing. Each one gets a copy of every variable it uses, so two of them can never change the same list at the same moment, which is the hardest kind of bug to find in other languages. If you change an outside variable in a task, Plank stops you, because nobody would see the change. To send something while a task is still running, use a channel:
+
+```plank
+fn main() {
+  let orders = Channel<str>()
+  let kitchen = spawn(fn() {
+    var made = 0
+    for order in orders {
+      print("making", order)
+      made += 1
+    }
+    return made
+  })
+  for order in ["soup", "toast", "tea"] {
+    orders.send(order)
+  }
+  orders.close()
+  print("made", kitchen.wait())
+}
+```
+
+```output
+making soup
+making toast
+making tea
+made 3
+```
+
+`for order in orders` waits for each value and ends when the channel is closed and empty. Leave out `close()` and the kitchen would wait for ever; Plank sees that nobody is left to send, and says so at the line that is waiting.
+
 ## Summary
 
 Functions are values you can store, pass and return. A closure is a function written in place that keeps the variables it uses, even after the function that made it has returned. Keep functions in a struct or a list and your rules become data. Closures are how you tell `sort`, `map` and friends what you want. Next you will talk to files, the shell and the web.

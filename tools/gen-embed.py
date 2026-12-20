@@ -9,7 +9,7 @@ out = ["# Made by tools/gen-embed.py from plank.py. Do not edit."]
 quoted = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\t", "\\t") + '"'
 tree = ast.parse(src)
 docs = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "DOCS")
-for name, text in (("help_text", ast.get_docstring(tree).strip()), ("runtime_c", raw("RUNTIME")), ("json_src", cooked("JSON_SRC")), ("set_src", cooked("SET_SRC")), ("result_src", cooked("RESULT_SRC"))):
+for name, text in (("help_text", ast.get_docstring(tree).strip()), ("runtime_c", raw("RUNTIME")), ("json_src", cooked("JSON_SRC")), ("set_src", cooked("SET_SRC")), ("result_src", cooked("RESULT_SRC")), ("task_src", cooked("TASK_SRC"))):
     lines = ["    " + quoted(l) for l in text.split("\n")]
     out.append(f"fn {name}() -> str {{\n  return [\n" + ",\n".join(lines) + ',\n  ].join("\\n")\n}\n')
 rows = ",\n".join(f"    [{quoted(n)}, {quoted(sig)}, {quoted(what)}]" for n, (sig, what) in sorted(docs.items()))

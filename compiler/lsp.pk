@@ -341,6 +341,19 @@ fn receiver(w: World, p: Spot, open_files: [str: str]) -> (str, World) {
 
 # the methods that come with strings, lists, dicts and sets
 fn methods_of(ty: str) -> [[str]] {
+  if ty.starts_with("Channel<") {
+    return [
+      ["send", "send(x)", "Puts a copy of x in. Waits while the channel has no room."],
+      ["receive", "receive() -> T?", "The next value, waiting for one if it has to. nil once it is closed and empty."],
+      ["close", "close()", "Nothing more is coming."],
+    ]
+  }
+  if ty.starts_with("Task<") {
+    return [
+      ["wait", "wait() -> T", "What the task returned, waiting for it if it has to. Throws what the task threw."],
+      ["ignore", "ignore()", "Says nothing if this task fails and nobody waits for it."],
+    ]
+  }
   if ty == "str" {
     return [
       ["split", "split(by = whitespace) -> [str]", "The pieces between each `by`, or between runs of whitespace."],
