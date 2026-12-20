@@ -46,3 +46,9 @@ How it is built: `plank.py` stays one readable file and becomes the bootstrap af
 
 ## Ingested 2026-12-07
 - [ ] V10 should be an AI native language: you can just write in native English. All languages supported, and you can write in between languages. One .pl file can compile from markdown, C, Swift, whatever it analyzes in the document, even English instructions. Needs a crazy parser with its own compiler, which it has. "Will be a crazy project but it's a cool idea."
+
+## Ingested 2026-12-19
+- [ ] (Note "Plank") Failing GitHub tests.
+- [ ] (Note "Plank") Book: the "map of plank.pl" page (Appendix B, "A map of plank.py") needs its mobile render fixed. On iPhone the File / What table runs off the right edge and the second column is cut off. (notes/attachments/2026-12-19/24367-1.png)
+- [ ] (Note "Plank") Is it running on Joshua Tree?
+- [ ] (Note "Plank") Can Samantha run or write it?
