@@ -204,6 +204,19 @@ fn main() {
       serve()
       return
     }
+    "lock" {
+      let files = a[1..].filter(fn(w) => w != "--update")
+      if len(files) == 0 {
+        warn("plank: need a .pk file")
+        exit(2)
+      }
+      try {
+        lock_files(files, "--update" in a)
+      } catch err {
+        fail(explain(err, files))
+      }
+      return
+    }
     else { }
   }
   let named = a[0] in ["run", "build", "emit", "test"]

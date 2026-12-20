@@ -52,6 +52,10 @@ A task is a thread that shares nothing, so there is no lock in a Plank program a
 
 A dict whose keys are not plain gets a row of four functions for its key type: `hash`, `eq`, `copy` and `show`.
 
+## Packages
+
+`package_path` in `compiler/loader.pk` turns `github.com/user/repo@tag/file.pk` into a file under `~/.plank/pkg`, and `fetch_package` gets it with curl. With a `plank.lock` in the folder or above, the tag is swapped for the commit first, so the file comes from a folder named after the commit and two programs can pin the same tag differently. `plank lock` is the same loading with permission to ask `git ls-remote` for what is missing.
+
 ## The language server
 
 `compiler/lsp.pk` is `plank lsp`. It has no model of the language of its own: for every change it compiles what is in the editor, up to but not including clang, which takes a few milliseconds for most programs.

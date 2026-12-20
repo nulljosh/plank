@@ -17,6 +17,7 @@
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
     plank lsp               what an editor talks to: mistakes as you type, hover, completion (see editors/)
+    plank lock [--update] files...   pin every package they import to one commit, in plank.lock
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
 """
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "8.0.0"
+VERSION = "9.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -440,15 +441,17 @@ class Parser:
         name = self.type_name()
         tparams = self.type_params()
         self.expect("{")
-        fields, defaults, methods = [], {}, []
+        fields, defaults, methods, field_lines = [], {}, [], []
         self.skip_nl()
         while not self.at("}"):
             if self.at("fn"):
                 methods.append(self.fn())
             else:
-                fname = self.expect("name").val
+                named = self.expect("name")
+                fname = named.val
                 self.expect(":")
                 fields.append((fname, self.type()))
+                field_lines.append(named.line)
                 if self.at("="):
                     self.next()
                     defaults[fname] = self.expr()
@@ -457,7 +460,7 @@ class Parser:
             self.skip_nl()
         end = self.expect("}").line
         st = Struct(line, name, fields, defaults, methods, tparams)
-        st.end = end
+        st.end, st.field_lines = end, field_lines
         return st
 
     def fn(self, extern=False):
@@ -1018,22 +1021,27 @@ class Fmt:
         head = f"{'struct' if isinstance(it, Struct) else 'enum'} {it.name}{self.tparams(it.tparams)} {{"
         self.emit(indent, head, it.line)
         prev = it.line
+        above = 0  # the line of the field or case before this one, so a blank line between two stays
         if isinstance(it, Struct):
-            for name, ty in it.fields:
+            for (name, ty), line in zip(it.fields, it.field_lines):
+                self.leading(line, indent + 2, above)
+                above = line
                 default = f" = {self.expr(it.defaults[name], indent + 2)}" if name in it.defaults else ""
-                self.lines.append(" " * (indent + 2) + f"{name}: {ty}{default}")
+                self.emit(indent + 2, f"{name}: {ty}{default}", line)
         else:
             row, row_line = [], None
             for (case, fields), cl in zip(it.cases, getattr(it, "case_lines", [0] * len(it.cases))):
                 inner = ", ".join(f"{n}: {t}" for n, t in fields)
                 text = case + (f"({inner})" if fields else "")
                 if row and cl != row_line:  # cases that shared a line in the source stay together
-                    self.lines.append(" " * (indent + 2) + ", ".join(row))
-                    row = []
+                    self.emit(indent + 2, ", ".join(row), row_line)
+                    row, above = [], row_line
+                if not row:
+                    self.leading(cl, indent + 2, above)
                 row.append(text)
                 row_line = cl
             if row:
-                self.lines.append(" " * (indent + 2) + ", ".join(row))
+                self.emit(indent + 2, ", ".join(row), row_line)
         for m in it.methods:
             if m.line - prev <= 1:  # always one blank line before a method, never two
                 self.lines.append("")
@@ -6176,8 +6184,8 @@ def main(argv=sys.argv[1:]):
         return 0
     if argv[0] == "repl":
         return repl()
-    if argv[0] == "lsp":
-        print("plank: lsp is in the plank you install, not in plank.py", file=sys.stderr)
+    if argv[0] in ("lsp", "lock"):
+        print(f"plank: {argv[0]} is in the plank you install, not in plank.py", file=sys.stderr)
         return 2
     if argv[0] == "doc":
         return show_docs(argv[1:])

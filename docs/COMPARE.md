@@ -56,6 +56,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Errors in the type, `Result` and `?` | no | no | `throws`, `try?` | `Result<T>`, `?` (3.1) |
 | Generic enums | no | no | yes | yes (3.1) |
 | Packages from the internet | pip | gem | SwiftPM | `import "github.com/..."` (3.2) |
+| A lockfile for packages | uv, poetry | Bundler | SwiftPM | `plank lock` (9.0) |
 | Help from the tool itself | help() | ri | Quick Help | `plank doc` (3.3) |
 | Scripting a language model | anthropic SDK | anthropic gem | none | `import "lib/ai.pk"`: model, prompt, ask (4.1) |
 | Tools from a signature | pydantic / decorators | none | none | `tool fn` (4.2) |
@@ -73,4 +74,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-62 of 62. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.
+65 of 65. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.

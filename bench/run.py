@@ -1,14 +1,15 @@
 """Time every program in bench/ and write the results to bench/results.json, which tools/gen-charts.py draws.
 
-    python3 bench/run.py            # best of 5, whole process, start to exit
+    PLANK=path/to/plank python3 bench/run.py            # best of 5, whole process, start to exit
 
 Compiled languages are timed as finished binaries, so compile time is not in the number. C has no dict of its own, so
-it sits out the counting one. A language that is not installed is skipped.
+it sits out the two that count things. A language that is not installed is skipped.
 """
 import json, os, platform, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+PLANK = os.path.abspath(os.environ.get("PLANK") or os.path.join(ROOT, "plank"))
 RUNS = 5
 d = tempfile.mkdtemp()
 
@@ -20,7 +21,7 @@ def version(*cmd):
 def build(name, ext):
     """The command that runs this program, or None when the tool or the file is missing."""
     src, exe = os.path.join(HERE, f"{name}.{ext}"), os.path.join(d, f"{name}-{ext}")
-    tool = {"pk": [os.path.join(ROOT, "plank"), "build", src, "-o", exe], "c": ["cc", "-O2", src, "-o", exe],
+    tool = {"pk": [PLANK, "build", src, "-o", exe], "c": ["cc", "-O2", src, "-o", exe],
             "swift": ["swiftc", "-O", src, "-o", exe]}.get(ext)
     if not os.path.exists(src):
         return None
@@ -33,10 +34,10 @@ def build(name, ext):
     return [exe]
 
 
-results = {"machine": f"{platform.system()} {platform.machine()}", "runs": RUNS,
-           "versions": {"Plank": version(os.path.join(ROOT, "plank"), "--version"), "Python": version("python3", "--version"),
+results = {"machine": f"{platform.system()} {platform.machine()}", "computer": os.environ.get("COMPUTER") or "a computer with " + (version("sysctl", "-n", "machdep.cpu.brand_string") if platform.system() == "Darwin" else platform.processor()), "runs": RUNS,
+           "versions": {"Plank": version(PLANK, "--version"), "Python": version("python3", "--version"),
                         "Ruby": version("ruby", "--version"), "Swift": version("swiftc", "--version"), "C": version("cc", "--version")}}
-for name in ("fib", "count"):
+for name in ("fib", "mandel", "count", "words", "sort"):
     times, answers = {}, set()
     for lang, ext in (("C", "c"), ("Plank", "pk"), ("Swift", "swift"), ("Ruby", "rb"), ("Python", "py")):
         cmd = build(name, ext)

@@ -104,9 +104,12 @@ struct Fmt {
     let word = if is_struct { "struct" } else { "enum" }
     self.emit(indent, "\(word) \(k[0].text)\(self.tparams(if is_struct { k[4] } else { k[3] })) {", it.line)
     var prev = it.line
+    var above = 0  # the line of the field or case before this one, so a blank line between two stays
     if is_struct {
       for f in k[1].kids {
-        self.lines.append(pad(indent + 2) + self.param(f, k[2], indent + 2))
+        self.leading(f.line, indent + 2, above, true)
+        self.emit(indent + 2, self.param(f, k[2], indent + 2), f.line)
+        above = f.line
       }
     } else {
       let row = none()
@@ -114,16 +117,20 @@ struct Fmt {
       for c in k[1].kids {
         let fields = c.kids[1].kids.map(fn(f) => f.kids[0].text + ": " + f.kids[1].text)
         if len(row) > 0 and c.line != row_line {  # cases that shared a line in the source stay together
-          self.lines.append(pad(indent + 2) + row.join(", "))
+          self.emit(indent + 2, row.join(", "), row_line)
           while len(row) > 0 {
             row.pop()
           }
+          above = row_line
+        }
+        if len(row) == 0 {
+          self.leading(c.line, indent + 2, above, true)
         }
         row.append(c.kids[0].text + (if len(fields) > 0 { "(" + fields.join(", ") + ")" } else { "" }))
         row_line = c.line
       }
       if len(row) > 0 {
-        self.lines.append(pad(indent + 2) + row.join(", "))
+        self.emit(indent + 2, row.join(", "), row_line)
       }
     }
     for m in (if is_struct { k[3] } else { k[2] }).kids {

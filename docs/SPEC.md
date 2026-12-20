@@ -10,6 +10,8 @@ A program is a list of functions, structs and enums, and any number of `import "
 
 A path that starts with `github.com/` is a package: `import "github.com/nulljosh/plank@v3.1.0/examples/lib/money.pk" as money` fetches that file from GitHub the first time, keeps it under `~/.plank/pkg`, and from then on reads it from there. `@tag` pins a tag or branch; without one it is `main`. A file a package imports relatively comes from the same repo. Delete `~/.plank/pkg` to fetch everything again.
 
+A tag or a branch can move. `plank lock main.pk` writes the commit each one stands for now into `plank.lock`, next to the program or wherever the nearest one above it is. Check it in. From then on every build of a program in that folder or below fetches those commits and nothing else, and a package that is not in it is an error. `plank lock --update main.pk` looks them all up again. It needs git.
+
 A program's top level is a list of functions. It needs a `fn main()` with no parameters and no return type. Statements end at the newline. Comments start with `#`.
 
 ```

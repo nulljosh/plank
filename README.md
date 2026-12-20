@@ -50,6 +50,7 @@ plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
 plank repl                   try it a line at a time
 plank lsp                    what your editor talks to
+plank lock [--update] a.pk   pin the packages it imports to exact commits, in plank.lock
 plank test [dir]             run every .pk in a folder; each passes by printing ok
 plank fmt [--check]          lay out .pk files the house way
 plank doc [name]             the built-ins

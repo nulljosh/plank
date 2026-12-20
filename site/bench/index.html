@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How fast is Plank? Five programs in five languages.</title>
+<meta name="description" content="Plank timed against C, Swift, Ruby and Python on five small programs, with the source of every one.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="How fast is Plank?">
+<meta property="og:image" content="https://plank.jaybulb.com/og.png">
+<link rel="canonical" href="https://plank.jaybulb.com/bench/">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../tokens.css?v=7">
+<link rel="stylesheet" href="../landing.css?v=10">
+<style>
+main { max-width: 720px; margin: 0 auto; padding: 128px 20px 72px; }
+h1 { font: 600 clamp(34px, 6vw, 48px)/1.08 var(--display); letter-spacing: -.028em; text-align: center; text-wrap: balance; }
+.race { padding: 40px 0 8px; }
+.race h2 { font-size: 24px; line-height: 30px; text-align: left; }
+.race > p { margin-top: 4px; color: var(--sub); font-size: 15px; line-height: 22px; }
+.bars { list-style: none; margin: 16px 0 0; padding: 0; }
+.bars li { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 12px; min-height: 36px; position: relative; padding-right: 64px; }
+.bars a { color: var(--text); text-decoration: none; text-align: right; font-size: 15px; padding: 7px 0; }
+.bars a:hover { text-decoration: underline; }
+.bars i { display: block; height: 18px; width: var(--w); border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--sub) 42%, var(--bg)); }
+.bars b { position: absolute; right: 0; font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--sub); }
+.bars small { font-size: 13px; }
+.bars .mine a, .bars .mine b { font-weight: 700; color: var(--accent); }
+.bars .mine i { background: var(--accent); }
+.race details { margin-top: 8px; }
+.race summary { padding: 12px 0; color: var(--accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+.race pre { padding: 14px 16px; border-radius: 8px; background: var(--card); font: 13px/20px var(--mono); letter-spacing: 0; overflow-x: auto; }
+.how { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--sub); font-size: 15px; line-height: 23px; }
+.how p + p { margin-top: 12px; }
+</style>
+</head>
+<body>
+<nav class="localnav" aria-label="Plank">
+  <div class="pill">
+    <a class="brand" href="../" aria-label="Plank, home"><i></i><span>Plank</span></a>
+    <a class="link" href="../#programs">Programs</a><a class="link" href="../#language">Language</a><a class="link" href="../book/">Book</a>
+    <a class="get" href="../#install">Install</a>
+  </div>
+</nav>
+<main>
+<h1>How fast is Plank?</h1>
+<p class="sub">Five small programs, written the same way in five languages. Shorter is better.</p>
+<section class="race"><h2>Calling functions</h2><p>fib(35), which is 30 million calls and nothing else.</p>
+<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.pk">Plank</a><i style="--w: 2.3%"></i><b>0.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.c">C</a><i style="--w: 2.3%"></i><b>0.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.swift">Swift</a><i style="--w: 4.6%"></i><b>0.06<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.rb">Ruby</a><i style="--w: 78.1%"></i><b>0.97<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.py">Python</a><i style="--w: 100.0%"></i><b>1.24<small> s</small></b></li></ol>
+<details><summary>The Plank program</summary><pre># fib(35), about 30 million calls.
+fn fib(n: int) -&gt; int {
+  if n &lt; 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+fn main() {
+  print(fib(35))
+}</pre></details></section>
+<section class="race"><h2>Arithmetic</h2><p>490,000 points of the Mandelbrot set, up to 200 steps each.</p>
+<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.pk">Plank</a><i style="--w: 2.8%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.swift">Swift</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.c">C</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.py">Python</a><i style="--w: 82.5%"></i><b>2.10<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.rb">Ruby</a><i style="--w: 100.0%"></i><b>2.55<small> s</small></b></li></ol>
+<details><summary>The Plank program</summary><pre># How many points of a 700 by 700 picture are inside the Mandelbrot set: nothing but arithmetic.
+fn inside(cr: float, ci: float) -&gt; bool {
+  var r = 0.0
+  var i = 0.0
+  for _ in 0..200 {
+    let next = r * r - i * i + cr
+    i = 2.0 * r * i + ci
+    r = next
+    if r * r + i * i &gt; 4.0 {
+      return false
+    }
+  }
+  return true
+}
+
+fn main() {
+  var n = 0
+  for y in 0..700 {
+    for x in 0..700 {
+      if inside(float(x) / 700.0 * 3.0 - 2.0, float(y) / 700.0 * 3.0 - 1.5) {
+        n += 1
+      }
+    }
+  }
+  print(n)
+}</pre></details></section>
+<section class="race"><h2>A dict of numbers</h2><p>Two million numbers counted into 50,000 keys. C has no dict, so it sits this one out.</p>
+<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/count.pk">Plank</a><i style="--w: 6.4%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.swift">Swift</a><i style="--w: 12.4%"></i><b>0.14<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.rb">Ruby</a><i style="--w: 52.5%"></i><b>0.58<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.py">Python</a><i style="--w: 100.0%"></i><b>1.11<small> s</small></b></li></ol>
+<details><summary>The Plank program</summary><pre># Count two million numbers into a dict of 50,000 keys.
+fn main() {
+  let seen: [int: int] = [:]
+  var x = 1
+  for _ in 0..2000000 {
+    x = x * 48271 % 2147483647
+    let k = x % 50000
+    seen[k] = seen.get(k, 0) + 1
+  }
+  print(len(seen), seen[7])
+}</pre></details></section>
+<section class="race"><h2>Text</h2><p>Build a text of 400,000 words, split it, put each in capitals and count it.</p>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.swift">Swift</a><i style="--w: 53.2%"></i><b>0.31<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/words.pk">Plank</a><i style="--w: 58.3%"></i><b>0.34<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.py">Python</a><i style="--w: 60.0%"></i><b>0.35<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.rb">Ruby</a><i style="--w: 100.0%"></i><b>0.58<small> s</small></b></li></ol>
+<details><summary>The Plank program</summary><pre># Build a text of 400,000 words, split it, and count each word: strings and the memory they take.
+fn main() {
+  let parts: [str] = []
+  var x = 1
+  for _ in 0..400000 {
+    x = x * 48271 % 2147483647
+    parts.append("w\(x % 5000)")
+  }
+  let text = parts.join(" ")
+  let seen: [str: int] = [:]
+  for w in text.split(" ") {
+    let word = w.upper()
+    seen[word] = seen.get(word, 0) + 1
+  }
+  print(len(text), len(seen), seen["W7"])
+}</pre></details></section>
+<section class="race"><h2>Sorting</h2><p>300,000 people by age and then number, with a function that compares two.</p>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.c">C</a><i style="--w: 6.2%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.swift">Swift</a><i style="--w: 6.5%"></i><b>0.07<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.pk">Plank</a><i style="--w: 13.5%"></i><b>0.15<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.rb">Ruby</a><i style="--w: 82.7%"></i><b>0.95<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.py">Python</a><i style="--w: 100.0%"></i><b>1.14<small> s</small></b></li></ol>
+<details><summary>The Plank program</summary><pre># Sort 300,000 people by age, then by number, with a function that compares two of them.
+struct Person {
+  number: int
+  age: int
+}
+
+fn main() {
+  let all: [Person] = []
+  var x = 1
+  for i in 0..300000 {
+    x = x * 48271 % 2147483647
+    all.append(Person(i, x % 100))
+  }
+  all.sort(by: fn(a, b) =&gt; a.age &lt; b.age or (a.age == b.age and a.number &gt; b.number))
+  print(all[0].number, all[150000].number, all[-1].number)
+}</pre></details></section>
+<div class="how">
+<p>Each time is the best of 5 runs of the whole program, start to exit, on a 2017 iMac with a 3.4 GHz Intel Core i5. Plank, C and Swift are timed as finished programs, without the time to compile them.</p>
+<p>Plank 9.0.0, Python 3.15.3, Ruby 4.0.10, Swift 5.9.2, C 15.0.0.</p>
+<p>Small programs do not describe a language, so do not trust a chart you cannot rerun: every program is in <a href="https://github.com/nulljosh/plank/tree/main/bench">the bench folder</a>, and <code>python3 bench/run.py</code> times them on your computer.</p>
+</div>
+</main>
+</body>
+</html>

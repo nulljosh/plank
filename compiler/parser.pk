@@ -347,9 +347,10 @@ struct Parser {
       if self.sees("fn") {
         methods.append(self.fn_(false, false, ""))
       } else {
-        let fname = self.expect("name").text
+        let named = self.expect("name")
+        let fname = named.text
         self.expect(":")
-        fields.append(pair(s(fname), s(self.type_())))
+        fields.append(from(pair(s(fname), s(self.type_())), named.line))
         if self.sees("=") {
           self.take()
           defaults.append(s(fname))
