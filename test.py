@@ -191,7 +191,7 @@ names += ["append", "pop", "map", "filter", "reduce", "sort", "sorted", "first",
           "reverse", "reversed", "sum", "min", "max", "enumerate", "join", "keys", "values", "get", "remove", "items"]
 undocumented = [n for n in names if n and not re.search(r"\b" + re.escape(n) + r"\b", spec)]
 readme = open("README.md").read()
-undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp", "lock") if "plank " + c not in readme]
+undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp", "lock", "write") if "plank " + c not in readme]
 print(("ok   " if not undocumented else "FAIL ") + f"docs cover the language ({len(names)} names)")
 if undocumented:
     print("not in the docs:", ", ".join(undocumented))
@@ -236,8 +236,101 @@ LATE = [
     ("fn main() {\n  for x in Channel<int>() {\n    print(x)\n  }\n}\n", ":2: nothing left to receive"),
     ("fn main() {\n  spawn(fn() {\n    print([1][5])\n  })\n  print(\"first\")\n}\n", "first\n/dev/stdin:3: index 5 is out of range for a list of 1"),
 ]
+def english(plank, bad):
+    """plank write, with a pretend model that answers from files and keeps what it was asked."""
+    d = os.path.realpath(tempfile.mkdtemp())
+    model = f"n=$(ls {d}/asked* 2>/dev/null | wc -l | tr -d ' '); cat > {d}/asked$n; cat {d}/answer$n"
+    def ask(*a, model=model, **env):
+        clean = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "PLANK_WRITER", "PLANK_MODEL")}
+        out = subprocess.run([plank, *a], capture_output=True, text=True, cwd=d, timeout=120, env={**clean, **({"PLANK_WRITER": model} if model else {}), **env})
+        return f"{out.stdout}{out.stderr}exit {out.returncode}"
+    def answers(*texts):
+        for f in glob.glob(d + "/asked*") + glob.glob(d + "/answer*"):
+            os.remove(f)
+        for i, x in enumerate(texts):
+            open(f"{d}/answer{i}", "w").write(x)
+    def want(got, *parts):
+        for p in parts:
+            if p not in got:
+                bad.append(f"plank write: wanted {p!r} in\n{got}")
+    def put(name, text):
+        open(f"{d}/{name}", "w").write(text)
+    read = lambda name: open(f"{d}/{name}").read() if os.path.exists(f"{d}/{name}") else ""
+    src = """import "shout.pk" as loud
+
+fn slug(title: str) -> str
+  ensures { result == result.lower() }
+{
+  "Lowercase the title, with a dash for every space."
+}
+
+fn main() {
+  print(slug("Hello Big World"), loud.shout("hi"))
+}
+"""
+    put("main.pk", src)
+    put("shout.pk", 'fn shout(s: str) -> str {\n  "s in capitals."\n  "Then one exclamation mark."\n}\n')
+    want(ask("main.pk"), "main.pk:3: slug is in English and has no Plank yet; run plank write main.pk", "shout.pk:1: shout is in English", "exit 1")
+    want(ask("write", "main.pk", model=None), "needs a model: set ANTHROPIC_API_KEY", "exit 1")
+    want(ask("write"), "need a .pk file", "exit 2")
+    good = 'fn slug(title: str) -> str {\n  return title.lower().replace(" ", "-")\n}\n'
+    loud = 'fn shout(s: str) -> str {\n  return s.upper() + "!"\n}\n'
+    # a method that is not there, a promise not kept, another signature, then right; and the words around the code are dropped
+    answers("```\n" + good.replace("lower", "lowercase") + "```", good.replace(".lower()", ""), good.replace("title: str", "t: str"), "Here it is:\n```plank\n" + good + "```\nDone.", loud)
+    want(ask("write", "main.pk"), "wrote slug in main.written.pk, 3 lines", "wrote shout in shout.written.pk, 3 lines", "exit 0")
+    want(read("asked0"), "fn slug(title: str) -> str\nensures { result == result.lower() }", "Lowercase the title", "fn loud.shout(s: str) -> str", ".lower() -> str")
+    want(read("asked1"), "str has no method lowercase()")
+    want(read("asked2"), "FAIL slug", "ensures")
+    want(read("asked3"), "the first line has to be exactly: fn slug(title: str) -> str")
+    if read("main.written.pk").count("Made by plank write") != 1:
+        bad.append("plank write: the top of the file\n" + read("main.written.pk"))
+    want(read("shout.written.pk"), "# s in capitals.\n# Then one exclamation mark.\n" + loud)
+    want(ask("main.pk", model=None), "hello-big-world HI!\nexit 0")
+    want(ask("fmt", "--check", "main.pk", "main.written.pk", "shout.written.pk"), "exit 0")
+    want(ask("check", "main.pk"), "ok   slug: 200 random calls")
+    want(ask("write", "main.pk", model=None), "everything in English has its Plank", "exit 0")
+    # an edit by hand stays, and a mistake in it is found where it is
+    put("main.written.pk", read("main.written.pk").replace('"-")', '"_")'))
+    want(ask("main.pk"), "hello_big_world HI!")
+    put("main.written.pk", read("main.written.pk").replace('"_")', "7)"))
+    want(ask("main.pk"), "main.written.pk:4: ", "exit 1")
+    # other words need other Plank, and a model that never gets there changes nothing
+    put("main.pk", src.replace("every space", "each space"))
+    before = read("main.written.pk")
+    want(ask("main.pk"), "main.pk:3: the Plank for slug was made from other words; run plank write main.pk")
+    answers(*["no idea"] * 9)
+    want(ask("write", "main.pk"), "slug was still wrong after 4 tries", "exit 1")
+    if read("main.written.pk") != before:
+        bad.append("plank write left a mess in main.written.pk")
+    answers(good)
+    want(ask("write", "main.pk"), "wrote slug", "exit 0")
+    # what reaches outside is pointed out and never run
+    put("out.pk", 'fn tidy(dir: str) -> int\n  ensures { result >= 0 } {\n  "Remove the folder."\n}\n\nfn main() {\n  print("made")\n}\n')
+    answers(f'fn tidy(dir: str) -> int {{\n  run("touch {d}/ran")\n  return -1\n}}\n')
+    want(ask("write", "out.pk"), "wrote tidy", "note tidy can reach run(): read it before you run it", "exit 0")
+    if os.path.exists(d + "/ran"):
+        bad.append("plank write ran a function that can reach run()")
+    # one that calls another still to be written is checked once both are there
+    put("two.pk", 'fn twice(n: int) -> int\n  ensures { result == 2 * n } {\n  "Double it."\n}\n\nfn add(a: int, b: int) -> int {\n  "Add them."\n}\n\nfn main() {\n  print(twice(4))\n}\n')
+    both = "fn twice(n: int) -> int {\n  return add(n, n)\n}\n", "fn add(a: int, b: int) -> int {\n  return a + b\n}\n"
+    answers(*both)
+    want(ask("write", "two.pk"), "wrote twice", "wrote add", "exit 0")
+    if read("two.written.pk").count("Made by") != 1:
+        bad.append("plank write: the top of the file\n" + read("two.written.pk"))
+    os.remove(d + "/two.written.pk")
+    answers(both[0], both[1].replace("+", "-"))
+    want(ask("write", "two.pk"), "FAIL twice", "Delete twice from two.written.pk", "exit 1")
+    # English that is gone takes its Plank with it; a mistake elsewhere comes before any asking; methods cannot be English
+    put("out.pk", 'fn main() {\n  print("made")\n}\n')
+    want(ask("write", "out.pk"), "removed out.written.pk", "nothing here is in English")
+    put("out.pk", 'fn f() -> int {\n  "One."\n}\n\nfn main() {\n  print(f() + "a")\n}\n')
+    want(ask("write", "out.pk", model="false"), "out.pk:6: ", "exit 1")
+    put("out.pk", 'struct A {\n  x: int\n  fn f() -> int {\n    "One."\n  }\n}\n\nfn main() {\n}\n')
+    want(ask("out.pk"), "out.pk:3: a method cannot be in English yet", "exit 1")
+
+
 def newer(plank):
-    bad, files = [], sorted(glob.glob("tests/native/*.pk"))
+    bad, files = [], [f for f in sorted(glob.glob("tests/native/*.pk")) if not f.endswith(".written.pk")]
     for src in files:
         exe = os.path.join(tempfile.mkdtemp(), "t")
         made = subprocess.run([plank, "build", src, "-o", exe], capture_output=True, text=True)
@@ -271,7 +364,8 @@ def newer(plank):
     open(d + "/src/plank.lock", "w").write("what\n")
     if "is not one plank wrote" not in (got := ask("src/a.pk")):
         bad.append("a broken plank.lock\n" + got)
-    print(("FAIL " if bad else "ok   ") + f"plank.lock, and tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
+    english(os.path.abspath(plank), bad)
+    print(("FAIL " if bad else "ok   ") + f"plank write, plank.lock, and tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
     if bad:
         print("\n".join(bad))
         sys.exit(1)

@@ -2,7 +2,7 @@
   "name": "plank-lang",
   "displayName": "Plank",
   "description": "Plank: mistakes as you type, hover, completion, go to definition, outline and formatting.",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "publisher": "nulljosh",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/nulljosh/plank" },

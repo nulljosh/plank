@@ -17,6 +17,7 @@
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
     plank lsp               what an editor talks to: mistakes as you type, hover, completion (see editors/)
+    plank write files...    give every function written in plain English its Plank, from a model, once
     plank lock [--update] files...   pin every package they import to one commit, in plank.lock
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "9.0.0"
+VERSION = "10.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -5645,6 +5646,8 @@ def load(src, path):
             parsed = qualify(parsed, alias)
             modules.add(alias)
         for it in parsed:
+            if isinstance(it, Fn) and it.body and all(isinstance(s, ExprStmt) and isinstance(s.expr, Str) for s in it.body):
+                raise PlankError(it.line, f"{it.name} is in English, which only the plank you install can read")
             if not isinstance(it, Import):
                 items.append(it)
                 continue
@@ -5978,7 +5981,7 @@ def makers(ty, out):
     elif ty == "bool":
         body = "return random(0, 1) == 1"
     elif ty == "str":
-        body = 'var s = ""\n  for i in 0..random(0, min(n, 12)) { s += "ab z09,-\\n\\"é世"[random(0, 11)] }\n  return s'
+        body = 'var s = ""\n  for i in 0..random(0, min(n, 12)) { s += "ab zQ09,-\\n\\"é世"[random(0, 12)] }\n  return s'
     elif ty.endswith("?") and makers(ty[:-1], out):
         body = f"return if random(0, 3) == 0 {{ nil }} else {{ {makers(ty[:-1], out)}(n) }}"
     elif kv and makers(kv[0], out) and makers(kv[1], out):
@@ -6184,7 +6187,7 @@ def main(argv=sys.argv[1:]):
         return 0
     if argv[0] == "repl":
         return repl()
-    if argv[0] in ("lsp", "lock"):
+    if argv[0] in ("lsp", "lock", "write"):
         print(f"plank: {argv[0]} is in the plank you install, not in plank.py", file=sys.stderr)
         return 2
     if argv[0] == "doc":

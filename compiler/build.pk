@@ -25,8 +25,9 @@ fn explain(err: str, files: [str]) -> str {
   return "\(path):\(line):" + err[len(n) + 1..]
 }
 
-fn emit(path: str, src: str) -> str {
-  let prog = Program([path])
+# with gaps, a function in English that has no Plank yet throws when it is called, and is not a mistake
+fn emit(path: str, src: str, gaps: bool = false) -> str {
+  let prog = Program([path], wanted: gaps_if(gaps))
   var ir = ""
   try {
     load(prog, src)
@@ -60,8 +61,8 @@ fn report(prog: Program) -> str {
 }
 
 # clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do
-fn build(path: str, src: str, out: str, static: bool) {
-  let ir = emit(path, src)
+fn build(path: str, src: str, out: str, static: bool, gaps: bool = false) {
+  let ir = emit(path, src, gaps)
   let dir = run("mktemp -d").trim()
   write_file(dir + "/prog.ll", ir)
   write_file(dir + "/runtime.c", runtime_c())

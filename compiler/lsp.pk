@@ -156,7 +156,9 @@ fn look(path: str, src: str, open_files: [str: str]) -> World {
   let gen = Gen(prog.files)
   try {
     load(prog, src)
-    gen.program(prog)
+    if not path.ends_with(".written.pk") {  # its types are in the file it was written for
+      gen.program(prog)
+    }
   } catch err {
     prog.errors.append(err)
   }

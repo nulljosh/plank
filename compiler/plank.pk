@@ -15,6 +15,8 @@ import "repl.pk"
 
 import "lsp.pk"
 
+import "write.pk"
+
 # hello.pk as hello
 fn without_ending(path: str) -> str {
   let parts = path.split("/")[-1].split(".")
@@ -46,7 +48,7 @@ fn run_program(path: str, out: str?, static: bool, passed: [str]) {
 # every .pk in the folder is a test; it passes when it exits 0 and prints exactly `ok`
 fn run_tests(folder: str) {
   let at = if folder.ends_with("/") { folder } else { folder + "/" }
-  let names = list_dir(folder).filter(fn(n) => n.ends_with(".pk") and not n.starts_with("."))
+  let names = list_dir(folder).filter(fn(n) => n.ends_with(".pk") and not n.ends_with(".written.pk") and not n.starts_with("."))
   if len(names) == 0 {
     warn("plank test: no .pk files in " + folder)
     exit(2)
@@ -202,6 +204,14 @@ fn main() {
     }
     "lsp" {
       serve()
+      return
+    }
+    "write" {
+      try {
+        write_files(a[1..])
+      } catch err {
+        fail(err)
+      }
       return
     }
     "lock" {
