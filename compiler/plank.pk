@@ -13,6 +13,8 @@ import "check.pk"
 
 import "repl.pk"
 
+import "lsp.pk"
+
 # hello.pk as hello
 fn without_ending(path: str) -> str {
   let parts = path.split("/")[-1].split(".")
@@ -196,6 +198,10 @@ fn main() {
     }
     "repl" {
       repl()
+      return
+    }
+    "lsp" {
+      serve()
       return
     }
     else { }

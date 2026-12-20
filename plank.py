@@ -16,6 +16,7 @@
     plank repl              type Plank a line at a time and see what it does
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
+    plank lsp               what an editor talks to: mistakes as you type, hover, completion (see editors/)
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
 """
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "6.0.0"
+VERSION = "7.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -1355,6 +1356,7 @@ RUNTIME = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <setjmp.h>
 #include <time.h>
@@ -2042,6 +2044,39 @@ char *pk_read_file(const char *path) {
 }
 
 char *pk_read_stdin(void) { return pk_slurp(stdin); }
+
+/* ---- editors (compiler/lsp.pk): one message of the Language Server Protocol in, "" at the end; and one out */
+char *pk_message_read(void) {
+    char line[512];
+    long n = -1;
+    while (fgets(line, sizeof line, stdin)) {
+        if (!strncasecmp(line, "Content-Length:", 15)) n = atol(line + 15);
+        else if ((line[0] == '\r' || line[0] == '\n') && n >= 0) break;
+    }
+    if (n <= 0 || n > 1L << 28 || feof(stdin)) return "";
+    char *buf = malloc(n);
+    size_t got = buf ? fread(buf, 1, n, stdin) : 0;
+    char *r = got == (size_t)n ? pk_strndup(buf, n) : "";
+    free(buf);
+    return r;
+}
+
+void pk_message_write(const char *s) {
+    printf("Content-Length: %zu\r\n\r\n%s", strlen(s), s);
+    fflush(stdout);
+}
+
+/* %20 as a space, for the paths in file:// addresses */
+char *pk_unpercent(const char *s) {
+    char *r = pk_strndup(s, strlen(s)), *q = r;
+    unsigned x;
+    for (const char *p = s; *p; ) {
+        if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2]) && sscanf(p + 1, "%2x", &x) == 1 && x) { *q++ = x; p += 3; }
+        else *q++ = *p++;
+    }
+    *q = 0;
+    return r;
+}
 
 /* ---- shell: run a command through /bin/sh, hand back its output and exit code */
 typedef struct { char *out; long long code; } PkRun;
@@ -5657,6 +5692,9 @@ def main(argv=sys.argv[1:]):
         return 0
     if argv[0] == "repl":
         return repl()
+    if argv[0] == "lsp":
+        print("plank: lsp is in the plank you install, not in plank.py", file=sys.stderr)
+        return 2
     if argv[0] == "doc":
         return show_docs(argv[1:])
     if argv[0] == "check":

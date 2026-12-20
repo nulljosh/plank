@@ -26,6 +26,14 @@ jobs:
       - name: build it with only clang
         run: mkdir /tmp/new && tar -xzf .dist/plank-*.tar.gz -C /tmp/new --strip-components 1 && make -C /tmp/new
       - run: python3 test.py /tmp/new/plank
+      - name: try the extension in a real VS Code
+        if: runner.os == 'Linux'
+        working-directory: editors/vscode
+        env: { PLANK: /tmp/new/plank }
+        run: |
+          npm ci --no-audit --no-fund
+          npm run package
+          xvfb-run -a npm test
       - name: install it with Homebrew
         if: runner.os == 'macOS'
         env: { HOMEBREW_NO_AUTO_UPDATE: 1, HOMEBREW_NO_INSTALL_CLEANUP: 1 }

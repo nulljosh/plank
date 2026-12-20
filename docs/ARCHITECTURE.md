@@ -39,6 +39,18 @@ Only `compiler/` does this; `plank.py` stops at the first. There is no second pa
 - In the parser, `program_past` steps over a piece that does not parse, to the next line that starts another.
 - `report` in `build.pk` sorts what was noted, drops repeats and stops at 20.
 
+## The language server
+
+`compiler/lsp.pk` is `plank lsp`. It has no model of the language of its own: for every change it compiles what is in the editor, up to but not including clang, which takes a few milliseconds for most programs.
+
+- Mistakes are `prog.errors`, and the quoted name in a message says which word to mark.
+- A variable's type comes from `seen`, which `declare` in `codegen.pk` fills in.
+- What stands left of a dot: the program is compiled again with a method there that nothing has, and the compiler's own complaint, `[int] has no method plank__here()`, names the type. A half-typed line becomes a whole one that way too.
+- Functions, types, fields and methods come from the tree, their comments from the lines above them.
+- The three `pk_` functions it needs, a message in, a message out and `%20` as a space, are in the runtime.
+
+`tests/lsp.py` asks it what an editor asks. `editors/vscode/test` does the same from inside a real VS Code.
+
 ## The pipeline
 
 Source goes through four steps, each a plain function or class:

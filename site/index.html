@@ -16,7 +16,7 @@
 <link rel="canonical" href="https://plank.jaybulb.com/">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="tokens.css?v=7">
-<link rel="stylesheet" href="landing.css?v=8">
+<link rel="stylesheet" href="landing.css?v=9">
 <link rel="stylesheet" href="hero.css?v=7">
 </head>
 <body>
@@ -95,7 +95,7 @@ fn main() {
   <h2>Plank is written in Plank.</h2>
   <p>It builds every program here, then builds itself, and the copy writes exactly the same code. The first compiler, one Python file, is still there to read.</p>
   <dl class="facts">
-    <div><dt>the whole download</dt><dd>480<small>KB</small></dd></div>
+    <div><dt>the whole download</dt><dd>540<small>KB</small></dd></div>
     <div><dt>to build it</dt><dd>4<small>sec</small></dd></div>
     <div><dt>thing it needs: clang</dt><dd>1</dd></div>
   </dl>
@@ -125,7 +125,10 @@ tool fn add(a: int, b: int) -> int {
     <div class="tile"><h3>Straight to native.</h3><p>Source becomes machine code through LLVM. No interpreter, no virtual machine.</p></div>
     <div class="tile"><h3>nil is a type.</h3><p>A value that may be missing says so, and the compiler makes you check.</p></div>
     <div class="tile"><h3>Batteries included.</h3><p>JSON, regex, dates, files, HTTP, sets, and packages straight from GitHub.</p></div>
-    <div class="tile full"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>fmt</code>, <code>doc</code> and a <code>repl</code>. Nothing to configure.</p></div>
+    <div class="tile big"><h3>It helps while you type.</h3><p>Mistakes under the right word, types when you point, and what can come next. For VS Code, Neovim, Helix and anything else that speaks LSP. <a href="https://github.com/nulljosh/plank/blob/main/docs/EDITORS.md">Set it up</a></p>
+      <div class="typing"><pre data-code>let cart = [Item("saw", 24.5)]
+cart[0].</pre><ul aria-label="What can come next"><li><b>name</b><i>str</i></li><li><b>price</b><i>float</i></li></ul></div></div>
+    <div class="tile"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>fmt</code>, <code>doc</code>, <code>lsp</code> and a <code>repl</code>. Nothing to configure.</p></div>
   </div>
   <p class="more"><a href="https://github.com/nulljosh/plank/blob/main/docs/SPEC.md">The whole language on one page</a></p>
 </section>
@@ -144,6 +147,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>7.0</dt><dd>Plank in your editor, with an extension for VS Code.</dd></div>
       <div><dt>6.0</dt><dd>One run shows every mistake instead of only the first.</dd></div>
       <div><dt>5.0</dt><dd>The Plank you install is written in Plank. No Python, only clang.</dd></div>
       <div><dt>4.13</dt><dd>Functions can say what they need and promise, and <code>plank check</code> tests it.</dd></div>

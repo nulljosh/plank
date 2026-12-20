@@ -101,6 +101,12 @@ shop.pk:12: Item has no field 'cost', it has name, price
 
 Each mistake is told once. If `totl` is used five more times, or `let x = ` something broken is followed by ten uses of `x`, you still see one line for it, so the list is as long as the work you have to do.
 
+## In your editor
+
+<!-- index: editor; VS Code -->
+
+You can read those messages without running anything. Plank comes with a language server, `plank lsp`, and an extension for VS Code that uses it. Mistakes are marked under the word they are about while you type, pointing at a name says what it is, and typing a dot lists what can follow. Saving runs `plank fmt`. `docs/EDITORS.md` has the one line that installs it, and the few lines other editors need.
+
 ## Summary
 
 You wrote, ran and built your first Plank program, and saw the road it takes from text to a native binary. You met `print`, comments and the REPL, and you saw that Plank's errors name the file and line and usually say what to do. Next you will give values names.

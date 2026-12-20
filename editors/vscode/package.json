@@ -1,0 +1,36 @@
+{
+  "name": "plank-lang",
+  "displayName": "Plank",
+  "description": "Plank: mistakes as you type, hover, completion, go to definition, outline and formatting.",
+  "version": "7.0.0",
+  "publisher": "nulljosh",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/nulljosh/plank" },
+  "homepage": "https://plank.jaybulb.com",
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Formatters"],
+  "icon": "icon.png",
+  "main": "./out/extension.js",
+  "activationEvents": ["onLanguage:plank"],
+  "contributes": {
+    "languages": [{ "id": "plank", "aliases": ["Plank"], "extensions": [".pk"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "plank", "scopeName": "source.plank", "path": "./syntaxes/plank.tmLanguage.json" }],
+    "commands": [
+      { "command": "plank.run", "title": "Run This File", "category": "Plank", "icon": "$(play)" },
+      { "command": "plank.restart", "title": "Restart the Language Server", "category": "Plank" }
+    ],
+    "menus": { "editor/title/run": [{ "command": "plank.run", "when": "resourceLangId == plank", "group": "navigation" }] },
+    "configuration": {
+      "title": "Plank",
+      "properties": { "plank.path": { "type": "string", "default": "plank", "scope": "machine", "description": "The plank to use. It has to be 7.0 or newer." } }
+    },
+    "configurationDefaults": { "[plank]": { "editor.tabSize": 2, "editor.insertSpaces": true, "editor.formatOnSave": true } }
+  },
+  "scripts": {
+    "build": "esbuild extension.js --bundle --platform=node --format=cjs --external:vscode --minify --outfile=out/extension.js",
+    "package": "npm run build && vsce package --no-dependencies --out plank.vsix",
+    "test": "npm run build && node test/run.js"
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": { "@vscode/test-electron": "^2.4.1", "@vscode/vsce": "^3.2.0", "esbuild": "^0.25.0" }
+}
