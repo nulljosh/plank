@@ -12,6 +12,12 @@
   };
   document.querySelectorAll('[data-code]').forEach(function (p) { p.innerHTML = paint(p.textContent); });
 
+  // the program with mistakes: one row a line, so the wrong ones can be marked
+  var bad = $('badSrc'), marks = bad.dataset.bad.split(' ');
+  bad.innerHTML = bad.textContent.split('\n').map(function (l, i) {
+    return '<span class="ln' + (marks.indexOf(String(i + 1)) < 0 ? '' : ' bad') + '" data-n="' + (i + 1) + '">' + (paint(l) || ' ') + '</span>';
+  }).join('');
+
   // one tile per app: name, what it is, the start of its real output, each on its own ink from the print
   var INK = { agent: '#0c1f47', calc: '#85480f', todo: '#1c4a3a', wordfreq: '#1d5b8f', maze: '#16181d', ledger: '#0c1f47', life: '#85480f' };
   var WIDE = { agent: 'wide first', ledger: 'wide' }, MAP = { maze: 1, life: 1 };

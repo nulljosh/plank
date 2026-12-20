@@ -371,6 +371,19 @@ for name, said in wrong:
 if wrong:
     sys.exit(1)
 
+# the landing's program with mistakes gets exactly the answer printed beside it
+import html
+page = open("site/index.html").read()
+src = html.unescape(re.search(r'id="badSrc"[^>]*>(.*?)</pre>', page, re.S).group(1))
+want = "".join(f"{n}: {html.unescape(said)}\n" for n, said in re.findall(r"<li><i>(\d+)</i><span>(.*?)</span></li>", page))
+got = subprocess.run([selfc, "emit", "/dev/stdin"], input=src, capture_output=True, text=True).stderr.replace("/dev/stdin:", "")
+marked = re.search(r'data-bad="([\d ]*)"', page).group(1).split()
+ok = got == want and marked == [line.split(":")[0] for line in got.splitlines()]
+print(("ok   " if ok else "FAIL ") + "landing shows what Plank says about its mistakes")
+if not ok:
+    print(got)
+    sys.exit(1)
+
 # the same command line gives the same output, errors and exit code from both
 box = tempfile.mkdtemp()
 for name, body in {"echo": 'print(args(), input("? "))\n  exit(int(args()[0]))', "crash": 'print("x")\n  throw "no"', "unknown": "print(nope)",
