@@ -31,8 +31,8 @@ pre { margin: 0; }
 .sub { color: var(--sub); text-align: center; max-width: 520px; margin: 12px auto 40px; }
 .say { max-width: 680px; margin: 0 auto; padding: 48px 20px; text-align: center; }
 .say p { color: var(--sub); margin: 12px auto 0; max-width: 54ch; }
-.more { text-align: center; margin-top: 24px; }
-.more a { font-weight: 600; text-decoration: none; }
+.more { text-align: center; margin-top: 12px; }
+.more a { display: inline-block; padding: 12px 8px; font-weight: 600; text-decoration: none; }
 .more a:hover { text-decoration: underline; }
 
 /* the wall: the live demo across the top, then one tile per program with its own output */
@@ -74,14 +74,19 @@ pre { margin: 0; }
 .lines { padding: 20px 0; font-size: 13px; line-height: 22px; overflow-x: auto; }
 .lines span.ln { display: block; width: max-content; min-width: 100%; padding: 0 20px 0 0; }
 .lines span.ln::before { content: attr(data-n); display: inline-block; width: 44px; padding-right: 16px; text-align: right; color: var(--sub); }
-.lines span.bad { background: color-mix(in srgb, var(--plank) 34%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.lines span.bad { background: color-mix(in srgb, var(--plank) var(--mark, 34%), transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .said { background: #0c1f47; color: #dfe8f7; padding: 20px 24px; font: 13px/22px var(--mono); letter-spacing: 0; }
 .said b { font-weight: 400; opacity: .8; }
 .said ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
 .said li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
 .said i { font-style: normal; text-align: right; color: var(--plank); font-weight: 600; }
 .said span { min-width: 0; overflow-wrap: anywhere; }
-@media (min-width: 1000px) { .said { padding: 24px 28px; font-size: 14px; line-height: 24px; } .said ol { margin-top: 24px; gap: 28px; } }
+@media (prefers-color-scheme: dark) { .fix { --mark: 14%; } }
+/* wide enough, and each answer sits straight across from its line, on the same stripe */
+@media (min-width: 1020px) {
+  .said { position: relative; }
+  .said li { position: absolute; left: 0; right: 0; top: calc(20px + (var(--n) - 1) * 22px); padding: 0 20px; grid-template-columns: 20px 1fr; background: rgba(255, 180, 138, .12); white-space: nowrap; }
+}
 @media (max-width: 760px) { .fix { grid-template-columns: minmax(0, 1fr); } }
 
 /* three numbers under the self-hosting line */
@@ -89,20 +94,21 @@ pre { margin: 0; }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 40px 0 0; }
 .facts div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px; }
 .facts dd { margin: 0; font: 700 64px/64px var(--display); letter-spacing: -.04em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.facts small { margin-left: 4px; line-height: 0; font-size: .34em; font-weight: 600; letter-spacing: 0; }
 .facts dt { color: var(--sub); font-size: 15px; line-height: 20px; }
 @media (max-width: 640px) { .facts { gap: 12px; } .facts dd { font-size: 44px; line-height: 48px; } .facts dt { font-size: 13px; line-height: 18px; } }
 
 /* tiles */
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.tile { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; min-width: 0; }
+.tile { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; min-width: 0; }
 .tile h3 { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.018em; }
 .tile p { margin-top: 8px; font-size: 15px; line-height: 22px; color: var(--sub); letter-spacing: 0; }
-.tile pre { margin-top: 16px; padding: 14px 16px; border-radius: 8px; background: var(--bg); font-size: 13px; line-height: 20px; overflow-x: auto; }
+.tile pre { flex: 1; margin-top: 16px; padding: 14px 16px; border-radius: 8px; background: var(--bg); font-size: 13px; line-height: 20px; overflow-x: auto; }
 .tile.big { grid-column: span 2; background: var(--tint); border-color: transparent; }
 .tile.full { grid-column: 1 / -1; background: var(--tint); border-color: transparent; }
 .tile code, .spec code { font-size: .9em; }
 @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } .tile.big { grid-column: auto; } .sec { padding-top: 56px; } .sec > h2, .say h2, .specs > h2 { font-size: 30px; line-height: 36px; } }
+@media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } .tile.big { grid-column: auto; } .tile pre { font-size: 12px; } .spec a { display: inline-block; padding: 12px 0; margin: -12px 0; } .sec { padding-top: 56px; } .sec > h2, .say h2, .specs > h2 { font-size: 30px; line-height: 36px; } }
 
 /* install */
 .install { position: relative; max-width: 560px; margin: 0 auto; border-radius: 14px; background: #0c1f47; color: #dfe8f7; text-align: left; }
@@ -145,3 +151,5 @@ footer { padding: 72px 0 0; overflow: hidden; color: var(--sub); font-size: 13px
 .word-band.live .word-canvas { display: block; }
 @media (max-width: 700px) { .story { grid-template-columns: 1fr; gap: 24px; padding: 0 24px 48px; } .story img { width: 72px; height: 72px; } .dir { grid-template-columns: repeat(2, 1fr); padding-inline: 24px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* fingers, at any width */
+@media (pointer: coarse) { .link, .get, .tabs button, .mode button { min-height: 44px; padding-top: 12px; padding-bottom: 12px; } .brand { min-height: 44px; } }

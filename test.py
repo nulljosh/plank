@@ -375,7 +375,7 @@ if wrong:
 import html
 page = open("site/index.html").read()
 src = html.unescape(re.search(r'id="badSrc"[^>]*>(.*?)</pre>', page, re.S).group(1))
-want = "".join(f"{n}: {html.unescape(said)}\n" for n, said in re.findall(r"<li><i>(\d+)</i><span>(.*?)</span></li>", page))
+want = "".join(f"{n}: {html.unescape(said)}\n" for n, said in re.findall(r"<li [^>]*><i>(\d+)</i><span>(.*?)</span></li>", page))
 got = subprocess.run([selfc, "emit", "/dev/stdin"], input=src, capture_output=True, text=True).stderr.replace("/dev/stdin:", "")
 marked = re.search(r'data-bad="([\d ]*)"', page).group(1).split()
 ok = got == want and marked == [line.split(":")[0] for line in got.splitlines()]
