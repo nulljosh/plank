@@ -47,7 +47,7 @@ h1 { font: 600 clamp(34px, 6vw, 48px)/1.08 var(--display); letter-spacing: -.028
 <h1>How fast is Plank?</h1>
 <p class="sub">Five small programs, written the same way in five languages. Shorter is better.</p>
 <section class="race"><h2>Calling functions</h2><p>fib(35), which is 30 million calls and nothing else.</p>
-<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.pk">Plank</a><i style="--w: 2.3%"></i><b>0.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.c">C</a><i style="--w: 2.3%"></i><b>0.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.swift">Swift</a><i style="--w: 4.6%"></i><b>0.06<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.rb">Ruby</a><i style="--w: 78.1%"></i><b>0.97<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.py">Python</a><i style="--w: 100.0%"></i><b>1.24<small> s</small></b></li></ol>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.c">C</a><i style="--w: 2.4%"></i><b>0.03<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.pk">Plank</a><i style="--w: 2.4%"></i><b>0.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.swift">Swift</a><i style="--w: 4.6%"></i><b>0.06<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.rb">Ruby</a><i style="--w: 79.1%"></i><b>0.94<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/fib.py">Python</a><i style="--w: 100.0%"></i><b>1.19<small> s</small></b></li></ol>
 <details><summary>The Plank program</summary><pre># fib(35), about 30 million calls.
 fn fib(n: int) -&gt; int {
   if n &lt; 2 { return n }
@@ -58,7 +58,7 @@ fn main() {
   print(fib(35))
 }</pre></details></section>
 <section class="race"><h2>Arithmetic</h2><p>490,000 points of the Mandelbrot set, up to 200 steps each.</p>
-<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.pk">Plank</a><i style="--w: 2.8%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.swift">Swift</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.c">C</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.py">Python</a><i style="--w: 82.5%"></i><b>2.10<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.rb">Ruby</a><i style="--w: 100.0%"></i><b>2.55<small> s</small></b></li></ol>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.c">C</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.pk">Plank</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.swift">Swift</a><i style="--w: 2.9%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.py">Python</a><i style="--w: 82.1%"></i><b>2.03<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/mandel.rb">Ruby</a><i style="--w: 100.0%"></i><b>2.47<small> s</small></b></li></ol>
 <details><summary>The Plank program</summary><pre># How many points of a 700 by 700 picture are inside the Mandelbrot set: nothing but arithmetic.
 fn inside(cr: float, ci: float) -&gt; bool {
   var r = 0.0
@@ -86,7 +86,7 @@ fn main() {
   print(n)
 }</pre></details></section>
 <section class="race"><h2>A dict of numbers</h2><p>Two million numbers counted into 50,000 keys. C has no dict, so it sits this one out.</p>
-<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/count.pk">Plank</a><i style="--w: 6.4%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.swift">Swift</a><i style="--w: 12.4%"></i><b>0.14<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.rb">Ruby</a><i style="--w: 52.5%"></i><b>0.58<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.py">Python</a><i style="--w: 100.0%"></i><b>1.11<small> s</small></b></li></ol>
+<ol class="bars"><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/count.pk">Plank</a><i style="--w: 3.8%"></i><b>0.04<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.swift">Swift</a><i style="--w: 12.9%"></i><b>0.12<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.rb">Ruby</a><i style="--w: 51.8%"></i><b>0.48<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/count.py">Python</a><i style="--w: 100.0%"></i><b>0.93<small> s</small></b></li></ol>
 <details><summary>The Plank program</summary><pre># Count two million numbers into a dict of 50,000 keys.
 fn main() {
   let seen: [int: int] = [:]
@@ -99,7 +99,7 @@ fn main() {
   print(len(seen), seen[7])
 }</pre></details></section>
 <section class="race"><h2>Text</h2><p>Build a text of 400,000 words, split it, put each in capitals and count it.</p>
-<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.swift">Swift</a><i style="--w: 53.2%"></i><b>0.31<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/words.pk">Plank</a><i style="--w: 58.3%"></i><b>0.34<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.py">Python</a><i style="--w: 60.0%"></i><b>0.35<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.rb">Ruby</a><i style="--w: 100.0%"></i><b>0.58<small> s</small></b></li></ol>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.swift">Swift</a><i style="--w: 56.5%"></i><b>0.29<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/words.pk">Plank</a><i style="--w: 61.1%"></i><b>0.32<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.py">Python</a><i style="--w: 63.2%"></i><b>0.33<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/words.rb">Ruby</a><i style="--w: 100.0%"></i><b>0.52<small> s</small></b></li></ol>
 <details><summary>The Plank program</summary><pre># Build a text of 400,000 words, split it, and count each word: strings and the memory they take.
 fn main() {
   let parts: [str] = []
@@ -117,7 +117,7 @@ fn main() {
   print(len(text), len(seen), seen["W7"])
 }</pre></details></section>
 <section class="race"><h2>Sorting</h2><p>300,000 people by age and then number, with a function that compares two.</p>
-<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.c">C</a><i style="--w: 6.2%"></i><b>0.07<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.swift">Swift</a><i style="--w: 6.5%"></i><b>0.07<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.pk">Plank</a><i style="--w: 13.5%"></i><b>0.15<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.rb">Ruby</a><i style="--w: 82.7%"></i><b>0.95<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.py">Python</a><i style="--w: 100.0%"></i><b>1.14<small> s</small></b></li></ol>
+<ol class="bars"><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.c">C</a><i style="--w: 6.1%"></i><b>0.06<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.swift">Swift</a><i style="--w: 6.7%"></i><b>0.07<small> s</small></b></li><li class="mine"><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.pk">Plank</a><i style="--w: 14.1%"></i><b>0.14<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.rb">Ruby</a><i style="--w: 86.1%"></i><b>0.86<small> s</small></b></li><li><a href="https://github.com/nulljosh/plank/blob/main/bench/sort.py">Python</a><i style="--w: 100.0%"></i><b>1.00<small> s</small></b></li></ol>
 <details><summary>The Plank program</summary><pre># Sort 300,000 people by age, then by number, with a function that compares two of them.
 struct Person {
   number: int

@@ -55,7 +55,7 @@ Writing a code generator for every processor is the part of a compiler that take
 
 <!-- index: speed; Fibonacci numbers > timed in five languages -->
 
-The same two programs, written the same way in five languages, are in the `bench/` folder. One is the `fib` from Chapter 4, which is nothing but function calls. The other puts two million numbers into a dict and counts them. Figure 13-2 has the times from a 2017 iMac with an Intel Core i5. Each is the best of five runs of the whole program, from start to exit.
+Five small programs, written the same way in five languages, are in the `bench/` folder, and plank.jaybulb.com/bench has the times of all of them. Two are in Figure 13-2. One is the `fib` from Chapter 4, which is nothing but function calls. The other puts two million numbers into a dict and counts them. The times are from a 2017 iMac with an Intel Core i5. Each is the best of five runs of the whole program, from start to exit.
 
 ![Seconds to run each program; shorter is better. The compiled languages are timed as finished programs, without the time to compile them.](art/bench.svg)
 
@@ -63,7 +63,7 @@ On `fib`, Plank and C land in the same place, and the gap between them is smalle
 
 The dict test is kinder to them, since their dicts are written in C and most of the work happens there. C sits it out because it has no dict of its own.
 
-Two small programs do not describe a language. They do tell you that a loop over a few million things is not worth worrying about. Run `python3 bench/run.py` to get the numbers for your machine, and distrust any chart, this one included, that you cannot rerun.
+Small programs do not describe a language. They do tell you that a loop over a few million things is not worth worrying about. Run `python3 bench/run.py` to get the numbers for your machine, and distrust any chart, this one included, that you cannot rerun.
 
 ## Where to go next
 
