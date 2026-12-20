@@ -78,6 +78,16 @@ FAIL mean
 
 The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
 
+## Tasks
+
+```
+let sizes = parallel(photos, shrink)      # map, on every core
+let t = spawn(fn() => search(books))      # meanwhile
+print(t.wait())
+```
+
+Tasks work on copies and share nothing, so there are no locks and no data races. `Channel<T>` carries values between them. If every task ends up waiting, Plank stops with the line that waits instead of hanging.
+
 ## Learn
 
 - **[The Plank Book](book/)**: fourteen chapters, from hello world to how the compiler works. Every program in it is compiled and checked by the test suite.

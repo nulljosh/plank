@@ -58,7 +58,7 @@ Functions and structs can be declared in any order. A function with a return typ
 | `float` | 64-bit double | `3.14`, `2.0`, `1.5e3` |
 | `bool` | 1 bit | `true`, `false` |
 | `[T]` | list of any type, shared | `[1, 2, 3]`, `["a"]`, `[[1], [2, 3]]` |
-| `[K: V]` | dict, int or str keys, shared | `["a": 1]`, `[1: "one"]`, `[:]` |
+| `[K: V]` | dict, shared | `["a": 1]`, `[(3, 4): "knight"]`, `[:]` |
 | `T?` | a `T` or `nil` | `nil`, or any `T` |
 | `fn(A, B) -> R` | a function or closure | `fn(x: int) => x * 2`, `double` |
 | `(A, B)` | a tuple, two or more values of any types | `(1, "one")`, `("ada", 36, true)` |
@@ -146,7 +146,7 @@ Lists are shared, like Python's: pass one to a function and the function sees an
 
 ## Dicts
 
-A dict maps int or str keys to values of one type, and remembers the order keys went in, like Python's.
+A dict maps keys of one type to values of one type, and remembers the order keys went in, like Python's. A key can be anything `==` can compare: tuples, structs, enums, lists, optionals. Not functions, channels or tasks. Two keys are the same when they are equal. A dict keeps its own copy of a key that could change, so changing the struct you put in changes nothing in the dict.
 
 ```
 let ages = ["ada": 36, "linus": 28]
@@ -168,7 +168,7 @@ Reading a key that is not there stops the program and names the key; use `in` or
 
 ## Sets
 
-`Set<T>` holds each int or str once, in the order it first arrived. It is written in Plank itself and compiled in when a program mentions it.
+`Set<T>` holds each value once, whatever could be a dict's key, in the order it first arrived. It is written in Plank itself and compiled in when a program mentions it.
 
 ```
 let a = set_of([3, 1, 2, 3])     # Set[3, 1, 2]
@@ -283,6 +283,28 @@ fn make_counter() -> fn() -> int {
 Lists also have `first()` and `last()` (a `T?`, `nil` when empty), `index_of(x)` (an `int?`), `insert(i, x)`, `remove_at(i)`, `reverse()` in place and `reversed()` as a copy, `sum()` for numbers, and `min()` and `max()` for numbers and strings, a `T?`.
 
 Lists take functions: `xs.map(fn(x) => x * 2)`, `xs.filter(fn(x) => x > 0)`, `xs.reduce(0, fn(acc, x) => acc + x)`. `xs.sort()` sorts ints, floats and strings in place and `xs.sorted()` returns a sorted copy; both take `by: fn(a, b) => a.age < b.age` for anything else, where the function says whether `a` goes first. Sorting is stable.
+
+A function that returns an optional is `fn(int) -> int?`. A function that may itself be `nil` is `(fn(int) -> int)?`.
+
+## Tasks
+
+```
+let t = spawn(fn() => fib(40))             # runs while the program goes on
+print(t.wait())                            # what it returned
+let sizes = parallel(urls, fn(u) => len(http("GET", u, "", [])))   # map, on every core, in order
+
+let found = Channel<str>()                 # Channel<str>(10) makes send() wait while 10 are waiting
+found.send("a")
+found.close()
+for word in found { ... }                  # until it is closed and empty
+found.receive()                            # a str?, nil once it is closed and empty
+```
+
+`spawn` takes a function with no parameters and gives a `Task<T>`. Tasks share no memory. A task gets a copy of every variable its function uses, `wait()` gives a copy of what it returned, and `send` sends a copy. A copy keeps its shape: one struct in two places is still one struct. Channels and tasks are the exception, both sides hold the same one. Changing an outside variable inside `spawn(fn() ...)` or `parallel(xs, fn(x) ...)` does not compile, since nobody would see it.
+
+An error in a task stops that task. `wait()` throws it again, with the line it came from. An error nobody waited for is printed when the program ends, which then exits 1; `t.ignore()` turns that off for one task. `main` ending does not end the others: the program is over when every task is done, or when those left are waiting for something that can never come. `exit()` ends it at once.
+
+When `main` waits and no task is left that could wake it, that is an error at the line that waits, not a hang. `cores()` is how many tasks can truly run at once. More than that take turns, and past 1,000 `spawn` waits for one to end.
 
 ## Operators
 

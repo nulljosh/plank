@@ -70,7 +70,7 @@ def check_one(job):
     path, i, kind, name, body, files, want = job
     # a scratch folder per program, so files it writes vanish; lib/ is linked in so `import "lib/ai.pk"` resolves
     d = tempfile.mkdtemp()
-    plank = os.path.join(ROOT, "plank")
+    plank = os.path.abspath(os.environ.get("PLANK") or os.path.join(ROOT, "plank"))  # tasks need the one compiler/ makes
     where = f"{path} block {i + 1}"
     try:
         os.symlink(os.path.join(ROOT, "lib"), os.path.join(d, "lib"))

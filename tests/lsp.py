@@ -86,6 +86,8 @@ def main(plank):
     offers = lambda text: {x["label"] for x in e.at("completion", shop, text)}
     assert offers(use("some[0].|")) == {"x", "twice"} and offers(use("print(some[0].|)")) == {"x", "twice"}
     assert {"append", "map"} <= offers(use("some.|")) and {"some", "make", "P", "print", "while"} <= offers(use("let z = |"))
+    assert offers(use("let c = Channel<int>()\n  c.|")) == {"send", "receive", "close"} and offers(use("let t = spawn(fn() => 1)\n  t.|")) == {"wait", "ignore"}
+    assert "spawn(fn() => ...) -> Task<T>" in hover(use("spa|wn(fn() => 1)"))
     assert offers(use("let z = 0..|")) == set() and "twice" in offers(tidy.replace("self.x", "self.|").replace("USE", "print(1)"))
 
     # nothing is offered that the compiler does not have

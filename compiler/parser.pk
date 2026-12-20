@@ -450,6 +450,14 @@ struct Parser {
     return args.join(", ")
   }
 
+  fn maybe_fn(ty: str) -> str {
+    if self.sees("?") {
+      self.take()
+      return opt(ty)
+    }
+    return ty
+  }
+
   fn type_() -> str {
     if self.sees("(") {
       let line = self.take().line
@@ -459,6 +467,9 @@ struct Parser {
         parts.append(self.type_())
       }
       self.expect(")")
+      if len(parts) == 1 and parts[0].starts_with("fn(") {  # (fn() -> int)? may be nil itself
+        return self.maybe_fn(parts[0])
+      }
       if len(parts) < 2 {
         throw "\(line): a tuple type has at least two parts: (int, str)"
       }
@@ -480,7 +491,7 @@ struct Parser {
         self.take()
         ret = self.type_()
       }
-      return self.optional("fn(" + params.join(", ") + ") -> " + ret)
+      return self.maybe_fn(fn_type(params, ret))
     }
     if self.sees("[") {
       self.take()

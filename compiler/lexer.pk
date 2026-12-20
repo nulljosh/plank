@@ -146,6 +146,7 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
   var pos = 0
   var line = first
   var depth = 0
+  let blocks: [int] = []  # how deep in brackets each open { } began
   var docs = none()  # the comment lines just above
   var bare = true  # whether this line has had a token yet
   while pos < n {
@@ -258,11 +259,15 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
         throw "\(line): unexpected character \(c)"
       }
     }
-    if op == "(" or op == "[" {
-      depth += 1
-    }
-    if op == ")" or op == "]" {
-      depth -= 1
+    match op {
+      "(", "[" { depth += 1 }
+      ")", "]" { depth -= 1 }
+      "{" {  # inside ( ) and [ ] a newline means nothing, but a { } in there is a block of lines again
+        blocks.append(depth)
+        depth = 0
+      }
+      "}" { depth = if len(blocks) > 0 { blocks.pop() } else { 0 } }
+      else { }
     }
     toks.append(Tok(op, op, line))
     pos += len(op)

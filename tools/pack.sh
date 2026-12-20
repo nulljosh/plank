@@ -24,7 +24,7 @@ cat >"$dir/Makefile" <<'MAKE'
 # make, then make install. Needs clang 15 or newer, which Plank also uses to build your programs.
 PREFIX ?= /usr/local
 plank: plank.ll runtime.c
-	clang -O2 -w plank.ll runtime.c -o plank -lm
+	clang -O2 -w -pthread -DPK_ALONE plank.ll runtime.c -o plank -lm
 install: plank
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
 	cp plank $(DESTDIR)$(PREFIX)/bin/plank

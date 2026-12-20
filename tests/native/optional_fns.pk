@@ -1,0 +1,40 @@
+# a function that may return nil, and a function that may be nil, are two things
+fn half(n: int) -> int? {
+  if n % 2 == 1 {
+    return nil
+  }
+  return n / 2
+}
+
+struct Button {
+  name: str
+  click: (fn() -> int)? = nil
+}
+
+fn first<T>(xs: [T]) -> T? {
+  return if len(xs) > 0 { xs[0] } else { nil }
+}
+
+fn all(xs: [int], f: fn(int) -> int?) -> [int] {
+  let out: [int] = []
+  for x in xs {
+    if let y = f(x) {
+      out.append(y)
+    }
+  }
+  return out
+}
+
+fn main() {
+  let h = half
+  assert(h(4)! == 2 and h(3) == nil, "as a value")
+  assert(all([1, 2, 3, 4], half) == [1, 2] and all([1, 2], fn(n) => half(n)) == [1], "passed on")
+  let quiet = Button("quiet")
+  let loud = Button("loud", click: fn() => 7)
+  assert(quiet.click == nil and loud.click!() == 7, "a field")
+  let fns = [fn() => 1, fn() => 2]
+  assert(fns.first()!() == 1 and first(fns)!() == 1, "first")
+  let named = ["a": fn() => 5]
+  assert(named.get("b") == nil and named.get("a")!() == 5, "get")
+  print("ok")
+}
