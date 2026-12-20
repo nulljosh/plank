@@ -29,6 +29,16 @@ There are two compilers that do the same job. `plank.py` is the first, one file,
 | `tools/gen-demo.py`, `site/demo.js` | The generator reads every example, its `.out`, and `plank emit` output into `demo.js`. `test.py` fails if `demo.js` is stale, so the landing can never show output the compiler did not produce. |
 | `roadmap.md`, `MONEY.md`, `CLAUDE.md` | What is next, what it earns (nothing, on purpose), and notes for the agent. |
 
+## Every mistake in one run
+
+Only `compiler/` does this; `plank.py` stops at the first. There is no second pass: `codegen.pk` checks types as it writes, so it notes a mistake and goes on.
+
+- `stmt` catches what a statement throws, puts the scopes and loops back as they were, and calls `carry_on`, which declares what the statement would have and still looks inside its blocks.
+- A name whose own line is broken has the type `?`. Reading it throws an empty message, which `wrong` does not note.
+- A function or type that did not compile goes in `broken`, and `follows` drops any complaint that names one.
+- In the parser, `program_past` steps over a piece that does not parse, to the next line that starts another.
+- `report` in `build.pk` sorts what was noted, drops repeats and stops at 20.
+
 ## The pipeline
 
 Source goes through four steps, each a plain function or class:

@@ -1,6 +1,6 @@
 # Plank handoff (2026-12-19)
 
-5.0.0 is the finish line the loop was for: the `plank` you install is written in Plank and needs only clang.
+The loop now runs to 10. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake (see ARCHITECTURE.md).
 
 ## How it fits together
 
@@ -18,4 +18,10 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Next
 
-Nothing in `roadmap.md` past 5 has started, and nothing there should until something real needs it. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+7: a language server (`plank lsp`) on `emit`'s list of errors, then a VS Code extension. Then 8, 9 and 10 in `roadmap.md`. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+
+## Restart prompt
+
+```
+/loop towards version 10.
+```

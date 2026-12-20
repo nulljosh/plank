@@ -4,7 +4,7 @@ Everything the compiler accepts, in one page.
 
 ## Program
 
-A program is a list of functions, structs and enums, and any number of `import "other.pk"` lines, which pull in everything another file defines. Paths are relative to the importing file, and a file is only read once however many times it is imported. Errors and runtime messages name the file they come from.
+A program is a list of functions, structs and enums, and any number of `import "other.pk"` lines, which pull in everything another file defines. Paths are relative to the importing file, and a file is only read once however many times it is imported. Errors and runtime messages name the file they come from. One run lists every mistake, in the order of the file and up to 20, and what only follows from another mistake is left out. A mistake in the syntax hides the rest of its function, struct or enum.
 
 `import "lib/shapes.pk" as shapes` keeps the file's names under its own name instead: `shapes.area_of(k)`, `shapes.Shape("box", shapes.Kind.square(3.0))`, a type written `shapes.Shape`, and `shapes.area_of` as a value. Inside the module nothing changes; it refers to its own names plainly. Two files can then both define `parse`.
 

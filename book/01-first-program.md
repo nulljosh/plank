@@ -91,6 +91,16 @@ hello.pk:2: int + str: types must match, use str()
 
 Every error in Plank names the file and the line. Most of them also tell you what to do next. Read them; they were written to be read.
 
+Plank does not stop at the first one. Put three mistakes in a program and one run shows three lines:
+
+```
+shop.pk:4: int + str: types must match, use str()
+shop.pk:9: unknown variable 'totl'
+shop.pk:12: Item has no field 'cost', it has name, price
+```
+
+Each mistake is told once. If `totl` is used five more times, or `let x = ` something broken is followed by ten uses of `x`, you still see one line for it, so the list is as long as the work you have to do.
+
 ## Summary
 
 You wrote, ran and built your first Plank program, and saw the road it takes from text to a native binary. You met `print`, comments and the REPL, and you saw that Plank's errors name the file and line and usually say what to do. Next you will give values names.

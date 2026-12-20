@@ -69,6 +69,7 @@ struct Frame {
   has_try: bool = false
   tries: int = 0
   binds: [str: str] = [:]
+  failed: bool = false
 }
 
 # what the arguments of a generic call say its type parameters are. The arguments come back already computed
@@ -334,6 +335,8 @@ struct Gen {
   globals: [str] = []
   cfns: [str: str] = [:]
   made: [str: bool] = [:]
+  errors: [str] = []
+  broken: [str: bool] = [:]
   out: [str] = []
   f: Frame = Frame()
   count: int = 0
@@ -595,7 +598,7 @@ struct Gen {
   }
 
   # -- variables
-  fn find(name: str) -> Var? {
+  fn in_scope(name: str) -> Var? {
     for scope in self.f.scopes.reversed() {
       if name in scope {
         return scope[name]
@@ -604,10 +607,19 @@ struct Gen {
     return nil
   }
 
+  fn find(name: str) -> Var? {
+    let v = self.in_scope(name)
+    if v != nil and v!.ty == "?" {
+      throw ""  # its own line is wrong, and that has been said
+    }
+    return v
+  }
+
   fn lookup(name: str, line: int) -> Var {
     if let v = self.find(name) {
       return v
     }
+    self.f.scopes[0][name] = Var("", "?", true)  # once is enough
     throw "\(line): unknown variable '\(name)'"
   }
 
@@ -633,16 +645,117 @@ struct Gen {
     self.f.scopes.pop()
   }
 
+  # -- mistakes
+  # A statement that does not compile is noted and the next one goes on, so one run shows everything. What it would
+  # have declared gets the type "?", and reading that throws "", which is not noted: one mistake, one message
+  fn wrong(err: str) {
+    if err == "" or (len(self.errors) > 0 and (not err.matches("^[0-9]+:") or self.follows(err))) {
+      return
+    }
+    self.errors.append(err)
+  }
+
+  # is this only because a function or a type it names did not compile?
+  fn follows(err: str) -> bool {
+    for name in self.broken {
+      if err.matches("[^A-Za-z0-9_]\(name)([^A-Za-z0-9_]|$)") {
+        return true
+      }
+    }
+    return false
+  }
+
+  # after a statement failed: declare what it would have, and still look inside its blocks
+  fn carry_on(x: Ast) {
+    let k = x.kids
+    match x.kind {
+      "Let" {
+        var ty = "?"
+        if k[1].kind == "s" {
+          try {
+            self.known(self.real(k[1].text), x.line)
+            ty = self.real(k[1].text)
+          } catch err {
+          }
+        }
+        self.pretend(k[0].text, ty, k[3].text == "true")
+      }
+      "LetTuple" {
+        for n in k[0].kids {
+          self.pretend(n.text, "?", true)
+        }
+      }
+      "If" {
+        self.inside_of([], k[1].kids, false)
+        self.inside_of([], k[2].kids, false)
+      }
+      "IfLet" {
+        self.inside_of([k[0].text], k[2].kids, false)
+        self.inside_of([], k[3].kids, false)
+      }
+      "Match" {
+        for a in k[1].kids {
+          let names = none()
+          for p in a.kids[0].kids {
+            if p.kind == "<" {
+              for n in p.kids[1].kids {
+                names.append(n.text)
+              }
+            }
+          }
+          self.inside_of(names, a.kids[1].kids, false)
+        }
+        if k[2].kind == "[" {
+          self.inside_of([], k[2].kids, false)
+        }
+      }
+      "While" { self.inside_of([], k[1].kids, true) }
+      "WhileLet" { self.inside_of([k[0].text], k[2].kids, true) }
+      "For" { self.inside_of([k[0].text], k[3].kids, true) }
+      "ForIn" { self.inside_of(if k[3].kind == "s" { [k[0].text, k[3].text] } else { [k[0].text] }, k[2].kids, true) }
+      else { }
+    }
+  }
+
+  fn pretend(name: str, ty: str, mutable: bool) {
+    let scope = self.f.scopes[-1]
+    if not (name in scope) {
+      scope[name] = Var("", ty, mutable)
+    }
+  }
+
+  fn inside_of(names: [str], body: [Ast], loops: bool) {
+    self.open()
+    for n in names {
+      self.pretend(n, "?", true)
+    }
+    if loops {
+      self.f.loops.append(Loop("", "", self.f.tries))
+    }
+    self.f.live = true
+    self.stmts(body)
+    if loops {
+      self.f.loops.pop()
+    }
+    self.close()
+  }
+
   # -- program
   fn program(prog: Program) -> str {
     self.modules = prog.modules
+    self.errors = prog.errors
+    self.broken = prog.broken
+    let items: [Item] = []
     for t in prog.items {
       if t.a.kind == "Fn" {
+        items.append(t)
         continue
       }
       if t.key in self.structs or t.key in self.enums or t.key in self.generics {
-        throw "\(t.a.line): type '\(t.key)' defined twice"
+        self.wrong("\(t.a.line): type '\(t.key)' defined twice")
+        continue
       }
+      items.append(t)
       if len(tparams_of(t.a)) > 0 {
         self.generics[t.key] = t
       } else if t.a.kind == "Struct" {
@@ -651,21 +764,34 @@ struct Gen {
         self.enums[t.key] = Cases([], [])
       }
     }
-    for t in prog.items {
-      if t.a.kind == "Fn" {
-        self.sign(t)
-      } else if len(tparams_of(t.a)) == 0 {
-        self.fill(t)
+    for t in items {
+      try {
+        if t.a.kind == "Fn" {
+          self.sign(t)
+        } else if len(tparams_of(t.a)) == 0 {
+          self.fill(t)
+        }
+      } catch err {
+        self.wrong(err)
+        self.broken[t.key] = true
       }
     }
     let main = self.fns.get("main")
     if main == nil or len(main!.names) > 0 or main!.ret != "void" {
-      throw "1: need a `fn main()` with no parameters and no return type"
+      self.wrong("1: need a `fn main()` with no parameters and no return type")
     }
     var i = 0
     while i < len(self.jobs) {  # compiling one can ask for more, a Stack<int> it is the first to use
-      self.function(self.jobs[i])
+      try {
+        self.function(self.jobs[i])
+      } catch err {
+        self.f = Frame()
+        self.wrong(err)
+      }
       i += 1
+    }
+    if len(self.errors) > 0 {
+      return ""
     }
     self.cfns["pk_set_args"] = "declare void @pk_set_args(i32, ptr)"
     self.out.append("define i32 @main(i32 %argc, ptr %argv) {\n  call void @pk_set_args(i32 %argc, ptr %argv)\n  call void @\"pk.main\"()\n  ret i32 0\n}\n")
@@ -756,7 +882,13 @@ struct Gen {
       }
     }
     for m in t.a.kids[if t.a.kind == "Struct" { 3 } else { 2 }].kids {
-      self.sign(Item(m, t.key + "." + m.kids[0].text, t.binds, t.key))
+      let name = m.kids[0].text
+      try {
+        self.sign(Item(m, t.key + "." + name, t.binds, t.key))
+      } catch err {
+        self.wrong(err)
+        self.broken[name] = true
+      }
     }
   }
 
@@ -831,7 +963,7 @@ struct Gen {
     }
     self.stmts(body.kids)
     if self.f.live {
-      if sg.ret != "void" {
+      if sg.ret != "void" and not self.f.failed {
         throw "\(f.line): function '\(f.kids[0].text)' can reach its end without returning"
       }
       self.stop("ret void")
@@ -1050,6 +1182,29 @@ struct Gen {
   }
 
   fn stmt(x: Ast) {
+    let f = self.f
+    let scopes = len(f.scopes)
+    let loops = len(f.loops)
+    let tries = f.tries
+    try {
+      self.compile(x)
+    } catch err {
+      self.wrong(err)
+      self.f = f
+      while len(f.scopes) > scopes {
+        f.scopes.pop()
+      }
+      while len(f.loops) > loops {
+        f.loops.pop()
+      }
+      f.tries = tries
+      f.failed = true
+      self.carry_on(x)
+      f.live = true
+    }
+  }
+
+  fn compile(x: Ast) {
     let k = x.kids
     match x.kind {
       "Let" { self.let_stmt(x) }
@@ -2123,11 +2278,11 @@ struct Gen {
     } else if len(wants) > 0 {
       ret = wants[-1]
     }
-    let free = free_names(e).filter(fn(n) => self.find(n) != nil)
+    let free = free_names(e).filter(fn(n) => self.in_scope(n) != nil)
     let env = self.call_c("pk_alloc", "str", [self.num(8 * max(len(free), 1))])
     let outer: [str: Var] = [:]
     for i, n in free {
-      let v = self.find(n)!
+      let v = self.in_scope(n)!
       self.store(Val(v.ptr, "str"), self.word(env.v, i))
       outer[n] = v
     }
@@ -2150,9 +2305,12 @@ struct Gen {
       self.declare(n, Val("%a\(i)", types[i]), false, e.line)
     }
     self.stmts(e.kids[2].kids)
+    if self.f.failed and self.f.ret == "_" {
+      throw ""  # what it returns is anyone's guess
+    }
     ret = if self.f.ret == "_" { "void" } else { self.f.ret }
     if self.f.live {
-      if ret != "void" {
+      if ret != "void" and not self.f.failed {
         throw "\(e.line): this fn returns \(ret) but can reach its end without returning"
       }
       self.stop("ret void")
