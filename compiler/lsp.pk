@@ -1,0 +1,719 @@
+# plank lsp: what an editor talks to. It reads one JSON message at a time on standard input, the Language Server Protocol,
+# and answers on standard output: every mistake as you type, what a name is, where it comes from, what could come next,
+# the outline, and plank fmt. All it knows it gets by compiling what is in the editor, which takes milliseconds.
+import "fmt.pk"
+
+import "build.pk"
+
+extern fn pk_message_read() -> str
+
+extern fn pk_message_write(text: str)
+
+extern fn pk_unpercent(text: str) -> str
+
+# something with a name: a function, a type, or a part of one. kind is the protocol's number for it
+struct Thing {
+  name: str
+  kind: int
+  owner: str
+  path: str
+  line: int
+  end: int
+  sig: str
+}
+
+# a program as of its last edit
+struct World {
+  path: str
+  lines: [str]
+  prog: Program
+  seen: [Seen]
+  things: [Thing]
+}
+
+# the word under the cursor, from column a to column b of its line
+struct Spot {
+  line: int
+  a: int
+  b: int
+  word: str
+  row: [str]
+}
+
+# -- JSON
+fn jstr(text: str) -> Json {
+  return Json.string(text)
+}
+
+fn jint(n: int) -> Json {
+  return Json.number(float(n))
+}
+
+fn no_json() -> [Json] {
+  let xs: [Json] = []
+  return xs
+}
+
+# j.a.b.c, or nil when any of them is not there
+fn dig(j: Json, path: [str]) -> Json? {
+  var at = j
+  for key in path {
+    match at {
+      .object(fields) {
+        if not (key in fields) {
+          return nil
+        }
+        at = fields[key]
+      }
+      else { return nil }
+    }
+  }
+  return at
+}
+
+fn dig_str(j: Json, path: [str]) -> str {
+  if let found = dig(j, path) {
+    match found {
+      .string(s) { return s }
+      else { }
+    }
+  }
+  return ""
+}
+
+fn dig_int(j: Json, path: [str]) -> int {
+  if let found = dig(j, path) {
+    match found {
+      .number(n) { return int(n) }
+      else { }
+    }
+  }
+  return 0
+}
+
+# -- places. The protocol counts lines from 0, and columns in UTF-16, where an emoji is two
+fn wide(c: str) -> int {
+  return if strlen(c) == 4 { 2 } else { 1 }
+}
+
+fn to_utf16(row: [str], col: int) -> int {
+  var n = 0
+  for c in row[..max(col, 0)] {
+    n += wide(c)
+  }
+  return n
+}
+
+fn from_utf16(row: [str], units: int) -> int {
+  var n = 0
+  for i, c in row {
+    if n >= units {
+      return i
+    }
+    n += wide(c)
+  }
+  return len(row)
+}
+
+fn place(line: int, col: int) -> Json {
+  return Json.object(["line": jint(max(line, 0)), "character": jint(col)])
+}
+
+fn stretch(line: int, row: [str], a: int, b: int) -> Json {
+  return Json.object(["start": place(line, to_utf16(row, a)), "end": place(line, to_utf16(row, b))])
+}
+
+fn path_of(uri: str) -> str {
+  return pk_unpercent(if uri.starts_with("file://") { uri[7..] } else { uri })
+}
+
+fn uri_of(path: str) -> str {
+  return "file://" + url_encode(path).replace("%2F", "/")
+}
+
+fn row_of(lines: [str], n: int) -> [str] {
+  return if n >= 0 and n < len(lines) { lines[n].chars() } else { none() }
+}
+
+# where a whole word first stands in a line, or nil
+fn word_in(row: [str], word: str) -> int? {
+  let w = word.chars()
+  for i in 0..len(row) - len(w) + 1 {
+    if row[i] == w[0] and row[i..i + len(w)].join("") == word and not is_word(at(row, i + len(w))) and (i == 0 or not is_word(row[i - 1])) {
+      return i
+    }
+  }
+  return nil
+}
+
+# -- compiling what is in the editor
+fn look(path: str, src: str, open_files: [str: str]) -> World {
+  let prog = Program([path], offline: true)
+  for p in open_files {
+    prog.texts[p] = open_files[p]
+  }
+  prog.texts[path] = src
+  let gen = Gen(prog.files)
+  try {
+    load(prog, src)
+    gen.program(prog)
+  } catch err {
+    prog.errors.append(err)
+  }
+  return World(path, src.split("\n"), prog, gen.seen, things_in(prog))
+}
+
+fn things_in(prog: Program) -> [Thing] {
+  let out: [Thing] = []
+  let texts: [str: [str]] = [:]
+  for t in prog.items {
+    let (path, line) = locate(t.a.line, prog.files)
+    if not (path in texts) {
+      texts[path] = prog.texts.get(path, "").split("\n")
+    }
+    let lines = texts[path]
+    let k = t.a.kids
+    if t.a.kind == "Fn" {
+      if not k[0].text.ends_with("_tool") or word_in(row_of(lines, line - 1), k[0].text) != nil {
+        out.append(Thing(t.key, 12, "", path, line, last_line(t.a, prog), signature(lines, line)))
+      }
+      continue
+    }
+    let struct_ = t.a.kind == "Struct"
+    let end = last_line(t.a, prog)
+    out.append(Thing(t.key, if struct_ { 23 } else { 10 }, "", path, line, end, signature(lines, line)))
+    var from = line
+    for p in k[1].kids {
+      let name = p.kids[0].text
+      var sig = name
+      if struct_ {
+        sig = "\(name): \(p.kids[1].text)"
+      } else if len(p.kids[1].kids) > 0 {
+        sig = "\(name)(" + p.kids[1].kids.map(fn(v) => "\(v.kids[0].text): \(v.kids[1].text)").join(", ") + ")"
+      }
+      for n in from..end + 1 {
+        if word_in(row_of(lines, n - 1), name) != nil {
+          from = n
+          break
+        }
+      }
+      out.append(Thing(name, if struct_ { 8 } else { 22 }, t.key, path, from, from, sig))
+    }
+    for m in k[if struct_ { 3 } else { 2 }].kids {
+      let (_, at) = locate(m.line, prog.files)
+      out.append(Thing(m.kids[0].text, 6, t.key, path, at, last_line(m, prog), signature(lines, at)))
+    }
+  }
+  return out
+}
+
+fn last_line(a: Ast, prog: Program) -> int {
+  let end = max(a.line, if a.kind == "Fn" { a.kids[3].end } else { a.end })
+  let (_, n) = locate(end, prog.files)
+  return n
+}
+
+# the line something is declared on, without its brace
+fn signature(lines: [str], line: int) -> str {
+  if line < 1 or line > len(lines) {
+    return ""
+  }
+  let t = lines[line - 1].trim()
+  return (t.captures("^([^#]*[^ #{])[ ]*[{].*$") ?? [t, t])[1]
+}
+
+# the comment right above a line
+fn doc_above(prog: Program, path: str, line: int) -> str {
+  let lines = prog.texts.get(path, "").split("\n")
+  let out = none()
+  var n = line - 2
+  while n >= 0 and n < len(lines) and lines[n].trim().starts_with("#") {
+    out.insert(0, lines[n].trim()[1..].trim())
+    n -= 1
+  }
+  return out.join(" ")
+}
+
+# the first and last line of the function or type around a line, by what stands in the first column
+fn around(lines: [str], line: int) -> (int, int) {
+  var from = line
+  while from > 1 and not starts_piece(lines, from) {
+    from -= 1
+  }
+  var to = line + 1
+  while to <= len(lines) and not starts_piece(lines, to) {
+    to += 1
+  }
+  return (from, to - 1)
+}
+
+fn starts_piece(lines: [str], n: int) -> bool {
+  return n >= 1 and n <= len(lines) and lines[n - 1].matches("^(fn|tool|struct|enum|extern|import) ")
+}
+
+# -- mistakes
+fn complaints(w: World) -> Json {
+  let out = no_json()
+  let told: [str: bool] = [:]
+  for e in w.prog.errors {
+    if e in told or e.starts_with("1: need a `fn main()`") {  # a file made to be imported has none
+      continue
+    }
+    told[e] = true
+    let numbered = e.matches("^[0-9]+:")
+    let digits = if numbered { e.split(":")[0] } else { "1" }
+    let (path, real) = locate(int(digits), w.prog.files)
+    var n = real
+    var said = if numbered { e[len(digits) + 1..].trim() } else { e }
+    if path != w.path {
+      said = "\(path):\(n): \(said)"
+      n = 1
+      for i, l in w.lines {
+        if l.starts_with("import") and path.split("/")[-1] in l {
+          n = i + 1
+        }
+      }
+    }
+    n = min(max(n, 1), max(len(w.lines), 1))
+    let row = row_of(w.lines, n - 1)
+    var a = 0
+    while a < len(row) and row[a] in " \t" {
+      a += 1
+    }
+    var b = max(len(w.lines[n - 1].trim()) + a, a)
+    let named = said.captures("'([A-Za-z_][A-Za-z0-9_]*)'") ?? said.captures("([A-Za-z_][A-Za-z0-9_]*)\\(\\)")
+    if let name = named {
+      if let at = word_in(row, name[1]) {
+        a = at
+        b = at + len(name[1])
+      }
+    }
+    out.append(Json.object(["range": stretch(n - 1, row, a, b), "severity": jint(1), "source": jstr("plank"), "message": jstr(said)]))
+  }
+  return Json.array(out)
+}
+
+# -- what is under the cursor
+fn spot(w: World, line: int, units: int) -> Spot {
+  let row = row_of(w.lines, line)
+  var a = from_utf16(row, units)
+  var b = a
+  while a > 0 and is_word(row[a - 1]) {
+    a -= 1
+  }
+  while b < len(row) and is_word(row[b]) {
+    b += 1
+  }
+  return Spot(line, a, b, row[a..b].join(""), row)
+}
+
+# The type of what stands left of a dot: compile the program with a method there that nothing has, and read who the
+# compiler says does not have it, and that program, which may hold a type the half-typed one lost. A module answers "module name", an enum's own name "enum Name"
+fn receiver(w: World, p: Spot, open_files: [str: str]) -> (str, World) {
+  let lines = w.lines.map(fn(l) => l)
+  let call = if at(p.row, p.b) == "(" { "plank__here().plank__here" } else { "plank__here()" }
+  let rest = p.row[p.b..].join("")
+  lines[p.line] = p.row[..p.a].join("") + call + (if rest.matches("^ *[-+*/%]?=[^=]") { "" } else { rest })
+  let there = look(w.path, lines.join("\n"), open_files)
+  for e in there.prog.errors {
+    let said = e[len(e.split(":")[0]) + 1..].trim()
+    if let m = said.captures("^(.*) has no method plank__here[(][)]") {
+      return (m[1], there)
+    }
+    if said.starts_with("plank__here() is not a dict method") {
+      return ("dict", there)
+    }
+    if let m = said.captures("^module (.*) has nothing called plank__here") {
+      return ("module " + m[1], there)
+    }
+    if let m = said.captures("^(.*) has no case plank__here") {
+      return ("enum " + m[1], there)
+    }
+  }
+  if p.row[..p.a - 1].join("").matches("(^|[^A-Za-z0-9_])self$") {  # the method it is in did not get that far
+    let (from, _) = around(w.lines, p.line + 1)
+    if let m = w.lines[from - 1].captures("^(struct|enum) ([A-Za-z0-9_]+)") {
+      return (m[2], there)
+    }
+  }
+  return ("", there)
+}
+
+# the methods that come with strings, lists, dicts and sets
+fn methods_of(ty: str) -> [[str]] {
+  if ty == "str" {
+    return [
+      ["split", "split(by = whitespace) -> [str]", "The pieces between each `by`, or between runs of whitespace."],
+      ["trim", "trim() -> str", "Without the whitespace at both ends."],
+      ["upper", "upper() -> str", "ASCII letters in capitals."],
+      ["lower", "lower() -> str", "ASCII letters in lower case."],
+      ["replace", "replace(old, new) -> str", "Every `old` as `new`."],
+      ["find", "find(text) -> int?", "Where it first is, or nil."],
+      ["starts_with", "starts_with(text) -> bool", "Whether it begins with that."],
+      ["ends_with", "ends_with(text) -> bool", "Whether it ends with that."],
+      ["chars", "chars() -> [str]", "One string for each character."],
+      ["matches", "matches(pattern) -> bool", "Whether a regular expression is found in it."],
+      ["find_all", "find_all(pattern) -> [str]", "Everything a regular expression finds."],
+      ["captures", "captures(pattern) -> [str]?", "The first match, then each ( ) in it, or nil."],
+      ["replace_all", "replace_all(pattern, with) -> str", "Everything a regular expression finds, replaced."],
+    ]
+  }
+  if ty == "dict" or is_dict(ty) {
+    return [
+      ["keys", "keys() -> [K]", "The keys, in the order they went in."],
+      ["values", "values() -> [V]", "The values, in the same order."],
+      ["get", "get(key, default) -> V", "The value, or the default when the key is missing. Without a default, a V?."],
+      ["items", "items() -> [(K, V)]", "Each key with its value."],
+      ["remove", "remove(key)", "Takes the key out."],
+    ]
+  }
+  if is_list(ty) {
+    let all = [
+      ["append", "append(x)", "Adds x at the end."],
+      ["pop", "pop() -> T", "Takes the last item off and returns it."],
+      ["map", "map(fn(x) => ...) -> [U]", "A new list with each item changed."],
+      ["filter", "filter(fn(x) => ...) -> [T]", "A new list of the items that pass."],
+      ["reduce", "reduce(start, fn(sum, x) => ...)", "One value made from all of them."],
+      ["sort", "sort(by: fn(a, b) => ...)", "Sorts this list."],
+      ["sorted", "sorted(by: fn(a, b) => ...) -> [T]", "A sorted copy."],
+      ["first", "first() -> T?", "The first item, or nil."],
+      ["last", "last() -> T?", "The last item, or nil."],
+      ["index_of", "index_of(x) -> int?", "Where x first is, or nil."],
+      ["insert", "insert(i, x)", "Puts x before item i."],
+      ["remove_at", "remove_at(i) -> T", "Takes item i out and returns it."],
+      ["reverse", "reverse()", "Turns this list around."],
+      ["reversed", "reversed() -> [T]", "A copy, back to front."],
+      ["sum", "sum() -> T", "All the numbers added up."],
+      ["min", "min() -> T?", "The smallest, or nil when empty."],
+      ["max", "max() -> T?", "The largest, or nil when empty."],
+      ["join", "join(between) -> str", "A list of strings as one."],
+      ["enumerate", "enumerate() -> [(int, T)]", "Each item with its number."],
+    ]
+    return all.filter(fn(m) => (m[0] != "join" or ty == "[str]") and (m[0] != "sum" or ty in ["[int]", "[float]"]))
+  }
+  let nothing: [[str]] = []
+  return nothing
+}
+
+# what a name means where the cursor is: how it is declared, what is said about it, and where that is
+fn meaning(w: World, p: Spot, open_files: [str: str]) -> Thing? {
+  if p.word == "" or p.row.join("").trim().starts_with("#") {
+    return nil
+  }
+  if p.a > 0 and p.row[p.a - 1] == "." {
+    let (ty, there) = receiver(w, p, open_files)
+    if ty.starts_with("module ") {
+      return named(there, ty[7..] + "." + p.word, "")
+    }
+    for m in methods_of(ty) {
+      if m[0] == p.word {
+        return Thing(p.word, 6, m[2], "", 0, 0, m[1])
+      }
+    }
+    if ty != "" {
+      return named(there, p.word, (if ty.starts_with("enum ") { ty[5..] } else { ty }).split("<")[0])
+    }
+    let cases = w.things.filter(fn(t) => t.kind == 22 and t.name == p.word)  # .red on its own
+    return if len(cases) == 1 { cases[0] } else { nil }
+  }
+  let (from, to) = around(w.lines, p.line + 1)
+  var best: Seen? = nil
+  for s in w.seen {
+    let (path, n) = locate(s.line, w.prog.files)
+    if s.name == p.word and path == w.path and n >= from and n <= p.line + 1 and (best == nil or s.line >= best!.line) {
+      best = s
+    }
+  }
+  if let v = best {
+    let (_, n) = locate(v.line, w.prog.files)
+    return Thing(p.word, 13, "", w.path, n, n, "\(p.word): \(v.ty)")
+  }
+  if let t = named(w, p.word, "") {
+    return t
+  }
+  for d in docs_table() {
+    if d[0] == p.word {
+      return Thing(p.word, 12, d[2], "", 0, 0, d[1])
+    }
+  }
+  return nil
+}
+
+fn named(w: World, name: str, owner: str) -> Thing? {
+  for t in w.things {
+    if t.name == name and t.owner == owner {
+      return t
+    }
+  }
+  return nil
+}
+
+fn hover(w: World, p: Spot, open_files: [str: str]) -> Json {
+  let found = meaning(w, p, open_files)
+  if found == nil {
+    return Json.null
+  }
+  let t = found!
+  let about = if t.path == "" { t.owner } else if t.kind == 13 { "" } else { doc_above(w.prog, t.path, t.line) }
+  let text = "```plank\n\(t.sig)\n```" + (if about == "" { "" } else { "\n\n" + about })
+  return Json.object(["contents": Json.object(["kind": jstr("markdown"), "value": jstr(text)]), "range": stretch(p.line, p.row, p.a, p.b)])
+}
+
+fn definition(w: World, p: Spot, open_files: [str: str]) -> Json {
+  let found = meaning(w, p, open_files)
+  if found == nil or not found!.path.starts_with("/") {
+    return Json.null
+  }
+  let t = found!
+  let row = row_of(w.prog.texts.get(t.path, "").split("\n"), t.line - 1)
+  let name = t.name.split(".")[-1]
+  let a = word_in(row, name) ?? 0
+  return Json.object(["uri": jstr(uri_of(t.path)), "range": stretch(t.line - 1, row, a, min(a + len(name), len(row)))])
+}
+
+# -- what could come next. The protocol numbers these its own way
+fn offer(name: str, kind: int, sig: str, about: str) -> Json {
+  return Json.object(["label": jstr(name), "kind": jint(kind), "detail": jstr(sig), "documentation": jstr(about)])
+}
+
+fn offer_kind(kind: int) -> int {
+  match kind {
+    6 { return 2 }
+    8 { return 5 }
+    10 { return 13 }
+    22 { return 20 }
+    23 { return 22 }
+    else { return 3 }
+  }
+}
+
+fn completion(w: World, p: Spot, open_files: [str: str]) -> Json {
+  let out = no_json()
+  if p.a > 0 and p.row[p.a - 1] == "." {
+    if p.a > 1 and p.row[p.a - 2] == "." {
+      return Json.array(out)  # a range, 0..n
+    }
+    let (ty, there) = receiver(w, p, open_files)
+    for m in methods_of(ty) {
+      out.append(offer(m[0], 2, m[1], m[2]))
+    }
+    let parts = tuple_parts(ty)
+    for i, part in parts {
+      out.append(offer(str(i), 5, part, ""))
+    }
+    for t in there.things {
+      if ty.starts_with("module ") {
+        if t.owner == "" and t.name.starts_with(ty[7..] + ".") {
+          out.append(offer(t.name[len(ty) - 6..], offer_kind(t.kind), t.sig, doc_above(there.prog, t.path, t.line)))
+        }
+      } else if ty.starts_with("enum ") or ty == "" {
+        if t.kind == 22 and (ty == "" or t.owner == ty[5..].split("<")[0]) {
+          out.append(offer(t.name, 20, t.sig, ""))
+        }
+      } else if t.owner != "" and t.owner == ty.split("<")[0] and t.kind != 22 {
+        out.append(offer(t.name, offer_kind(t.kind), t.sig, doc_above(there.prog, t.path, t.line)))
+      }
+    }
+    return Json.array(out)
+  }
+  let had: [str: bool] = [:]
+  var seen = locals(w, p.line + 1)
+  if len(seen) == 0 {  # half a statement hides its whole function; without that line it may be fine
+    let lines = w.lines.map(fn(l) => l)
+    if p.line < len(lines) {
+      lines[p.line] = ""
+    }
+    seen = locals(look(w.path, lines.join("\n"), open_files), p.line + 1)
+  }
+  for s in seen.reversed() {
+    if not (s.name in had) {
+      had[s.name] = true
+      out.append(offer(s.name, 6, "\(s.name): \(s.ty)", ""))
+    }
+  }
+  for t in w.things {
+    if t.owner == "" and not ("." in t.name) and not t.path.starts_with("<") and not (t.name in had) {
+      had[t.name] = true
+      out.append(offer(t.name, offer_kind(t.kind), t.sig, doc_above(w.prog, t.path, t.line)))
+    }
+  }
+  for m in w.prog.modules {
+    out.append(offer(m, 9, "module " + m, ""))
+  }
+  for d in docs_table() {
+    out.append(offer(d[0], 3, d[1], d[2]))
+  }
+  for k in keywords() {
+    out.append(offer(k, 14, "", ""))
+  }
+  return Json.array(out)
+}
+
+# the variables declared above a line, in the function around it
+fn locals(w: World, line: int) -> [Seen] {
+  let (from, to) = around(w.lines, line)
+  let out: [Seen] = []
+  for s in w.seen {
+    let (path, n) = locate(s.line, w.prog.files)
+    if path == w.path and n >= from and n <= line and s.ty != "?" and not s.name.starts_with("old ") {
+      out.append(s)
+    }
+  }
+  return out
+}
+
+# -- the outline
+fn outline(w: World) -> Json {
+  let out = no_json()
+  for t in w.things {
+    if t.owner == "" and t.path == w.path {
+      let parts = no_json()
+      for m in w.things {
+        if m.owner == t.name and m.path == w.path {
+          parts.append(entry(w, m, no_json()))
+        }
+      }
+      out.append(entry(w, t, parts))
+    }
+  }
+  return Json.array(out)
+}
+
+fn entry(w: World, t: Thing, parts: [Json]) -> Json {
+  let row = row_of(w.lines, t.line - 1)
+  let end = row_of(w.lines, t.end - 1)
+  let a = word_in(row, t.name) ?? 0
+  let whole = Json.object(["start": place(t.line - 1, 0), "end": place(t.end - 1, to_utf16(end, len(end)))])
+  return Json.object([
+    "name": jstr(t.name),
+    "detail": jstr(t.sig),
+    "kind": jint(t.kind),
+    "range": whole,
+    "selectionRange": stretch(t.line - 1, row, a, min(a + len(t.name), len(row))),
+    "children": Json.array(parts),
+  ])
+}
+
+# plank fmt, as one edit of the whole file; none when it does not parse or is tidy already
+fn tidy_edit(src: str) -> Json {
+  let out = no_json()
+  try {
+    let text = format(src)
+    if text != src and format(text) == text {
+      let whole = Json.object(["start": place(0, 0), "end": place(len(src.split("\n")), 0)])
+      out.append(Json.object(["range": whole, "newText": jstr(text)]))
+    }
+  } catch err {
+  }
+  return Json.array(out)
+}
+
+# -- the conversation
+fn abilities() -> Json {
+  let yes = Json.bool(true)
+  let sync = Json.object(["openClose": yes, "change": jint(1), "save": yes])
+  let can = Json.object([
+    "textDocumentSync": sync,
+    "hoverProvider": yes,
+    "definitionProvider": yes,
+    "documentSymbolProvider": yes,
+    "documentFormattingProvider": yes,
+    "completionProvider": Json.object(["triggerCharacters": Json.array([jstr(".")])]),
+  ])
+  return Json.object(["capabilities": can, "serverInfo": Json.object(["name": jstr("plank"), "version": jstr(version())])])
+}
+
+fn send(message: [str: Json]) {
+  message["jsonrpc"] = jstr("2.0")
+  pk_message_write(Json.object(message).text())
+}
+
+fn tell(uri: str, found: Json) {
+  send(["method": jstr("textDocument/publishDiagnostics"), "params": Json.object(["uri": jstr(uri), "diagnostics": found])])
+}
+
+fn answer(how: str, w: World, src: str, at_line: int, at_col: int, open_files: [str: str]) -> Json? {
+  match how {
+    "textDocument/hover" { return hover(w, spot(w, at_line, at_col), open_files) }
+    "textDocument/definition" { return definition(w, spot(w, at_line, at_col), open_files) }
+    "textDocument/completion" { return completion(w, spot(w, at_line, at_col), open_files) }
+    "textDocument/documentSymbol" { return outline(w) }
+    "textDocument/formatting" { return tidy_edit(src) }
+    else { return nil }
+  }
+}
+
+fn serve() {
+  let texts: [str: str] = [:]  # what is open, by path: the editor's copy, saved or not
+  let worlds: [str: World] = [:]
+  var bye = false
+  while true {
+    let body = pk_message_read()
+    if body == "" {
+      exit(if bye { 0 } else { 1 })
+    }
+    var m = Json.null
+    try {
+      m = json_parse(body)
+    } catch err {
+      continue
+    }
+    let how = dig_str(m, ["method"])
+    let id = dig(m, ["id"])
+    let uri = dig_str(m, ["params", "textDocument", "uri"])
+    let path = path_of(uri)
+    if how == "exit" {
+      exit(if bye { 0 } else { 1 })
+    }
+    if id == nil {
+      match how {
+        "textDocument/didOpen", "textDocument/didChange" {
+          var src = dig_str(m, ["params", "textDocument", "text"])
+          if how == "textDocument/didChange" {
+            if let edits = dig(m, ["params", "contentChanges"]) {
+              for e in edits.items() {
+                src = dig_str(e, ["text"])
+              }
+            }
+          }
+          texts[path] = src
+          worlds[path] = look(path, src, texts)
+          tell(uri, complaints(worlds[path]))
+        }
+        "textDocument/didSave" {  # a file others import may have changed under them
+          for p in texts {
+            worlds[p] = look(p, texts[p], texts)
+            tell(uri_of(p), complaints(worlds[p]))
+          }
+        }
+        "textDocument/didClose" {
+          texts.remove(path)
+          worlds.remove(path)
+          tell(uri, Json.array(no_json()))
+        }
+        else { }
+      }
+      continue
+    }
+    var result: Json? = nil
+    if how == "initialize" {
+      result = abilities()
+    } else if how == "shutdown" {
+      bye = true
+      result = Json.null
+    } else if path in worlds {
+      try {
+        result = answer(how, worlds[path], texts[path], dig_int(m, ["params", "position", "line"]), dig_int(m, ["params", "position", "character"]), texts)
+      } catch err {
+        result = Json.null
+      }
+    } else if how.starts_with("textDocument/") {
+      result = Json.null
+    }
+    if let r = result {
+      send(["id": id!, "result": r])
+    } else if how != "" {
+      send(["id": id!, "error": Json.object(["code": jint(-32601), "message": jstr("plank lsp does not do \(how)")])])
+    }
+  }
+}

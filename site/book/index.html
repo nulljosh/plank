@@ -23,7 +23,7 @@
 <!-- Cover and chapter openers: Katsushika Hokusai, In the Mountains of Totomi Province, about 1830. The Met, CC0. -->
 <div class="cover">
   <div class="cover-in">
-    <p class="label">The Plank Book &middot; v6.0.0</p>
+    <p class="label">The Plank Book &middot; v7.0.0</p>
     <p class="cover-h">Write a language. <em>Then read its compiler.</em></p>
     <p class="cover-sub">Fourteen chapters and two appendices. Every program is compiled and run by the test suite, so what you read is what Plank does.</p>
     <p class="cover-get"><a class="btn" href="plank-book.pdf" download>Download the PDF</a><a class="btn ghost" href="https://github.com/nulljosh/plank/tree/main/book">Source</a></p>
@@ -172,6 +172,9 @@ after a blank line</code></pre>
 shop.pk:9: unknown variable 'totl'
 shop.pk:12: Item has no field 'cost', it has name, price</code></pre>
 <p>Each mistake is told once. If <code>totl</code> is used five more times, or <code>let x = </code> something broken is followed by ten uses of <code>x</code>, you still see one line for it, so the list is as long as the work you have to do.</p>
+<h2 id="01-first-program-in-your-editor">In your editor</h2>
+<a class="ix" id="ix-6"></a>
+<p>You can read those messages without running anything. Plank comes with a language server, <code>plank lsp</code>, and an extension for VS Code that uses it. Mistakes are marked under the word they are about while you type, pointing at a name says what it is, and typing a dot lists what can follow. Saving runs <code>plank fmt</code>. <code>docs/EDITORS.md</code> has the one line that installs it, and the few lines other editors need.</p>
 <h2 id="01-first-program-summary">Summary</h2>
 <p>You wrote, ran and built your first Plank program, and saw the road it takes from text to a native binary. You met <code>print</code>, comments and the REPL, and you saw that Plank's errors name the file and line and usually say what to do. Next you will give values names.</p>
 <aside class="box try"><p class="box-h">Try it yourself</p><ol><li>Make <code>print</code> say your name, then build the program and run the binary without <code>plank</code>.</li><li>Print three values of different kinds on one line. What separates them?</li><li>Open the REPL and type <code>2 + 3 * 4</code>. Is the answer what you expected?</li><li>Break the program on purpose three different ways and read each error. Which one helps the most?</li></ol></aside>
@@ -181,7 +184,7 @@ shop.pk:12: Item has no field 'cost', it has name, price</code></pre>
 <header class="opener"><div class="plate" style="--z: 250%; --x: 100%; --y: 62%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 2</span><b>2</b></p></header>
 <h1 id="02-values">Values and names</h1>
 <h2 id="02-values-numbers-text-and-truth">Numbers, text and truth</h2>
-<a class="ix" id="ix-6"></a>
+<a class="ix" id="ix-7"></a>
 <p>Plank has four simple kinds of value:</p>
 <ul><li><code>int</code>, a whole number: <code>42</code>, <code>-7</code>, <code>0</code></li><li><code>float</code>, a number with a fractional part: <code>3.14</code>, <code>2.0</code>, <code>1.5e3</code></li><li><code>bool</code>, <code>true</code> or <code>false</code></li><li><code>str</code>, a piece of text: <code>"hello"</code>, <code>"世界"</code></li></ul>
 <p>Plank never turns one kind into another behind your back. <code>1 + 2.0</code> is an error, because one side is an <code>int</code> and the other a <code>float</code>. When you want a conversion, ask for it:</p>
@@ -197,7 +200,7 @@ age 36
 84</code></pre>
 <p><code>int</code> on a float drops the fraction. <code>int</code> on text reads a number out of it, and stops the program with the line number if the text is not a number. Chapter 7 shows how to catch that instead.</p>
 <h2 id="02-values-let-and-var">let and var</h2>
-<a class="ix" id="ix-7"></a>
+<a class="ix" id="ix-8"></a>
 <p>Give a value a name with <code>let</code>:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> name = <span class="s">"plank"</span>
@@ -222,7 +225,7 @@ age 36
 <pre class="output" aria-label="Output"><code>1.5</code></pre>
 <p>Prefer <code>let</code>. When a reader sees <code>let</code>, they know the name means one thing for the rest of the block, and that is one less thing to keep in their head.</p>
 <h2 id="02-values-text">Text</h2>
-<a class="ix" id="ix-8"></a>
+<a class="ix" id="ix-9"></a>
 <p>Strings join with <code>+</code>. Better, drop values straight into a string with <code>\( )</code>:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> lang = <span class="s">"plank"</span>
@@ -249,7 +252,7 @@ p la k</code></pre>
 <p>Indexes count characters, not bytes, so <code>"héllo"[1]</code> is <code>"é"</code>. A slice like <code>[1..3]</code> takes characters 1 and 2: the start is included, the end is not. Negative numbers count from the end.</p>
 <aside class="box note"><p class="box-h">Note</p><p>Strings never change in place. Every tool hands back a new string and leaves the old one alone.</p></aside>
 <h2 id="02-values-doing-arithmetic">Doing arithmetic</h2>
-<a class="ix" id="ix-9"></a>
+<a class="ix" id="ix-10"></a>
 <p><code>+ - * / %</code> work on ints and floats. Integer division drops the remainder, and <code>%</code> gives it to you:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   print(<span class="n">17</span> / <span class="n">5</span>, <span class="n">17</span> % <span class="n">5</span>)
@@ -271,7 +274,7 @@ p la k</code></pre>
 <header class="opener"><div class="plate" style="--z: 330%; --x: 60%; --y: 34%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 3</span><b>3</b></p></header>
 <h1 id="03-decisions">Making decisions and repeating</h1>
 <h2 id="03-decisions-if">if</h2>
-<a class="ix" id="ix-10"></a>
+<a class="ix" id="ix-11"></a>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> temp = <span class="n">18</span>
   <span class="k">if</span> temp &gt; <span class="n">25</span> {
@@ -293,7 +296,7 @@ p la k</code></pre>
 <pre class="output" aria-label="Output"><code>big</code></pre>
 <p>Combine conditions with <code>and</code>, <code>or</code> and <code>not</code>. They are words, not symbols, so they read out loud the way they work.</p>
 <h2 id="03-decisions-for">for</h2>
-<a class="ix" id="ix-11"></a>
+<a class="ix" id="ix-12"></a>
 <p><code>for</code> walks over a range of numbers, a list, the keys of a dict or the characters of a string:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">for</span> i <span class="k">in</span> <span class="n">0</span>..<span class="n">3</span> {
@@ -335,7 +338,7 @@ hi grace
   </g>
 </svg></div><figcaption><b>Figure 3-1:</b> A range includes its start and stops just before its end.</figcaption></figure>
 <h2 id="03-decisions-while">while</h2>
-<a class="ix" id="ix-12"></a>
+<a class="ix" id="ix-13"></a>
 <p><code>while</code> repeats as long as its condition holds. <code>break</code> leaves the loop early, <code>continue</code> skips to the next time round:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">var</span> n = <span class="n">27</span>
@@ -361,7 +364,7 @@ hi grace
   <g fill="currentColor" class="fig-sub"><text x="44" y="218.0" text-anchor="end">0</text><text x="44" y="122.0" text-anchor="end">5,000</text><text x="44" y="26.0" text-anchor="end">10,000</text><text x="52.0" y="232" text-anchor="middle">0</text><text x="189.8" y="232" text-anchor="middle">25</text><text x="327.7" y="232" text-anchor="middle">50</text><text x="465.5" y="232" text-anchor="middle">75</text><text x="603.4" y="232" text-anchor="middle">100</text><text x="358.0" y="250" text-anchor="middle">steps</text><text x="52" y="12">n</text></g>
 </svg></div><figcaption><b>Figure 3-2:</b> Every value n takes on the way from 27 to 1.</figcaption></figure>
 <h2 id="03-decisions-a-whole-program">A whole program</h2>
-<a class="ix" id="ix-13"></a>
+<a class="ix" id="ix-14"></a>
 <p>Here is FizzBuzz, the program every language has to be able to write:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">for</span> i <span class="k">in</span> <span class="n">1</span>..<span class="n">16</span> {
@@ -399,7 +402,7 @@ FizzBuzz</code></pre>
 <section class="chapter" data-src="book/04-functions.md">
 <header class="opener"><div class="plate" style="--z: 280%; --x: 14%; --y: 96%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 4</span><b>4</b></p></header>
 <h1 id="04-functions">Functions</h1>
-<a class="ix" id="ix-14"></a>
+<a class="ix" id="ix-15"></a>
 <p>A function takes values in and may hand one back. Every parameter has a type, and so does the result:</p>
 <pre class="code"><code><span class="k">fn</span> area(w: <span class="t">float</span>, h: <span class="t">float</span>) -&gt; <span class="t">float</span> {
   <span class="k">return</span> w * h
@@ -435,7 +438,7 @@ nothing to count</code></pre>
 <p>Dealing with the odd case first and leaving is called an early return. The rest of the function can then assume the normal case, with no extra indent.</p>
 <p>Why copy <code>from</code> into <code>n</code>? Because a parameter is a <code>let</code>. A function gets its own copy of each int, float and bool it is handed, and it cannot reassign them. The names you make inside a function belong to that one call and are gone when it returns, so two functions can both use <code>n</code> without treading on each other.</p>
 <h2 id="04-functions-defaults-and-labels">Defaults and labels</h2>
-<a class="ix" id="ix-15"></a>
+<a class="ix" id="ix-16"></a>
 <p>Parameters can have default values, and any call can name its arguments:</p>
 <pre class="code"><code><span class="k">fn</span> greet(name: <span class="t">str</span>, greeting: <span class="t">str</span> = <span class="s">"hello"</span>, times: <span class="t">int</span> = <span class="n">1</span>) {
   <span class="k">for</span> i <span class="k">in</span> <span class="n">0</span>..times {
@@ -452,7 +455,7 @@ hi, grace
 hi, grace</code></pre>
 <p>Labels make a call read like a sentence and let you skip the defaults you are happy with. Once one argument has a label, the ones after it need labels too.</p>
 <h2 id="04-functions-more-than-one-result">More than one result</h2>
-<a class="ix" id="ix-16"></a>
+<a class="ix" id="ix-17"></a>
 <p>Return a tuple to hand back several values, and take it apart where you call:</p>
 <pre class="code"><code><span class="k">fn</span> divmod(a: <span class="t">int</span>, b: <span class="t">int</span>) -&gt; (<span class="t">int</span>, <span class="t">int</span>) {
   <span class="k">return</span> (a / b, a % b)
@@ -464,7 +467,7 @@ hi, grace</code></pre>
 }</code></pre>
 <pre class="output" aria-label="Output"><code>3 2</code></pre>
 <h2 id="04-functions-a-worked-example-days-between-two-dates">A worked example: days between two dates</h2>
-<a class="ix" id="ix-17"></a>
+<a class="ix" id="ix-18"></a>
 <p>How many days are there from September 8 to December 18? The months have different lengths and some years have an extra day, so doing it in one go is fiddly. Cut it into questions small enough to answer in a few lines each.</p>
 <p>Is it a leap year? Every fourth year is, except centuries, except every fourth century. How long is this month? Depends on the month, and for February on the year. What number is this day, counting from the start of 1970? Add up the whole years, then the whole months, then the day. With that last one, the answer is a subtraction:</p>
 <pre class="code"><code><span class="k">fn</span> is_leap(year: <span class="t">int</span>) -&gt; <span class="t">bool</span> {
@@ -505,7 +508,7 @@ hi, grace</code></pre>
 <p>When a function gets hard to name, it is usually doing two jobs. Split it.</p>
 <aside class="box note"><p class="box-h">Note</p><p>In a real program, use <code>parse_time</code> from Appendix A, which does this for you. Days are a good exercise because the answer is easy to check on a calendar.</p></aside>
 <h2 id="04-functions-recursion">Recursion</h2>
-<a class="ix" id="ix-18"></a>
+<a class="ix" id="ix-19"></a>
 <p>A function can call itself. This is the Fibonacci function, the one the landing page times:</p>
 <pre class="code"><code><span class="k">fn</span> fib(n: <span class="t">int</span>) -&gt; <span class="t">int</span> {
   <span class="k">if</span> n &lt; <span class="n">2</span> {
@@ -559,7 +562,7 @@ hi, grace</code></pre>
 <header class="opener"><div class="plate" style="--z: 300%; --x: 78%; --y: 22%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 5</span><b>5</b></p></header>
 <h1 id="05-collections">Lists, dicts and sets</h1>
 <h2 id="05-collections-lists">Lists</h2>
-<a class="ix" id="ix-19"></a>
+<a class="ix" id="ix-20"></a>
 <p>A list holds any number of values of one type, in order:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> xs = [<span class="n">3</span>, <span class="n">1</span>, <span class="n">4</span>]
@@ -609,7 +612,7 @@ hi, grace</code></pre>
   </g>
 </svg></div><figcaption><b>Figure 5-1:</b> Two names, one list. The names live on the stack and hold a pointer; the list itself lives on the heap.</figcaption></figure>
 <h2 id="05-collections-doing-something-to-every-item">Doing something to every item</h2>
-<a class="ix" id="ix-20"></a>
+<a class="ix" id="ix-21"></a>
 <p><code>map</code> makes a new list by running a function on each item. <code>filter</code> keeps the items a function says yes to. <code>reduce</code> folds them into one value:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> xs = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>, <span class="n">4</span>, <span class="n">5</span>, <span class="n">6</span>]
@@ -621,7 +624,7 @@ hi, grace</code></pre>
 <pre class="output" aria-label="Output"><code>[2, 4, 6] [4, 16, 36] 56</code></pre>
 <p><code>fn(x) =&gt; x % 2 == 0</code> is a function written in place. Chapter 8 covers them properly; for now, read <code>=&gt;</code> as "gives".</p>
 <h2 id="05-collections-dicts">Dicts</h2>
-<a class="ix" id="ix-21"></a>
+<a class="ix" id="ix-22"></a>
 <p>A dict maps keys to values. Keys are ints or strings, and the dict remembers the order they went in:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> ages = [<span class="s">"ada"</span>: <span class="n">36</span>, <span class="s">"linus"</span>: <span class="n">28</span>]
@@ -640,7 +643,7 @@ grace 85
 ["ada", "linus", "grace"] 3</code></pre>
 <p>Reading a key that is not there stops the program and names the key. When a key might be missing, check with <code>in</code> or use <code>get</code> with a fallback.</p>
 <h2 id="05-collections-counting-words">Counting words</h2>
-<a class="ix" id="ix-22"></a>
+<a class="ix" id="ix-23"></a>
 <p>Lists and dicts together cover a surprising amount of everyday work. This counts words and prints the most common:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> text = <span class="s">"the cat and the hat and the bat"</span>
@@ -658,7 +661,7 @@ grace 85
 and 2</code></pre>
 <p><code>sort(by:)</code> takes a function that says whether <code>a</code> goes before <code>b</code>. Sorting is stable, so ties keep their original order.</p>
 <h2 id="05-collections-sets">Sets</h2>
-<a class="ix" id="ix-23"></a>
+<a class="ix" id="ix-24"></a>
 <p>A <code>Set</code> holds each value once:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> seen = set_of([<span class="s">"a"</span>, <span class="s">"b"</span>, <span class="s">"a"</span>, <span class="s">"c"</span>, <span class="s">"b"</span>])
@@ -675,7 +678,7 @@ and 2</code></pre>
 <header class="opener"><div class="plate" style="--z: 320%; --x: 36%; --y: 88%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 6</span><b>6</b></p></header>
 <h1 id="06-types">Your own types</h1>
 <h2 id="06-types-structs">Structs</h2>
-<a class="ix" id="ix-24"></a>
+<a class="ix" id="ix-25"></a>
 <p>A struct gives a name to a group of fields, and can carry the functions that work on them. Struct names start with a capital letter:</p>
 <pre class="code"><code><span class="k">struct</span> <span class="t">Account</span> {
   owner: <span class="t">str</span>
@@ -701,7 +704,7 @@ Account(owner: "ada", balance: 50)</code></pre>
 <p>Build one by calling its name, with fields in order or by label. Fields with a default can be left out. Inside a method, <code>self</code> is the struct the method was called on; you never list it as a parameter.</p>
 <p><code>print</code> shows a struct the way you would build it. That one detail saves a lot of debugging.</p>
 <h2 id="06-types-enums">Enums</h2>
-<a class="ix" id="ix-25"></a>
+<a class="ix" id="ix-26"></a>
 <p>An enum is a value that is exactly one of a fixed set of cases. Cases can carry values of their own:</p>
 <pre class="code"><code><span class="k">enum</span> <span class="t">Shape</span> {
   circle(r: <span class="t">float</span>)
@@ -748,7 +751,7 @@ dot 0</code></pre>
   </g>
 </svg></div><figcaption><b>Figure 6-1:</b> An enum value is a tag and a row of slots. match looks at the tag and jumps straight to the right arm.</figcaption></figure>
 <h2 id="06-types-match">match</h2>
-<a class="ix" id="ix-26"></a>
+<a class="ix" id="ix-27"></a>
 <p><code>match</code> picks the arm that fits the value and can pull out what a case carries. The part that matters most: Plank checks that you covered every case. Add a <code>triangle</code> to <code>Shape</code> and forget to handle it, and the program will not compile:</p>
 <pre class="shell"><code>shapes.pk:7: match on Shape misses .triangle</code></pre>
 <p>That is the difference between finding a bug when you write it and finding it when a user does.</p>
@@ -767,7 +770,7 @@ dot 0</code></pre>
 404 not found
 500 trouble</code></pre>
 <h2 id="06-types-types-with-parameters">Types with parameters</h2>
-<a class="ix" id="ix-27"></a>
+<a class="ix" id="ix-28"></a>
 <p>A struct or function can work for any type, written as a parameter in angle brackets:</p>
 <pre class="code"><code><span class="k">struct</span> <span class="t">Stack</span>&lt;<span class="t">T</span>&gt; {
   items: [<span class="t">T</span>] = []
@@ -798,7 +801,7 @@ dot 0</code></pre>
 <header class="opener"><div class="plate" style="--z: 260%; --x: 92%; --y: 92%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 7</span><b>7</b></p></header>
 <h1 id="07-missing-and-wrong">When things are missing or wrong</h1>
 <h2 id="07-missing-and-wrong-optionals">Optionals</h2>
-<a class="ix" id="ix-28"></a>
+<a class="ix" id="ix-29"></a>
 <p>Some answers might not exist: the position of a word that is not in a list, the value of a key that is not in a dict. Plank writes that as an optional. <code>int?</code> means an int or <code>nil</code>.</p>
 <pre class="code"><code><span class="k">fn</span> find(xs: [<span class="t">str</span>], want: <span class="t">str</span>) -&gt; <span class="t">int</span>? {
   <span class="k">for</span> i, x <span class="k">in</span> xs {
@@ -842,11 +845,11 @@ dot 0</code></pre>
   </g>
 </svg></div><figcaption><b>Figure 7-1:</b> An int? is a pointer to a box holding the int, or no box at all.</figcaption></figure>
 <h2 id="07-missing-and-wrong-errors-that-stop-the-program">Errors that stop the program</h2>
-<a class="ix" id="ix-29"></a>
+<a class="ix" id="ix-30"></a>
 <p>Some mistakes only show up when the program runs: reading past the end of a list, a missing dict key, <code>int("forty")</code>. Plank stops and tells you exactly where:</p>
 <pre class="shell"><code>prog.pk:3: int() got text that is not a whole number</code></pre>
 <h2 id="07-missing-and-wrong-try-and-catch">try and catch</h2>
-<a class="ix" id="ix-30"></a>
+<a class="ix" id="ix-31"></a>
 <p>Any of those can be caught. <code>throw</code> raises your own:</p>
 <pre class="code"><code><span class="k">fn</span> parse_age(text: <span class="t">str</span>) -&gt; <span class="t">int</span> {
   <span class="k">let</span> n = <span class="t">int</span>(text)
@@ -869,7 +872,7 @@ dot 0</code></pre>
 no good: -4 is not an age
 no good: int() got text that is not a whole number</code></pre>
 <h2 id="07-missing-and-wrong-contracts">Contracts</h2>
-<a class="ix" id="ix-31"></a>
+<a class="ix" id="ix-32"></a>
 <p>A function can say what it needs and what it promises. <code>requires</code> is checked on the way in, <code>ensures</code> on the way out, where <code>result</code> is the value being returned:</p>
 <pre class="code"><code><span class="k">fn</span> share(total: <span class="t">int</span>, people: <span class="t">int</span>) -&gt; <span class="t">int</span>
   <span class="k">requires</span> { people &gt; <span class="n">0</span> }
@@ -898,7 +901,7 @@ FAIL share
 <p>When a function changes something, <code>old(x)</code> in an <code>ensures</code> is what <code>x</code> was before: <code>ensures { len(xs) == old(len(xs)) + 1 }</code>.</p>
 <aside class="box note"><p class="box-h">Note</p><p>A pass means Plank tried 200 sets of arguments and none broke the contract. That is good evidence, not proof. Languages like Rattle, where the idea comes from, do the proof.</p></aside>
 <h2 id="07-missing-and-wrong-result">Result</h2>
-<a class="ix" id="ix-32"></a>
+<a class="ix" id="ix-33"></a>
 <p>Sometimes failing is a normal answer, not a surprise. Then return a <code>Result&lt;T&gt;</code>: <code>ok(value)</code> or <code>err(message)</code>. A <code>?</code> after a call takes the value out, or hands the error straight back to whoever called you:</p>
 <pre class="code"><code><span class="k">fn</span> half(n: <span class="t">int</span>) -&gt; <span class="t">Result</span>&lt;<span class="t">int</span>&gt; {
   <span class="k">if</span> n % <span class="n">2</span> != <span class="n">0</span> {
@@ -928,7 +931,7 @@ FAIL share
 <section class="chapter" data-src="book/08-closures.md">
 <header class="opener"><div class="plate" style="--z: 340%; --x: 4%; --y: 72%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 8</span><b>8</b></p></header>
 <h1 id="08-closures">Functions as values</h1>
-<a class="ix" id="ix-33"></a>
+<a class="ix" id="ix-34"></a>
 <p>A function is a value like a number or a string. You can store one in a name, pass it to another function, or return it:</p>
 <pre class="code"><code><span class="k">fn</span> twice(f: <span class="k">fn</span>(<span class="t">int</span>) -&gt; <span class="t">int</span>, x: <span class="t">int</span>) -&gt; <span class="t">int</span> {
   <span class="k">return</span> f(f(x))
@@ -956,7 +959,7 @@ FAIL share
 <pre class="output" aria-label="Output"><code>PLANK!</code></pre>
 <p>Give a closure like that a name with <code>let</code>, as here, and pass the name. Inside the brackets of a call there is room for one statement and no more.</p>
 <h2 id="08-closures-closures-remember">Closures remember</h2>
-<a class="ix" id="ix-34"></a>
+<a class="ix" id="ix-35"></a>
 <p>A closure keeps the variables it uses. They are shared, not copied, so the closure sees later changes, and a closure handed out of a function keeps its variables alive:</p>
 <pre class="code"><code><span class="k">fn</span> make_counter() -&gt; <span class="k">fn</span>() -&gt; <span class="t">int</span> {
   <span class="k">var</span> n = <span class="n">0</span>
@@ -1016,7 +1019,7 @@ FAIL share
 <pre class="output" aria-label="Output"><code>[3, 3, 3]
 [0, 1, 2]</code></pre>
 <h2 id="08-closures-sorting-by-anything">Sorting by anything</h2>
-<a class="ix" id="ix-35"></a>
+<a class="ix" id="ix-36"></a>
 <p>Closures are how you tell library functions what you want. Sort people by age:</p>
 <pre class="code"><code><span class="k">struct</span> <span class="t">Person</span> {
   name: <span class="t">str</span>
@@ -1031,7 +1034,7 @@ FAIL share
 <pre class="output" aria-label="Output"><code>["linus", "ada", "grace"]</code></pre>
 <p><code>by:</code> gets two people and says whether the first goes before the second. Swap the <code>&lt;</code> for a <code>&gt;</code> and the oldest comes first. <code>sort</code> knows nothing about people or ages. It knows how to sort, you know what order means, and the closure is where the two meet.</p>
 <h2 id="08-closures-a-worked-example-a-password-checker">A worked example: a password checker</h2>
-<a class="ix" id="ix-36"></a>
+<a class="ix" id="ix-37"></a>
 <p>A sign-up form wants to tell people everything that is wrong with their password in one go. You could write one long function with an <code>if</code> for each rule. It would work, and it would grow by three lines every time somebody thought of a new rule.</p>
 <p>Make the rules data instead. A rule is a message and a function that says whether a password passes:</p>
 <pre class="code"><code><span class="k">struct</span> <span class="t">Rule</span> {
@@ -1084,7 +1087,7 @@ Saw4Planks: fine</code></pre>
 <h1 id="09-scripts">Talking to the world</h1>
 <p>Plank is meant for real scripts, so files, folders, the shell, JSON and HTTP are built in.</p>
 <h2 id="09-scripts-files">Files</h2>
-<a class="ix" id="ix-37"></a>
+<a class="ix" id="ix-38"></a>
 <pre class="code"><code><span class="k">fn</span> main() {
   write_file(<span class="s">"notes.txt"</span>, <span class="s">"milk\neggs\n"</span>)
   append_file(<span class="s">"notes.txt"</span>, <span class="s">"bread\n"</span>)
@@ -1101,7 +1104,7 @@ true true false</code></pre>
 <p><code>read_file</code> gives a <code>str?</code>: <code>nil</code> when the file cannot be read, so you decide what that means. <code>?? ""</code> treats a missing file as an empty one, which is right for notes and wrong for a config file you cannot run without.</p>
 <p><code>write_file</code> replaces the whole file and <code>append_file</code> adds to the end. Both make the file if it is not there, and both give back <code>true</code> when it worked.</p>
 <h2 id="09-scripts-folders">Folders</h2>
-<a class="ix" id="ix-38"></a>
+<a class="ix" id="ix-39"></a>
 <p><code>list_dir</code> gives the names inside a folder, sorted. They are names, not paths, so join them to the folder before you open one:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   mkdir(<span class="s">"inbox"</span>)
@@ -1118,7 +1121,7 @@ b.txt 6 false
 []</code></pre>
 <p><code>cwd()</code> is the folder the program was started in, and every path that does not begin with <code>/</code> is counted from there.</p>
 <h2 id="09-scripts-arguments-and-input">Arguments and input</h2>
-<a class="ix" id="ix-39"></a>
+<a class="ix" id="ix-40"></a>
 <p><code>args()</code> is the list of words after the program's name. <code>read_stdin()</code> takes everything piped in, so a Plank program fits in a shell pipeline:</p>
 <pre class="code" data-file="greet.pk"><code><span class="k">fn</span> main() {
   <span class="k">let</span> names = <span class="k">if</span> args() == [] { read_stdin().split() } <span class="k">else</span> { args() }
@@ -1140,7 +1143,7 @@ usage: greet name ...
 it failed</code></pre>
 <p><code>exit(1)</code> is how a program tells the shell that something went wrong. Zero means fine, and that is what you get by reaching the end of <code>main</code>. <code>input("name? ")</code> asks for a single line, and <code>env("HOME")</code> reads an environment variable as a <code>str?</code>.</p>
 <h2 id="09-scripts-the-shell">The shell</h2>
-<a class="ix" id="ix-40"></a>
+<a class="ix" id="ix-41"></a>
 <p><code>run</code> runs a command and gives back what it printed. <code>status()</code> is its exit code. <code>quote</code> makes any text safe to pass as one argument:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> name = <span class="s">"two words"</span>
@@ -1150,7 +1153,7 @@ it failed</code></pre>
 <pre class="output" aria-label="Output"><code>two words 0</code></pre>
 <p>Read <code>status()</code> right after the <code>run</code> it belongs to, because the next one replaces it. And never build a command out of somebody else's text without <code>quote</code>. A file named <code>; rm -rf ~</code> is a legal file name.</p>
 <h2 id="09-scripts-json">JSON</h2>
-<a class="ix" id="ix-41"></a>
+<a class="ix" id="ix-42"></a>
 <p><code>json_parse</code> reads JSON into a <code>Json</code> value. The helpers pull typed values out of it, and <code>.text()</code> writes it back:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   <span class="k">let</span> doc = json_parse(<span class="s">"{\"name\": \"plank\", \"tags\": [\"small\", \"fast\"], \"stars\": 42}"</span>)
@@ -1165,7 +1168,7 @@ tag: small
 tag: fast
 {"ok":true}</code></pre>
 <h2 id="09-scripts-http">HTTP</h2>
-<a class="ix" id="ix-42"></a>
+<a class="ix" id="ix-43"></a>
 <p><code>http("GET", url)</code> sends a request and gives back the body; <code>status()</code> has the HTTP code afterwards. With a body and a list of headers it posts:</p>
 <pre class="shell"><code>let reply = http("POST", "https://example.com/api", "{\"q\": 1}", ["content-type: application/json"])
 if status() != 200 {
@@ -1233,7 +1236,7 @@ if status() != 200 {
 <h1 id="10-modules">Programs in more than one file</h1>
 <p>One file is enough for a long time. Split a program when you want to use part of it somewhere else, when you want to test part of it on its own, or when you keep scrolling past the same hundred lines to reach the ones you are working on.</p>
 <h2 id="10-modules-import">import</h2>
-<a class="ix" id="ix-43"></a>
+<a class="ix" id="ix-44"></a>
 <p><code>import</code> pulls in everything another file defines. Paths are relative to the file doing the importing:</p>
 <pre class="shell"><code>import "lib/money.pk"</code></pre>
 <p>For bigger programs, give the file a name so its functions do not collide with yours:</p>
@@ -1246,13 +1249,13 @@ fn main() {
 <p>Two files can both define <code>parse</code> as long as at least one of them is imported <code>as</code> something. Without a name, the two would collide and Plank says so.</p>
 <p>There is no <code>public</code> or <code>private</code>. Everything in a file can be used by whoever imports it, so put a comment above the parts meant for others and keep helpers at the bottom.</p>
 <h2 id="10-modules-packages">Packages</h2>
-<a class="ix" id="ix-44"></a>
+<a class="ix" id="ix-45"></a>
 <p>An import that starts with <code>github.com/</code> is a package. Plank fetches the file the first time, keeps it under <code>~/.plank/pkg</code>, and reads it from there after that:</p>
 <pre class="shell"><code>import "github.com/nulljosh/plank@v3.1.0/examples/lib/money.pk" as money</code></pre>
 <p><code>@v3.1.0</code> pins a tag.</p>
 <aside class="box note"><p class="box-h">Note</p><p>There is no registry and no lock file. A package is a file in a git repository, and the tag says which version of it you mean.</p></aside>
 <h2 id="10-modules-tests">Tests</h2>
-<a class="ix" id="ix-45"></a>
+<a class="ix" id="ix-46"></a>
 <p>A test in Plank is a program that prints <code>ok</code>. Put checks in it with <code>assert</code>:</p>
 <pre class="code"><code><span class="k">fn</span> add(a: <span class="t">int</span>, b: <span class="t">int</span>) -&gt; <span class="t">int</span> {
   <span class="k">return</span> a + b
@@ -1266,7 +1269,7 @@ fn main() {
 <pre class="output" aria-label="Output"><code>ok</code></pre>
 <p><code>plank test</code> runs every <code>.pk</code> in <code>tests/</code> and reports any that did not print <code>ok</code>. Plank's own test suite works this way.</p>
 <h2 id="10-modules-a-worked-example-a-module-with-its-tests">A worked example: a module with its tests</h2>
-<a class="ix" id="ix-46"></a>
+<a class="ix" id="ix-47"></a>
 <p>Suppose a recipe script and a weather script both need to convert temperatures. Put the conversions in a file of their own. A listing with a name above it is a file you can save under that name:</p>
 <pre class="code" data-file="temps.pk"><code><span class="c"># Convert between Celsius and Fahrenheit, and read either from text like "20C" or "68 F".</span>
 <span class="k">fn</span> to_f(c: <span class="t">float</span>) -&gt; <span class="t">float</span> {
@@ -1321,10 +1324,10 @@ ok   tests/temps.pk
 <p><code>attempt</code> runs a closure and turns a throw into a <code>Result</code>, so a test can ask for the failure it expects. <code>tests/temps.pk</code> sits one folder down, so its import starts with <code>../</code>.</p>
 <p>When you find a bug in <code>temps.pk</code>, write the assert that fails first, then fix the bug. The assert stays, and that bug cannot come back without telling you.</p>
 <h2 id="10-modules-tidy-code">Tidy code</h2>
-<a class="ix" id="ix-47"></a>
+<a class="ix" id="ix-48"></a>
 <p><code>plank fmt</code> lays out your files the house way: two-space indents, one statement per line, blocks opened on the same line. <code>plank fmt --check</code> only reports, which is what you want in CI. Every program in this book passes it.</p>
 <h2 id="10-modules-shipping">Shipping</h2>
-<a class="ix" id="ix-48"></a>
+<a class="ix" id="ix-49"></a>
 <p><code>plank build app.pk</code> makes a native binary. On Linux, <code>plank build app.pk --static</code> makes one with no shared libraries at all, which you can copy to any Linux machine and run.</p>
 <h2 id="10-modules-summary">Summary</h2>
 <p><code>import</code> pulls in another file, and <code>as</code> keeps its names under one prefix. A package is a file in a git repository, pinned by tag. Tests are programs that print <code>ok</code>, <code>plank fmt</code> keeps code tidy, and <code>plank build</code> ships a binary. Next you will script a model.</p>
@@ -1336,7 +1339,7 @@ ok   tests/temps.pk
 <h1 id="11-ai">Scripting intelligence</h1>
 <p>Python scripts computers. Plank is built to script models too. Everything here lives in <code>lib/ai.pk</code>, an ordinary Plank file you can read.</p>
 <h2 id="11-ai-asking-a-model">Asking a model</h2>
-<a class="ix" id="ix-49"></a>
+<a class="ix" id="ix-50"></a>
 <pre class="shell"><code>import "lib/ai.pk" as ai
 
 fn main() {
@@ -1360,7 +1363,7 @@ fn main() {
 }</code></pre>
 <pre class="output" aria-label="Output"><code>echo: Translate good morning into French.</code></pre>
 <h2 id="11-ai-answers-a-program-can-use">Answers a program can use</h2>
-<a class="ix" id="ix-50"></a>
+<a class="ix" id="ix-51"></a>
 <p>People read sentences. Programs want fields. <code>m.ask_json(question)</code> asks for JSON back and gives you a <code>Json</code> value, retrying once if the model's reply does not parse. The mock answers <code>json X</code> with X, so you can write and test the code around the answer before paying for one:</p>
 <pre class="code"><code><span class="k">import</span> <span class="s">"lib/ai.pk"</span> <span class="k">as</span> ai
 
@@ -1371,7 +1374,7 @@ fn main() {
 <pre class="output" aria-label="Output"><code>bill 12</code></pre>
 <p>JSON that parses can still be wrong. The model may leave out a field, or invent a <code>kind</code> you never listed. <code>get</code> throws on a missing key, and the worked example below checks the rest.</p>
 <h2 id="11-ai-tools">Tools</h2>
-<a class="ix" id="ix-51"></a>
+<a class="ix" id="ix-52"></a>
 <p>A model gets much more useful when it can call your code. Put <code>tool</code> in front of a function, and the comment right above it becomes the description the model sees:</p>
 <pre class="shell"><code># Adds two whole numbers
 tool fn add(a: int, b: int) -&gt; int {
@@ -1393,7 +1396,7 @@ tool fn add(a: int, b: int) -&gt; int {
 <pre class="output" aria-label="Output"><code>add | Adds two whole numbers
 {"a":{"type":"integer"},"b":{"type":"integer"}}</code></pre>
 <h2 id="11-ai-agents">Agents</h2>
-<a class="ix" id="ix-52"></a>
+<a class="ix" id="ix-53"></a>
 <p>An agent is a loop: ask the model, run the tools it asks for, hand back the results, repeat until it answers in plain words. Figure 11-1 draws one turn of it.</p>
 <figure class="fig moves"><div class="fig-art"><svg viewBox="0 0 680 190" role="img" aria-label="The agent loop: ask the model, run any tools it asks for, add the results, ask again, until it answers in words" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="13">
   <defs><marker id="a11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
@@ -1481,7 +1484,7 @@ done: no wood called teak; there is pine, oak, cedar
 <section class="chapter" data-src="book/12-project.md">
 <header class="opener"><div class="plate" style="--z: 250%; --x: 100%; --y: 62%" aria-hidden="true"></div><p class="chap-no"><span>Chapter 12</span><b>12</b></p></header>
 <h1 id="12-project">A project: where the money goes</h1>
-<a class="ix" id="ix-53"></a>
+<a class="ix" id="ix-54"></a>
 <p>You have met every part of the language. This chapter puts them together in one small tool, from an empty folder to a command you can keep using. It is called <code>spend</code>, and it answers one question: what did I spend it on?</p>
 <p>Type it in as you go. There are three files and about 130 lines, and none of it is filler.</p>
 <h2 id="12-project-start-from-the-end">Start from the end</h2>
@@ -1509,7 +1512,7 @@ total $96.15
 4. $11.00 bus pass</code></pre>
 <p>That page of pretend typing settles most of the design. There are four commands: <code>add</code>, <code>undo</code>, <code>list</code>, and nothing at all for the totals, since that is the one you will want most. A thing can be more than one word. Amounts can leave off the cents. And it has to remember between runs, so there is a file.</p>
 <h2 id="12-project-money-is-not-a-float">Money is not a float</h2>
-<a class="ix" id="ix-54"></a>
+<a class="ix" id="ix-55"></a>
 <p>The first decision is how to hold an amount. A <code>float</code> looks right and is not:</p>
 <pre class="code"><code><span class="k">fn</span> main() {
   print(<span class="n">0.1</span> + <span class="n">0.2</span> == <span class="n">0.3</span>)
@@ -1573,7 +1576,7 @@ true</code></pre>
 <p>Three things to notice. <code>read_money</code> checks the whole shape of the text with a pattern before taking it apart, so <code>4.5</code>, <code>-3</code> and <code>lots</code> are all refused by the same line. <code>load</code> treats a missing file as an empty log, because the first time you run the tool there is no file and that is fine. But <code>read_line</code> throws on a line it does not understand. Skipping it would quietly lose money, and the next <code>save</code> would delete it for good.</p>
 <p>The file format is as plain as it can be. You can open it in any editor, and other tools can read it.</p>
 <h2 id="12-project-test-it-before-you-use-it">Test it before you use it</h2>
-<a class="ix" id="ix-55"></a>
+<a class="ix" id="ix-56"></a>
 <p>The rules are all in <code>log.pk</code>, so the test needs nothing else. Reading and printing amounts are opposites, which makes a good check: go there and back, and you should have what you started with:</p>
 <pre class="code" data-file="tests/log.pk"><code><span class="k">import</span> <span class="s">"../log.pk"</span> <span class="k">as</span> log
 
@@ -1687,7 +1690,7 @@ ok   tests/log.pk
 <p><code>SPEND_FILE</code> is there so you can practise, and test, without touching your real log.</p>
 <p>The line that makes <code>what</code> joins the words, splits them again and joins them once more. That turns any run of spaces or tabs into a single space. It matters because a tab inside a name would break the file format, and <code>"bus  pass"</code> should count as the same thing as <code>"bus pass"</code>.</p>
 <h2 id="12-project-try-to-break-it">Try to break it</h2>
-<a class="ix" id="ix-56"></a>
+<a class="ix" id="ix-57"></a>
 <p>Now use it badly. This is the step that turns a program into a tool:</p>
 <pre class="shell session"><code><b>$ plank build spend.pk</b>
 spend
@@ -1724,7 +1727,7 @@ spend: cannot read this line of the log: half a line</code></pre>
 <h1 id="13-inside">Inside the compiler</h1>
 <p>You can now write Plank, and you have built something with it. This last chapter is about how Plank works, following the road from Figure 1-1 one step at a time, because the point of the language is that you can understand all of it. Open <code>plank.py</code> next to this chapter. It reads top to bottom in the same order as the steps below.</p>
 <h2 id="13-inside-four-steps">Four steps</h2>
-<a class="ix" id="ix-57"></a>
+<a class="ix" id="ix-58"></a>
 <ol><li><b>Lex.</b> One regular expression and a small loop cut your text into tokens: names, numbers, strings, symbols. <code>let x = 1 + 2</code> becomes <code>let</code>, <code>x</code>, <code>=</code>, <code>1</code>, <code>+</code>, <code>2</code>. String interpolation is handled here too, by lexing what is inside <code>\( )</code> as code.</li><li><b>Parse.</b> A recursive-descent parser turns tokens into a tree. Each piece of syntax has a small method on <code>Parser</code>: <code>stmt</code>, <code>if_</code>, <code>match</code>, <code>struct</code>, <code>fn</code> and so on. Expressions use a Pratt parser, which gets operator precedence right with one small table instead of a function per level.</li><li><b>Generate.</b> One walk over the tree emits LLVM IR, a portable assembly language, and checks types as it goes. This is the biggest part of the file. When it sees <code>a + b</code>, it looks at the types of both sides, refuses if they differ, and emits an integer add, a float add or a call to the string joiner.</li><li><b>Link.</b> LLVM optimizes the IR and turns it into machine code for your processor. Your system's C compiler links that with a small runtime and the C library into a binary.</li></ol>
 <h2 id="13-inside-see-it-for-yourself">See it for yourself</h2>
 <p><code>plank tokens</code> prints what the lexer made of a file, one token per line with its line number:</p>
@@ -1735,7 +1738,7 @@ spend: cannot read this line of the log: half a line</code></pre>
 <pre class="shell"><code>plank emit examples/fib.pk</code></pre>
 <p>You will see <code>fib</code> as a function that compares, branches and calls itself, much like the source. Run it on a program with a list or a closure to see how those are built out of plain memory and function pointers.</p>
 <h2 id="13-inside-where-values-live">Where values live</h2>
-<a class="ix" id="ix-58"></a>
+<a class="ix" id="ix-59"></a>
 <p>Ints, floats and bools live in registers and on the stack, like in C. Strings, lists, dicts, structs, enums and closures live on the heap and are passed around as pointers, which is why they are shared, as Figure 5-1 showed.</p>
 <p>Nothing is ever freed by hand. A garbage collector runs now and then: it finds every object the program can still reach, starting from the stack and globals, marks them, and frees the rest. Figure 13-1 shows one collection.</p>
 <figure class="fig moves"><div class="fig-art"><svg viewBox="0 0 680 200" role="img" aria-label="The collector marks every block reachable from the stack and registers, then frees the rest" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">
@@ -1768,10 +1771,10 @@ spend: cannot read this line of the log: half a line</code></pre>
 </svg></div><figcaption><b>Figure 13-1:</b> Mark and sweep. Anything a root can reach, directly or through other blocks, survives.</figcaption></figure>
 <p>It never moves anything, which keeps it short. The test suite runs everything a second time with the collector firing every 4KB, to shake out any place that forgets to tell it about a pointer.</p>
 <h2 id="13-inside-why-llvm">Why LLVM</h2>
-<a class="ix" id="ix-59"></a>
+<a class="ix" id="ix-60"></a>
 <p>Writing a code generator for every processor is the part of a compiler that takes years. LLVM already did it, and does register allocation and optimization better than a small project could. Plank's job ends at producing correct IR, which is a job one file can do. That is the whole trick: pick the one piece you can borrow without hiding how anything works.</p>
 <h2 id="13-inside-how-fast-is-it">How fast is it?</h2>
-<a class="ix" id="ix-60"></a>
+<a class="ix" id="ix-61"></a>
 <p>The same two programs, written the same way in five languages, are in the <code>bench/</code> folder. One is the <code>fib</code> from Chapter 4, which is nothing but function calls. The other puts two million numbers into a dict and counts them. Figure 13-2 has the times from a 2017 iMac with an Intel Core i5. Each is the best of five runs of the whole program, from start to exit.</p>
 <figure class="fig"><div class="fig-art"><svg viewBox="0 0 680 314" role="img" aria-label="fib(35): 30 million calls: C 0.03 seconds, Plank 0.03 seconds, Swift 0.06 seconds, Ruby 0.96 seconds, Python 1.21 seconds; counting 2 million numbers in a dict: Plank 0.04 seconds, Swift 0.13 seconds, Ruby 0.54 seconds, Python 1.03 seconds" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="13">
   <text x="0" y="18" font-weight="700" fill="currentColor">fib(35): 30 million calls</text>
@@ -2091,6 +2094,10 @@ print(m.ask(q))                                               <span class="c"># 
 <h2 id="appendix-b-every-mistake-in-one-run">Every mistake in one run</h2>
 <p>Only <code>compiler/</code> does this; <code>plank.py</code> stops at the first. There is no second pass: <code>codegen.pk</code> checks types as it writes, so it notes a mistake and goes on.</p>
 <ul><li><code>stmt</code> catches what a statement throws, puts the scopes and loops back as they were, and calls <code>carry_on</code>, which declares what the statement would have and still looks inside its blocks.</li><li>A name whose own line is broken has the type <code>?</code>. Reading it throws an empty message, which <code>wrong</code> does not note.</li><li>A function or type that did not compile goes in <code>broken</code>, and <code>follows</code> drops any complaint that names one.</li><li>In the parser, <code>program_past</code> steps over a piece that does not parse, to the next line that starts another.</li><li><code>report</code> in <code>build.pk</code> sorts what was noted, drops repeats and stops at 20.</li></ul>
+<h2 id="appendix-b-the-language-server">The language server</h2>
+<p><code>compiler/lsp.pk</code> is <code>plank lsp</code>. It has no model of the language of its own: for every change it compiles what is in the editor, up to but not including clang, which takes a few milliseconds for most programs.</p>
+<ul><li>Mistakes are <code>prog.errors</code>, and the quoted name in a message says which word to mark.</li><li>A variable's type comes from <code>seen</code>, which <code>declare</code> in <code>codegen.pk</code> fills in.</li><li>What stands left of a dot: the program is compiled again with a method there that nothing has, and the compiler's own complaint, <code>[int] has no method plank__here()</code>, names the type. A half-typed line becomes a whole one that way too.</li><li>Functions, types, fields and methods come from the tree, their comments from the lines above them.</li><li>The three <code>pk_</code> functions it needs, a message in, a message out and <code>%20</code> as a space, are in the runtime.</li></ul>
+<p><code>tests/lsp.py</code> asks it what an editor asks. <code>editors/vscode/test</code> does the same from inside a real VS Code.</p>
 <h2 id="appendix-b-the-pipeline">The pipeline</h2>
 <p>Source goes through four steps, each a plain function or class:</p>
 <ol><li><b>Lex.</b> One regex, a loop, a list of tokens. Strings get a small hand scanner instead, because <code>\(...)</code> can hold strings of its own. <code>unescape</code> decodes escapes, keeps UTF-8 intact, and hands interpolations back as source for the parser. Newlines are tokens so statements can end without semicolons; inside parentheses they are dropped.</li><li><b>Parse.</b> <code>load</code> parses the main file and every file it imports, once each. An import path starting with <code>github.com/</code> maps to <code>~/.plank/pkg/github.com/user/repo@ref/...</code> and is fetched with curl from raw.githubusercontent.com the first time, including files the package imports relatively. An import with <code>as x</code> goes through <code>qualify</code>, which renames every top-level name in that file to <code>x.name</code> and rewrites the module's own references to match, so the rest of the compiler sees one flat program with no clashes; <code>x.f(...)</code> in the importer is a method call on a name the codegen knows is a module. Lines in the k-th file are numbered from k million, so a single line number carries the file too, and <code>locate</code> turns it back into a path and a line for every error, compile time or run time. Recursive descent for statements, Pratt for expressions. Precedence lives in one dict.</li><li><b>Codegen.</b> <code>program</code> names every struct first, so fields can mention structs declared later, then declares every function and method (<code>Point.length</code> becomes <code>pk_Point.length</code> with <code>self</code> as its first argument), then fills in the bodies. A struct value is a pointer to a heap LLVM struct. An enum value is a pointer to a tag and enough 8-byte slots for its biggest case; <code>match</code> on an enum is one LLVM <code>switch</code> on the tag, and the compiler counts the cases it saw to refuse a match that misses one. <code>arrange</code> lines up positional and labeled arguments and fills defaults, for calls and struct building alike. A generic function is kept as its AST; <code>call_generic</code> evaluates the non-closure arguments, <code>unify</code> matches their types against the parameter types to bind each type parameter, <code>specialize</code> deep-copies the AST with the names substituted, and the copy is compiled once per distinct binding under a name like <code>first&lt;int&gt;</code>. A tuple type like <code>(int, str)</code> is a struct named exactly that with fields <code>_0</code> and <code>_1</code>, made by <code>tuple_struct</code> the first time it is named, so <code>t.0</code> is a field read and the formatter prints the field back as <code>.0</code>. Generic structs work the same way through <code>instantiate_struct</code>: <code>Stack&lt;int&gt;</code> becomes a real struct, with its methods compiled as <code>Stack&lt;int&gt;.push</code>, the first time the name is used in a type or a call; <code>Stack(items: [1])</code> binds <code>T</code> from the fields with the same <code>unify</code>. An optional <code>T?</code> is a pointer to a boxed <code>T</code>, null for <code>nil</code>; <code>coerce</code> does the boxing wherever a value lands in an optional slot (let, assignment, return, arguments, append). A closure is a pointer to two words, code and environment; the environment is an array of pointers to the variables it uses. <code>captures</code> scans each function for names any lambda mentions, and <code>declare</code> puts exactly those variables on the heap so a closure can outlive the call. A top-level function used as a value gets a constant closure around a small wrapper. A closure with no <code>-&gt;</code> is compiled once as a probe, where the first <code>return</code> sets the type, then thrown away and compiled for real. <code>match</code> as a value is parsed into a closure around a <code>match</code> statement whose arms <code>return</code>, so one code path handles both, at the price of a closure call. <code>try</code> calls <code>setjmp</code> through the runtime's stack of handlers; <code>pk_panic</code>, which every runtime error goes through, <code>longjmp</code>s to the newest one instead of exiting. A function that contains a <code>try</code> keeps all its variables in memory rather than registers, so values set before a throw are still there after it, and <code>return</code>, <code>break</code> and <code>continue</code> pop the handlers they jump out of. <code>==</code> on a list, dict, tuple, struct, enum or optional calls a private <code>eq.&lt;type&gt;</code> function generated once per type and registered before its body, so a struct that holds itself through an optional compares fine. There is no separate type checker. Every expression returns a pair of LLVM value and Plank type, and the operator and call rules check the types as they go. Variables are <code>alloca</code> slots; LLVM's mem2reg turns them into registers at O2.</li><li><b>Optimize and link.</b> llvmlite's new pass manager at O2, then the target machine emits a Mach-O or ELF object, and the system <code>cc</code> links it with <code>RUNTIME</code>, libc and libm. <code>RUNTIME</code> opens with the collector: every allocation carries a header naming its slot in a table; a collection sorts the table by address, scans the stack, the registers (spilled with <code>__builtin_unwind_init</code>; <code>setjmp</code> alone hides rbp on Linux, where glibc scrambles it) and the open <code>try</code> frames for words that point into a block, follows those through every non-string block, and frees what was never reached. Strings are marked atomic and never scanned. Runtime helpers that hold a caller's pointer only in a C local bump <code>pk_hold</code> so no collection can run under them; the stress mode in <code>test.py</code> is what found that this was needed. A collection runs once as many bytes have been allocated as survived the last one, so a steady program keeps a steady footprint. The generated C <code>main</code> hands <code>argc</code> and <code>argv</code> to the runtime for <code>args()</code>. <code>--static</code> adds <code>-static</code> to the link on Linux, so the binary carries libc with it; macOS cannot do that and says so. Nothing is freed yet: programs run and exit, and the OS takes the memory back.</li></ol>
@@ -2103,7 +2110,7 @@ print(m.ask(q))                                               <span class="c"># 
 <h1 id="index">Index</h1>
 <p class="ix-how">Numbers are chapters, and each one takes you to the spot.</p>
 <div class="ix-list">
-<div class="ix-group"><h2>A</h2><ul><li>agents <a href="#ix-52" aria-label="chapter 11">11</a></li><li>AI models<ul><li>answers as JSON <a href="#ix-50" aria-label="chapter 11">11</a></li><li>asking <a href="#ix-49" aria-label="chapter 11">11</a></li></ul></li><li>arguments, command line <a href="#ix-39" aria-label="chapter 9">9</a></li><li>arithmetic <a href="#ix-9" aria-label="chapter 2">2</a></li></ul></div><div class="ix-group"><h2>B</h2><ul><li>bool <a href="#ix-6" aria-label="chapter 2">2</a></li><li>break <a href="#ix-12" aria-label="chapter 3">3</a></li><li>building a program to share <a href="#ix-48" aria-label="chapter 10">10</a></li></ul></div><div class="ix-group"><h2>C</h2><ul><li>catch <a href="#ix-30" aria-label="chapter 7">7</a></li><li>closures <a href="#ix-34" aria-label="chapter 8">8</a></li><li>compiler <a href="#ix-57" aria-label="chapter 13">13</a></li><li>continue <a href="#ix-12" aria-label="chapter 3">3</a></li><li>contracts <a href="#ix-31" aria-label="chapter 7">7</a></li></ul></div><div class="ix-group"><h2>D</h2><ul><li>dates <a href="#ix-17" aria-label="chapter 4">4</a></li><li>dictionaries, <em>see</em> dicts</li><li>dicts <a href="#ix-21" aria-label="chapter 5">5</a><ul><li>counting with <a href="#ix-22" aria-label="chapter 5">5</a></li></ul></li></ul></div><div class="ix-group"><h2>E</h2><ul><li>else, <em>see</em> if</li><li>ensures <a href="#ix-31" aria-label="chapter 7">7</a></li><li>enums <a href="#ix-25" aria-label="chapter 6">6</a></li><li>errors<ul><li>finding them by trying <a href="#ix-56" aria-label="chapter 12">12</a></li><li>from the compiler <a href="#ix-5" aria-label="chapter 1">1</a></li><li>that stop the program <a href="#ix-29" aria-label="chapter 7">7</a></li></ul></li><li>exceptions, <em>see</em> try</li></ul></div><div class="ix-group"><h2>F</h2><ul><li>Fibonacci numbers <a href="#ix-18" aria-label="chapter 4">4</a><ul><li>timed in five languages <a href="#ix-60" aria-label="chapter 13">13</a></li></ul></li><li>files <a href="#ix-37" aria-label="chapter 9">9</a></li><li>filter <a href="#ix-20" aria-label="chapter 5">5</a></li><li>FizzBuzz <a href="#ix-13" aria-label="chapter 3">3</a></li><li>float <a href="#ix-6" aria-label="chapter 2">2</a><ul><li>why not for money <a href="#ix-54" aria-label="chapter 12">12</a></li></ul></li><li>folders <a href="#ix-38" aria-label="chapter 9">9</a></li><li>for <a href="#ix-11" aria-label="chapter 3">3</a></li><li>formatting code <a href="#ix-47" aria-label="chapter 10">10</a></li><li>functions <a href="#ix-14" aria-label="chapter 4">4</a><ul><li>as values <a href="#ix-33" aria-label="chapter 8">8</a></li><li>main <a href="#ix-3" aria-label="chapter 1">1</a></li></ul></li></ul></div><div class="ix-group"><h2>G</h2><ul><li>generic types <a href="#ix-27" aria-label="chapter 6">6</a></li></ul></div><div class="ix-group"><h2>H</h2><ul><li>hello, world <a href="#ix-2" aria-label="chapter 1">1</a></li><li>HTTP <a href="#ix-42" aria-label="chapter 9">9</a></li></ul></div><div class="ix-group"><h2>I</h2><ul><li>if <a href="#ix-10" aria-label="chapter 3">3</a></li><li>import <a href="#ix-43" aria-label="chapter 10">10</a></li><li>input <a href="#ix-39" aria-label="chapter 9">9</a></li><li>installing Plank <a href="#ix-1" aria-label="appendix P">P</a></li><li>int <a href="#ix-6" aria-label="chapter 2">2</a></li></ul></div><div class="ix-group"><h2>J</h2><ul><li>JSON <a href="#ix-41" aria-label="chapter 9">9</a><ul><li>from a model <a href="#ix-50" aria-label="chapter 11">11</a></li></ul></li></ul></div><div class="ix-group"><h2>L</h2><ul><li>lambdas, <em>see</em> closures</li><li>let <a href="#ix-7" aria-label="chapter 2">2</a></li><li>lexer <a href="#ix-57" aria-label="chapter 13">13</a></li><li>lists <a href="#ix-19" aria-label="chapter 5">5</a><ul><li>map and filter <a href="#ix-20" aria-label="chapter 5">5</a></li><li>sorting <a href="#ix-35" aria-label="chapter 8">8</a></li></ul></li><li>LLVM <a href="#ix-59" aria-label="chapter 13">13</a></li><li>loops, <em>see</em> for</li></ul></div><div class="ix-group"><h2>M</h2><ul><li>main <a href="#ix-3" aria-label="chapter 1">1</a></li><li>map <a href="#ix-20" aria-label="chapter 5">5</a></li><li>match <a href="#ix-26" aria-label="chapter 6">6</a></li><li>memory <a href="#ix-58" aria-label="chapter 13">13</a></li><li>methods <a href="#ix-24" aria-label="chapter 6">6</a></li><li>modules, <em>see</em> import</li><li>money <a href="#ix-54" aria-label="chapter 12">12</a></li></ul></div><div class="ix-group"><h2>N</h2><ul><li>nil <a href="#ix-28" aria-label="chapter 7">7</a></li><li>numbers, <em>see</em> int</li></ul></div><div class="ix-group"><h2>O</h2><ul><li>old <a href="#ix-31" aria-label="chapter 7">7</a></li><li>operators <a href="#ix-9" aria-label="chapter 2">2</a></li><li>optionals <a href="#ix-28" aria-label="chapter 7">7</a></li></ul></div><div class="ix-group"><h2>P</h2><ul><li>packages <a href="#ix-44" aria-label="chapter 10">10</a></li><li>parameters <a href="#ix-14" aria-label="chapter 4">4</a><ul><li>defaults and labels <a href="#ix-15" aria-label="chapter 4">4</a></li></ul></li><li>parser <a href="#ix-57" aria-label="chapter 13">13</a></li><li>passwords, checking <a href="#ix-36" aria-label="chapter 8">8</a></li><li>plank check <a href="#ix-31" aria-label="chapter 7">7</a></li><li>print <a href="#ix-2" aria-label="chapter 1">1</a></li></ul></div><div class="ix-group"><h2>R</h2><ul><li>ranges <a href="#ix-11" aria-label="chapter 3">3</a></li><li>reading files, <em>see</em> files</li><li>recursion <a href="#ix-18" aria-label="chapter 4">4</a></li><li>REPL <a href="#ix-4" aria-label="chapter 1">1</a></li><li>requires <a href="#ix-31" aria-label="chapter 7">7</a></li><li>Result <a href="#ix-32" aria-label="chapter 7">7</a></li><li>return <a href="#ix-14" aria-label="chapter 4">4</a></li></ul></div><div class="ix-group"><h2>S</h2><ul><li>sets <a href="#ix-23" aria-label="chapter 5">5</a></li><li>shell, running commands in <a href="#ix-40" aria-label="chapter 9">9</a></li><li>sorting <a href="#ix-35" aria-label="chapter 8">8</a></li><li>speed <a href="#ix-60" aria-label="chapter 13">13</a></li><li>spend, the project <a href="#ix-53" aria-label="chapter 12">12</a></li><li>str <a href="#ix-6" aria-label="chapter 2">2</a><ul><li>putting values inside <a href="#ix-8" aria-label="chapter 2">2</a></li></ul></li><li>strings, <em>see</em> str</li><li>structs <a href="#ix-24" aria-label="chapter 6">6</a></li></ul></div><div class="ix-group"><h2>T</h2><ul><li>temperatures <a href="#ix-46" aria-label="chapter 10">10</a></li><li>tests <a href="#ix-45" aria-label="chapter 10">10</a><ul><li>before the rest is written <a href="#ix-55" aria-label="chapter 12">12</a></li><li>for a module <a href="#ix-46" aria-label="chapter 10">10</a></li></ul></li><li>throw <a href="#ix-30" aria-label="chapter 7">7</a></li><li>tools <a href="#ix-51" aria-label="chapter 11">11</a></li><li>try <a href="#ix-30" aria-label="chapter 7">7</a></li><li>tuples <a href="#ix-16" aria-label="chapter 4">4</a></li></ul></div><div class="ix-group"><h2>V</h2><ul><li>var <a href="#ix-7" aria-label="chapter 2">2</a></li><li>variables, <em>see</em> let</li></ul></div><div class="ix-group"><h2>W</h2><ul><li>web, the, <em>see</em> HTTP</li><li>while <a href="#ix-12" aria-label="chapter 3">3</a></li></ul></div>
+<div class="ix-group"><h2>A</h2><ul><li>agents <a href="#ix-53" aria-label="chapter 11">11</a></li><li>AI models<ul><li>answers as JSON <a href="#ix-51" aria-label="chapter 11">11</a></li><li>asking <a href="#ix-50" aria-label="chapter 11">11</a></li></ul></li><li>arguments, command line <a href="#ix-40" aria-label="chapter 9">9</a></li><li>arithmetic <a href="#ix-10" aria-label="chapter 2">2</a></li></ul></div><div class="ix-group"><h2>B</h2><ul><li>bool <a href="#ix-7" aria-label="chapter 2">2</a></li><li>break <a href="#ix-13" aria-label="chapter 3">3</a></li><li>building a program to share <a href="#ix-49" aria-label="chapter 10">10</a></li></ul></div><div class="ix-group"><h2>C</h2><ul><li>catch <a href="#ix-31" aria-label="chapter 7">7</a></li><li>closures <a href="#ix-35" aria-label="chapter 8">8</a></li><li>compiler <a href="#ix-58" aria-label="chapter 13">13</a></li><li>continue <a href="#ix-13" aria-label="chapter 3">3</a></li><li>contracts <a href="#ix-32" aria-label="chapter 7">7</a></li></ul></div><div class="ix-group"><h2>D</h2><ul><li>dates <a href="#ix-18" aria-label="chapter 4">4</a></li><li>dictionaries, <em>see</em> dicts</li><li>dicts <a href="#ix-22" aria-label="chapter 5">5</a><ul><li>counting with <a href="#ix-23" aria-label="chapter 5">5</a></li></ul></li></ul></div><div class="ix-group"><h2>E</h2><ul><li>editor <a href="#ix-6" aria-label="chapter 1">1</a></li><li>else, <em>see</em> if</li><li>ensures <a href="#ix-32" aria-label="chapter 7">7</a></li><li>enums <a href="#ix-26" aria-label="chapter 6">6</a></li><li>errors<ul><li>finding them by trying <a href="#ix-57" aria-label="chapter 12">12</a></li><li>from the compiler <a href="#ix-5" aria-label="chapter 1">1</a></li><li>that stop the program <a href="#ix-30" aria-label="chapter 7">7</a></li></ul></li><li>exceptions, <em>see</em> try</li></ul></div><div class="ix-group"><h2>F</h2><ul><li>Fibonacci numbers <a href="#ix-19" aria-label="chapter 4">4</a><ul><li>timed in five languages <a href="#ix-61" aria-label="chapter 13">13</a></li></ul></li><li>files <a href="#ix-38" aria-label="chapter 9">9</a></li><li>filter <a href="#ix-21" aria-label="chapter 5">5</a></li><li>FizzBuzz <a href="#ix-14" aria-label="chapter 3">3</a></li><li>float <a href="#ix-7" aria-label="chapter 2">2</a><ul><li>why not for money <a href="#ix-55" aria-label="chapter 12">12</a></li></ul></li><li>folders <a href="#ix-39" aria-label="chapter 9">9</a></li><li>for <a href="#ix-12" aria-label="chapter 3">3</a></li><li>formatting code <a href="#ix-48" aria-label="chapter 10">10</a></li><li>functions <a href="#ix-15" aria-label="chapter 4">4</a><ul><li>as values <a href="#ix-34" aria-label="chapter 8">8</a></li><li>main <a href="#ix-3" aria-label="chapter 1">1</a></li></ul></li></ul></div><div class="ix-group"><h2>G</h2><ul><li>generic types <a href="#ix-28" aria-label="chapter 6">6</a></li></ul></div><div class="ix-group"><h2>H</h2><ul><li>hello, world <a href="#ix-2" aria-label="chapter 1">1</a></li><li>HTTP <a href="#ix-43" aria-label="chapter 9">9</a></li></ul></div><div class="ix-group"><h2>I</h2><ul><li>if <a href="#ix-11" aria-label="chapter 3">3</a></li><li>import <a href="#ix-44" aria-label="chapter 10">10</a></li><li>input <a href="#ix-40" aria-label="chapter 9">9</a></li><li>installing Plank <a href="#ix-1" aria-label="appendix P">P</a></li><li>int <a href="#ix-7" aria-label="chapter 2">2</a></li></ul></div><div class="ix-group"><h2>J</h2><ul><li>JSON <a href="#ix-42" aria-label="chapter 9">9</a><ul><li>from a model <a href="#ix-51" aria-label="chapter 11">11</a></li></ul></li></ul></div><div class="ix-group"><h2>L</h2><ul><li>lambdas, <em>see</em> closures</li><li>let <a href="#ix-8" aria-label="chapter 2">2</a></li><li>lexer <a href="#ix-58" aria-label="chapter 13">13</a></li><li>lists <a href="#ix-20" aria-label="chapter 5">5</a><ul><li>map and filter <a href="#ix-21" aria-label="chapter 5">5</a></li><li>sorting <a href="#ix-36" aria-label="chapter 8">8</a></li></ul></li><li>LLVM <a href="#ix-60" aria-label="chapter 13">13</a></li><li>loops, <em>see</em> for</li></ul></div><div class="ix-group"><h2>M</h2><ul><li>main <a href="#ix-3" aria-label="chapter 1">1</a></li><li>map <a href="#ix-21" aria-label="chapter 5">5</a></li><li>match <a href="#ix-27" aria-label="chapter 6">6</a></li><li>memory <a href="#ix-59" aria-label="chapter 13">13</a></li><li>methods <a href="#ix-25" aria-label="chapter 6">6</a></li><li>modules, <em>see</em> import</li><li>money <a href="#ix-55" aria-label="chapter 12">12</a></li></ul></div><div class="ix-group"><h2>N</h2><ul><li>nil <a href="#ix-29" aria-label="chapter 7">7</a></li><li>numbers, <em>see</em> int</li></ul></div><div class="ix-group"><h2>O</h2><ul><li>old <a href="#ix-32" aria-label="chapter 7">7</a></li><li>operators <a href="#ix-10" aria-label="chapter 2">2</a></li><li>optionals <a href="#ix-29" aria-label="chapter 7">7</a></li></ul></div><div class="ix-group"><h2>P</h2><ul><li>packages <a href="#ix-45" aria-label="chapter 10">10</a></li><li>parameters <a href="#ix-15" aria-label="chapter 4">4</a><ul><li>defaults and labels <a href="#ix-16" aria-label="chapter 4">4</a></li></ul></li><li>parser <a href="#ix-58" aria-label="chapter 13">13</a></li><li>passwords, checking <a href="#ix-37" aria-label="chapter 8">8</a></li><li>plank check <a href="#ix-32" aria-label="chapter 7">7</a></li><li>print <a href="#ix-2" aria-label="chapter 1">1</a></li></ul></div><div class="ix-group"><h2>R</h2><ul><li>ranges <a href="#ix-12" aria-label="chapter 3">3</a></li><li>reading files, <em>see</em> files</li><li>recursion <a href="#ix-19" aria-label="chapter 4">4</a></li><li>REPL <a href="#ix-4" aria-label="chapter 1">1</a></li><li>requires <a href="#ix-32" aria-label="chapter 7">7</a></li><li>Result <a href="#ix-33" aria-label="chapter 7">7</a></li><li>return <a href="#ix-15" aria-label="chapter 4">4</a></li></ul></div><div class="ix-group"><h2>S</h2><ul><li>sets <a href="#ix-24" aria-label="chapter 5">5</a></li><li>shell, running commands in <a href="#ix-41" aria-label="chapter 9">9</a></li><li>sorting <a href="#ix-36" aria-label="chapter 8">8</a></li><li>speed <a href="#ix-61" aria-label="chapter 13">13</a></li><li>spend, the project <a href="#ix-54" aria-label="chapter 12">12</a></li><li>str <a href="#ix-7" aria-label="chapter 2">2</a><ul><li>putting values inside <a href="#ix-9" aria-label="chapter 2">2</a></li></ul></li><li>strings, <em>see</em> str</li><li>structs <a href="#ix-25" aria-label="chapter 6">6</a></li></ul></div><div class="ix-group"><h2>T</h2><ul><li>temperatures <a href="#ix-47" aria-label="chapter 10">10</a></li><li>tests <a href="#ix-46" aria-label="chapter 10">10</a><ul><li>before the rest is written <a href="#ix-56" aria-label="chapter 12">12</a></li><li>for a module <a href="#ix-47" aria-label="chapter 10">10</a></li></ul></li><li>throw <a href="#ix-31" aria-label="chapter 7">7</a></li><li>tools <a href="#ix-52" aria-label="chapter 11">11</a></li><li>try <a href="#ix-31" aria-label="chapter 7">7</a></li><li>tuples <a href="#ix-17" aria-label="chapter 4">4</a></li></ul></div><div class="ix-group"><h2>V</h2><ul><li>var <a href="#ix-8" aria-label="chapter 2">2</a></li><li>variables, <em>see</em> let</li><li>VS Code <a href="#ix-6" aria-label="chapter 1">1</a></li></ul></div><div class="ix-group"><h2>W</h2><ul><li>web, the, <em>see</em> HTTP</li><li>while <a href="#ix-13" aria-label="chapter 3">3</a></li></ul></div>
 </div>
 </section>
   </main>

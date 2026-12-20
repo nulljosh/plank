@@ -30,14 +30,17 @@ struct Item {
   own: str = ""
 }
 
+# errors: what is wrong so far, each with its line in front. broken: functions and types that did not compile; a
+# complaint about one would only repeat that. texts: files by path, what an editor has open and what was read. offline:
+# an editor must not go and fetch a package while you type its name
 struct Program {
   files: [str]
   items: [Item] = []
   modules: [str: bool] = [:]
   errors: [str] = []
   broken: [str: bool] = [:]
-  # what is wrong so far, each with its line in front
-  # functions and types that did not compile; a complaint about one would only repeat that
+  texts: [str: str] = [:]
+  offline: bool = false
 }
 
 struct Source {
@@ -140,12 +143,16 @@ fn load(prog: Program, src: str) {
         continue
       }
       if not exists(target) and target.starts_with(cache()) {
+        if prog.offline {
+          throw "\(a.line): '\(path)' is not here yet; run the program once to fetch it"
+        }
         fetch_package(target, a.line)
       }
-      let text = if exists(target) { read_file(target) } else { nil }
+      let text = prog.texts.get(target) ?? (if exists(target) { read_file(target) } else { nil })
       if text == nil {
         throw "\(a.line): cannot import '\(path)': no file at \(target)"
       }
+      prog.texts[target] = text!
       todo.append(Source(text!, target, alias))
       seen.append(target)
       files.append(target)
@@ -164,6 +171,8 @@ fn load(prog: Program, src: str) {
 
 fn built_in(prog: Program, src: str, k: int) {
   let binds: [str: str] = [:]
+  let (name, _) = locate(k * stride() + 1, prog.files)
+  prog.texts[name] = src
   for a in Parser(lex(src, k * stride() + 1)).program() {
     prog.items.append(Item(a, a.kids[0].text, binds))
   }

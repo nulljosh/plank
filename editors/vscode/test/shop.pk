@@ -1,0 +1,18 @@
+struct Item {
+  name: str
+  price: float
+}
+
+fn total(items: [Item]) -> float {
+  var sum = 0
+  for item in items {
+    sum += item.cost
+  }
+  return sum * 1.12
+}
+
+fn main() {
+  let cart = [Item("saw", 24.5)]
+  print("items: " + len(cart))
+  print(totl(cart))
+}

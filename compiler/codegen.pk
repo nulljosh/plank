@@ -57,6 +57,13 @@ struct Walk {
 }
 
 # everything that belongs to the function being written; a closure or a helper gets a fresh one and puts the old one back
+# a variable and where it was declared, for editors
+struct Seen {
+  line: int
+  name: str
+  ty: str
+}
+
 struct Frame {
   slots: [str] = []
   code: [str] = []
@@ -337,6 +344,7 @@ struct Gen {
   made: [str: bool] = [:]
   errors: [str] = []
   broken: [str: bool] = [:]
+  seen: [Seen] = []
   out: [str] = []
   f: Frame = Frame()
   count: int = 0
@@ -632,6 +640,7 @@ struct Gen {
     let heap = name in self.f.captured or self.f.has_try
     let ptr = if heap { self.call_c("pk_alloc", "str", [self.num(8)]).v } else { self.slot(val.ty) }
     scope[name] = Var(ptr, val.ty, mutable)
+    self.seen.append(Seen(line, name, val.ty))
     self.store(val, ptr)
     return ptr
   }

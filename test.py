@@ -192,7 +192,7 @@ names += ["append", "pop", "map", "filter", "reduce", "sort", "sorted", "first",
           "reverse", "reversed", "sum", "min", "max", "enumerate", "join", "keys", "values", "get", "remove", "items"]
 undocumented = [n for n in names if n and not re.search(r"\b" + re.escape(n) + r"\b", spec)]
 readme = open("README.md").read()
-undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check") if "plank " + c not in readme]
+undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp") if "plank " + c not in readme]
 print(("ok   " if not undocumented else "FAIL ") + f"docs cover the language ({len(names)} names)")
 if undocumented:
     print("not in the docs:", ", ".join(undocumented))
@@ -215,7 +215,22 @@ print(("ok   " if ok else "FAIL ") + "landing keeps side padding and clip-proof 
 if not ok:
     sys.exit(1)
 
+# plank lsp, asked what an editor asks; only the native plank has it
+def editor(plank):
+    out = subprocess.run([sys.executable, "tests/lsp.py", plank], capture_output=True, text=True)
+    print(("FAIL " if out.returncode else "ok   ") + "plank lsp answers an editor")
+    if out.returncode:
+        print(out.stderr)
+        sys.exit(1)
+
+# the VS Code extension goes out with the plank it was tested with
+import json
+ext = json.load(open("editors/vscode/package.json"))["version"]
+if ext != re.search(r'^VERSION = "(.*)"', open("plank.py").read(), re.M).group(1):
+    sys.exit(f"FAIL editors/vscode/package.json says {ext}; give it plank.py's version")
+
 if PLANK != "./plank":
+    editor(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
 
@@ -286,6 +301,8 @@ for name, state, got in wrong:
     print(f"  {name}: {state}\n{got[:600]}")
 if wrong:
     sys.exit(1)
+
+editor(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet
 MANY = """struct P {

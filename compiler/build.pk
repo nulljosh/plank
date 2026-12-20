@@ -4,6 +4,8 @@ import "codegen.pk"
 
 extern fn system(cmd: str) -> int
 
+extern fn strlen(text: str) -> int
+
 fn warn(text: str) {
   run("printf '%s\\n' \(quote(text)) >&2")
 }

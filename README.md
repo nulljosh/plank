@@ -49,6 +49,7 @@ plank build file.pk          native binary (--static for a portable Linux one)
 plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
 plank repl                   try it a line at a time
+plank lsp                    what your editor talks to
 plank test [dir]             run every .pk in a folder; each passes by printing ok
 plank fmt [--check]          lay out .pk files the house way
 plank doc [name]             the built-ins
@@ -83,6 +84,10 @@ The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), 
 - [`docs/SPEC.md`](docs/SPEC.md): the reference, every rule on one page.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the compiler, file by file.
 - [`docs/COMPARE.md`](docs/COMPARE.md): how it stacks up against Python, Ruby and Swift.
+
+## In your editor
+
+`plank lsp` marks every mistake as you type, says what a name is, completes it, jumps to where it comes from and formats on save. For VS Code, take `plank-vscode-VERSION.vsix` from the [latest release](https://github.com/nulljosh/plank/releases/latest) and run `code --install-extension` on it. Neovim, Helix and others need a few lines: [`docs/EDITORS.md`](docs/EDITORS.md).
 
 ## Two compilers
 

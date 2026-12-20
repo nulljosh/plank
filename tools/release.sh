@@ -30,9 +30,14 @@ if ! python3 test.py "$try/plank" >/tmp/plank-native-test.log; then
     exit 1
 fi
 
+# the VS Code extension, packed from the locked versions CI tested
+vsix=.dist/plank-vscode-$v.vsix
+(cd editors/vscode && npm ci --no-audit --no-fund >/dev/null && npm run package >/dev/null)
+mv editors/vscode/plank.vsix "$vsix"
+
 git tag "v$v"
 git push -q origin HEAD "v$v"
-gh release create "v$v" "$pack" --title "$title" --notes "$notes" >/dev/null
+gh release create "v$v" "$pack" "$vsix" --title "$title" --notes "$notes" >/dev/null
 
 # the tap: a formula for this tarball, once the one GitHub serves is the one that was tested
 url="https://github.com/nulljosh/plank/releases/download/v$v/plank-$v.tar.gz"

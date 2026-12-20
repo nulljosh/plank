@@ -1,0 +1,39 @@
+{
+  "name": "Plank",
+  "scopeName": "source.plank",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "name": "comment.line.number-sign.plank", "match": "#.*$" },
+        { "include": "#string" },
+        { "match": "\\b(fn)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.function.plank" }, "2": { "name": "entity.name.function.plank" } } },
+        { "match": "\\b(struct|enum)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.plank" }, "2": { "name": "entity.name.type.plank" } } },
+        { "name": "storage.modifier.plank", "match": "\\b(extern|tool(?=\\s+fn))\\b" },
+        { "name": "keyword.control.plank", "match": "\\b(if|else|while|for|in|return|break|continue|match|try|catch|throw|import|as(?=\\s+\\w+\\s*$))\\b" },
+        { "name": "keyword.control.contract.plank", "match": "\\b(requires|ensures)(?=\\s*\\{)" },
+        { "name": "storage.type.plank", "match": "\\b(let|var|fn)\\b" },
+        { "name": "keyword.operator.logical.plank", "match": "\\b(and|or|not)\\b" },
+        { "name": "constant.language.plank", "match": "\\b(true|false|nil)\\b" },
+        { "name": "variable.language.self.plank", "match": "\\bself\\b" },
+        { "name": "support.type.plank", "match": "\\b(int|float|bool|str)\\b(?!\\()" },
+        { "name": "constant.numeric.plank", "match": "\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b" },
+        { "name": "variable.other.enummember.plank", "match": "(?<![\\w)\\]])\\.[a-z_]\\w*" },
+        { "name": "entity.name.type.plank", "match": "\\b[A-Z]\\w*\\b" },
+        { "name": "entity.name.function.call.plank", "match": "\\b[a-z_]\\w*(?=\\()" },
+        { "name": "keyword.operator.plank", "match": "=>|->|\\?\\?|\\?\\.|\\.\\.|[-+*/%]=?|[=!<>]=?|\\?|!" }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.plank",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "meta.interpolation.plank", "begin": "\\\\\\(", "end": "\\)", "beginCaptures": { "0": { "name": "punctuation.section.interpolation.plank" } }, "endCaptures": { "0": { "name": "punctuation.section.interpolation.plank" } }, "contentName": "source.plank", "patterns": [{ "include": "#parens" }, { "include": "#code" }] },
+        { "name": "constant.character.escape.plank", "match": "\\\\[nt\"\\\\0]" },
+        { "name": "invalid.illegal.escape.plank", "match": "\\\\." }
+      ]
+    },
+    "parens": { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#parens" }, { "include": "#code" }] }
+  }
+}
