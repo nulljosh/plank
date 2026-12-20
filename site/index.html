@@ -15,8 +15,8 @@
 <meta name="twitter:image" content="https://plank.jaybulb.com/og.png">
 <link rel="canonical" href="https://plank.jaybulb.com/">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="tokens.css?v=6">
-<link rel="stylesheet" href="landing.css?v=6">
+<link rel="stylesheet" href="tokens.css?v=7">
+<link rel="stylesheet" href="landing.css?v=7">
 <link rel="stylesheet" href="hero.css?v=6">
 </head>
 <body>
@@ -25,7 +25,7 @@
 <nav class="localnav" aria-label="Plank">
   <div class="pill">
     <a class="brand" href="#main" aria-label="Plank, top of the page"><i></i><span>Plank</span></a>
-    <a class="link" href="#programs">Programs</a><a class="link" href="#language">Language</a><a class="link" href="#specs">Specs</a><a class="link" href="book/">Book</a>
+    <a class="link" href="#programs">Programs</a><a class="link" href="#mistakes">Mistakes</a><a class="link" href="#language">Language</a><a class="link" href="#specs">Specs</a><a class="link" href="book/">Book</a>
     <a class="get" href="#install">Install</a>
   </div>
 </nav>
@@ -60,9 +60,45 @@
   </div>
 </section>
 
-<section class="say" aria-label="Self-hosting">
-  <h2>Plank compiles Plank.</h2>
-  <p>The one you install is written in Plank. It builds every program here, then builds itself, and the copy writes exactly the same code. The first compiler, one Python file, is still there to read.</p>
+<section class="sec" id="mistakes">
+  <h2>Every mistake, in one run.</h2>
+  <p class="sub">Plank doesn't stop at the first one. It lists them all, says each thing once, and tells you what to do.</p>
+  <div class="demo fix">
+    <pre class="lines" id="badSrc" data-bad="9 11 16 17" tabindex="0" aria-label="A program with four mistakes">struct Item {
+  name: str
+  price: float
+}
+
+fn total(items: [Item]) -&gt; float {
+  var sum = 0
+  for item in items {
+    sum += item.cost
+  }
+  return sum * 1.12
+}
+
+fn main() {
+  let cart = [Item("saw", 24.5)]
+  print("items: " + len(cart))
+  print(totl(cart))
+}</pre>
+    <div class="said" role="group" aria-label="What Plank says"><b>$ plank shop.pk</b><ol id="badSaid">
+      <li><i>9</i><span>Item has no field 'cost', it has name, price</span></li>
+      <li><i>11</i><span>int * float: types must match, use int() or float()</span></li>
+      <li><i>16</i><span>str + int: types must match, use str()</span></li>
+      <li><i>17</i><span>unknown function 'totl'</span></li>
+    </ol></div>
+  </div>
+</section>
+
+<section class="say own" aria-label="Self-hosting">
+  <h2>Plank is written in Plank.</h2>
+  <p>It builds every program here, then builds itself, and the copy writes exactly the same code. The first compiler, one Python file, is still there to read.</p>
+  <dl class="facts">
+    <div><dt>KB, the whole download</dt><dd>480</dd></div>
+    <div><dt>seconds to build it</dt><dd>4</dd></div>
+    <div><dt>thing it needs: clang</dt><dd>1</dd></div>
+  </dl>
 </section>
 
 <section class="sec" id="language">
@@ -86,7 +122,7 @@ tool fn add(a: int, b: int) -> int {
 {
   return xs[-1]
 }</pre></div>
-    <div class="tile"><h3>Every mistake at once.</h3><p>One run lists everything that is wrong, with its line, and says each thing once.</p></div>
+    <div class="tile"><h3>Straight to native.</h3><p>Source becomes machine code through LLVM. No interpreter, no virtual machine.</p></div>
     <div class="tile"><h3>nil is a type.</h3><p>A value that may be missing says so, and the compiler makes you check.</p></div>
     <div class="tile"><h3>Batteries included.</h3><p>JSON, regex, dates, files, HTTP, sets, and packages straight from GitHub.</p></div>
     <div class="tile full"><h3>One command for everything.</h3><p><code>plank run</code>, <code>build</code>, <code>test</code>, <code>check</code>, <code>fmt</code>, <code>doc</code> and a <code>repl</code>. Nothing to configure.</p></div>
@@ -107,6 +143,12 @@ plank repl</pre></div>
   <h2>Tech specs</h2>
   <p class="sub">Small on purpose.</p>
   <div class="list">
+    <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>6.0</dt><dd>One run shows every mistake instead of only the first.</dd></div>
+      <div><dt>5.0</dt><dd>The Plank you install is written in Plank. No Python, only clang.</dd></div>
+      <div><dt>4.13</dt><dd>Functions can say what they need and promise, and <code>plank check</code> tests it.</dd></div>
+      <div><dt>All of it</dt><dd><a href="https://github.com/nulljosh/plank/releases">Every release</a></dd></div>
+    </dl></details>
     <details class="spec"><summary>Performance</summary><dl>
       <div><dt>fib(35)</dt><dd>0.03 seconds as a native binary.</dd></div>
       <div><dt>Memory</dt><dd>A mark and sweep garbage collector, part of the runtime.</dd></div>
@@ -115,7 +157,7 @@ plank repl</pre></div>
       <div><dt>Lexer</dt><dd>One regex and a small scanner turn text into tokens.</dd></div>
       <div><dt>Parser</dt><dd>Recursive descent for statements, Pratt for expressions.</dd></div>
       <div><dt>Code</dt><dd>One walk writes LLVM IR and checks types as it goes.</dd></div>
-      <div><dt>Linker</dt><dd>LLVM optimizes, your C compiler links against libc.</dd></div>
+      <div><dt>Linker</dt><dd>clang optimizes it and links it against libc.</dd></div>
       <div><dt>Read more</dt><dd><a href="https://github.com/nulljosh/plank/blob/main/docs/ARCHITECTURE.md">Architecture</a></dd></div>
     </dl></details>
     <details class="spec"><summary>Runs on</summary><dl>
@@ -153,7 +195,7 @@ plank repl</pre></div>
 
 <script src="demo.js"></script>
 <script src="hero.js?v=6"></script>
-<script src="landing.js?v=6"></script>
+<script src="landing.js?v=7"></script>
 <script src="footer-band.js?v=2" defer></script>
 </body>
 </html>

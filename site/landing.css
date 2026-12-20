@@ -69,6 +69,29 @@ pre { margin: 0; }
   .mode { display: none; } .tabs button { padding: 12px 14px; }
 }
 
+/* a program with mistakes beside what Plank says about them; the wrong lines are marked in both */
+.fix { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.lines { padding: 20px 0; font-size: 13px; line-height: 22px; overflow-x: auto; }
+.lines span.ln { display: block; width: max-content; min-width: 100%; padding: 0 20px 0 0; }
+.lines span.ln::before { content: attr(data-n); display: inline-block; width: 44px; padding-right: 16px; text-align: right; color: var(--sub); }
+.lines span.bad { background: color-mix(in srgb, var(--plank) 34%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.said { background: #0c1f47; color: #dfe8f7; padding: 20px 24px; font: 13px/22px var(--mono); letter-spacing: 0; }
+.said b { font-weight: 400; opacity: .8; }
+.said ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
+.said li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
+.said i { font-style: normal; text-align: right; color: var(--plank); font-weight: 600; }
+.said span { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1000px) { .said { padding: 24px 28px; font-size: 14px; line-height: 24px; } .said ol { margin-top: 24px; gap: 28px; } }
+@media (max-width: 760px) { .fix { grid-template-columns: minmax(0, 1fr); } }
+
+/* three numbers under the self-hosting line */
+.own { max-width: 760px; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 40px 0 0; }
+.facts div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px; }
+.facts dd { margin: 0; font: 700 64px/64px var(--display); letter-spacing: -.04em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.facts dt { color: var(--sub); font-size: 15px; line-height: 20px; }
+@media (max-width: 640px) { .facts { gap: 12px; } .facts dd { font-size: 44px; line-height: 48px; } .facts dt { font-size: 13px; line-height: 18px; } }
+
 /* tiles */
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .tile { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; min-width: 0; }
