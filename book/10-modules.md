@@ -40,7 +40,9 @@ import "github.com/nulljosh/plank@v3.1.0/examples/lib/money.pk" as money
 
 `@v3.1.0` pins a tag.
 
-> **Note** There is no registry and no lock file. A package is a file in a git repository, and the tag says which version of it you mean.
+A tag can be moved, though, and `@main` moves every day. When a program matters, run `plank lock main.pk`. It writes `plank.lock` beside it, with the exact commit each package is at now. Check that file in, and everyone who builds your program gets the same code you did, until you run `plank lock --update main.pk`.
+
+> **Note** There is no registry. A package is a file in a git repository, and the tag says which version of it you mean.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Plank handoff (2026-12-19)
 
-The loop now runs to 10. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. All are in ARCHITECTURE.md.
+The loop now runs to 10. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. 9.0.0: `plank lock` and the benchmark page (`bench/run.py`, then `tools/gen-bench.py`). All are in ARCHITECTURE.md.
 
 ## How it fits together
 
@@ -19,7 +19,7 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Next
 
-9: package versions with a lockfile, and a benchmark page. Then 10 in `roadmap.md`. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+10 in `roadmap.md`: plain English in a `.pk` file. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
 
 ## Restart prompt
 

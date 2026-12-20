@@ -41,8 +41,9 @@ struct Program {
   broken: [str: bool] = [:]
   texts: [str: str] = [:]
   offline: bool = false
-  tasks: bool = false
-  # whether it starts any
+  tasks: bool = false  # whether it starts any
+  locks: [str: str]? = nil  # the commit each package@tag stands for, when there is a plank.lock
+  locking: bool = false  # plank lock: work out the ones that are missing
 }
 
 struct Source {
@@ -77,7 +78,7 @@ fn cache() -> str {
 }
 
 # import "github.com/user/repo@v1/dir/file.pk": where that file lives in the cache, or nil for a plain path
-fn package_path(path: str, line: int) -> str? {
+fn package_path(prog: Program, path: str, line: int) -> str? {
   if not path.starts_with("github.com/") {
     return nil
   }
@@ -85,10 +86,97 @@ fn package_path(path: str, line: int) -> str? {
   if len(p) < 4 or not path.ends_with(".pk") or p[1] == "" or p[2] == "" {
     throw "\(line): a package import looks like \"github.com/user/repo@tag/path/file.pk\", not '\(path)'"
   }
+  if ".." in p {
+    throw "\(line): a package import cannot climb out with ..: '\(path)'"
+  }
   if not ("@" in p[2]) {
     p[2] += "@main"
   }
+  if let locks = prog.locks {
+    let name = p[..3].join("/")
+    if not (name in locks) {
+      if not prog.locking {
+        throw "\(line): \(name) is not in plank.lock; run plank lock \(prog.files[0])"
+      }
+      locks[name] = commit_of(name, line)
+    }
+    p[2] = p[2].split("@")[0] + "@" + locks[name]
+  }
   return cache() + p.join("/")
+}
+
+# the commit github.com/user/repo@tag is now. A tag wins over a branch of the same name
+fn commit_of(name: str, line: int) -> str {
+  let at = name.split("@")
+  if at[1].matches("^[0-9a-f]{40}$") {
+    return at[1]
+  }
+  let said = run("GIT_TERMINAL_PROMPT=0 git ls-remote -- \(quote("https://" + at[0])) 2>/dev/null")
+  for ref in ["refs/tags/\(at[1])^{}", "refs/tags/\(at[1])", "refs/heads/\(at[1])"] {
+    for l in said.split("\n") {
+      let parts = l.split("\t")
+      if len(parts) == 2 and parts[1] == ref {
+        return parts[0]
+      }
+    }
+  }
+  throw "\(line): cannot find \(name): no such tag or branch, no network, or no git here"
+}
+
+# plank.lock, in the folder of the program or the nearest one above it
+fn lock_path(file: str) -> str? {
+  var at = if file.starts_with("/") { folder_of(file) } else { cwd() + "/" + folder_of(file) }
+  while at != "" {
+    if exists(at + "plank.lock") {
+      return at + "plank.lock"
+    }
+    at = folder_of(at[..-1])
+  }
+  return nil
+}
+
+fn read_lock(path: str) -> [str: str] {
+  let locks: [str: str] = [:]
+  for l in (read_file(path) ?? "").split("\n") {
+    let parts = l.split()
+    if len(parts) == 0 or parts[0].starts_with("#") {
+      continue
+    }
+    if len(parts) != 2 or not parts[1].matches("^[0-9a-f]{40}$") {
+      throw "1: \(path) is not one plank wrote: '\(l)'; delete it and run plank lock again"
+    }
+    locks[parts[0]] = parts[1]
+  }
+  return locks
+}
+
+# plank lock: write down what every package these programs import is right now. What is there already stays as it is;
+# with update, all of it is looked up again
+fn lock_files(files: [str], update: bool) {
+  let path = lock_path(files[0]) ?? folder_of(files[0]) + "plank.lock"
+  let locks = read_lock(path)
+  if update {
+    for name in locks.keys() {
+      locks[name] = commit_of(name, 1)
+    }
+  }
+  for f in files {
+    let src = read_file(f)
+    if src == nil {
+      throw "1: there is no \(f)"
+    }
+    let prog = Program([f], locks: locks, locking: true)
+    load(prog, src!)
+    if len(prog.errors) > 0 {
+      throw prog.errors[0]
+    }
+  }
+  if len(locks) == 0 {
+    print("no packages to lock")
+    return
+  }
+  write_file(path, "# Made by plank lock. Check this in: it pins each package to one commit.\n" + locks.keys().sorted().map(fn(n) => "\(n) \(locks[n])\n").join(""))
+  print(path, "pins", len(locks), if len(locks) == 1 { "package" } else { "packages" })
 }
 
 # download one file of a package into the cache, by the path it will live at
@@ -108,6 +196,11 @@ fn fetch_package(target: str, line: int) {
 
 fn load(prog: Program, src: str) {
   let files = prog.files
+  if prog.locks == nil {
+    if let path = lock_path(files[0]) {
+      prog.locks = read_lock(path)
+    }
+  }
   let todo = [Source(src, files[0], "")]
   let seen = [tidy(files[0])]
   let uses: [str: bool] = [:]
@@ -137,7 +230,7 @@ fn load(prog: Program, src: str) {
       }
       let path = a.kids[0].text
       let alias = if a.kids[1].kind == "s" { a.kids[1].text } else { "" }
-      let target = package_path(path, a.line) ?? tidy(if path.starts_with("/") { path } else { folder_of(f.at) + path })
+      let target = package_path(prog, path, a.line) ?? tidy(if path.starts_with("/") { path } else { folder_of(f.at) + path })
       if target in seen {
         if alias != "" and not (alias in prog.modules) and not (alias in todo.map(fn(t) => t.alias)) {
           throw "\(a.line): \(path) is already imported; use the name it has"

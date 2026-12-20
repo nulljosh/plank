@@ -388,15 +388,13 @@ struct Gen {
   globals: [str] = []
   cfns: [str: str] = [:]
   made: [str: bool] = [:]
-  tasks: bool = false
+  tasks: bool = false  # whether the program starts any, so its closures have to say how to copy themselves
   errors: [str] = []
   broken: [str: bool] = [:]
   seen: [Seen] = []
   out: [str] = []
   f: Frame = Frame()
   count: int = 0
-
-  # whether the program starts any, so its closures have to say how to copy themselves
 
   # -- writing IR
   fn fresh(prefix: str) -> str {

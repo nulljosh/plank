@@ -1,24 +1,45 @@
 {
   "machine": "Darwin x86_64",
+  "computer": "a 2017 iMac with a 3.4 GHz Intel Core i5",
   "runs": 5,
   "versions": {
-    "Plank": "plank 4.12.0",
+    "Plank": "plank 9.0.0",
     "Python": "Python 3.15.3",
     "Ruby": "ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [x86_64-darwin22]",
     "Swift": "Apple Swift version 5.9.2 (swiftlang-5.9.2.2.56 clang-1500.1.0.2.5)",
     "C": "Apple clang version 15.0.0 (clang-1500.1.0.2.5)"
   },
   "fib": {
-    "C": 0.029,
-    "Plank": 0.027,
-    "Swift": 0.057,
-    "Ruby": 0.96,
-    "Python": 1.21
+    "C": 0.028,
+    "Plank": 0.028,
+    "Swift": 0.055,
+    "Ruby": 0.939,
+    "Python": 1.187
+  },
+  "mandel": {
+    "C": 0.071,
+    "Plank": 0.071,
+    "Swift": 0.071,
+    "Ruby": 2.468,
+    "Python": 2.026
   },
   "count": {
-    "Plank": 0.041,
-    "Swift": 0.131,
-    "Ruby": 0.542,
-    "Python": 1.033
+    "Plank": 0.035,
+    "Swift": 0.12,
+    "Ruby": 0.483,
+    "Python": 0.932
+  },
+  "words": {
+    "Plank": 0.319,
+    "Swift": 0.295,
+    "Ruby": 0.522,
+    "Python": 0.33
+  },
+  "sort": {
+    "C": 0.061,
+    "Plank": 0.141,
+    "Swift": 0.067,
+    "Ruby": 0.864,
+    "Python": 1.003
   }
 }

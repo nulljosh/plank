@@ -1,0 +1,16 @@
+# Sort 300,000 people by age, then by number, with a function that compares two of them.
+struct Person {
+  number: int
+  age: int
+}
+
+fn main() {
+  let all: [Person] = []
+  var x = 1
+  for i in 0..300000 {
+    x = x * 48271 % 2147483647
+    all.append(Person(i, x % 100))
+  }
+  all.sort(by: fn(a, b) => a.age < b.age or (a.age == b.age and a.number > b.number))
+  print(all[0].number, all[150000].number, all[-1].number)
+}

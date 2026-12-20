@@ -191,7 +191,7 @@ names += ["append", "pop", "map", "filter", "reduce", "sort", "sorted", "first",
           "reverse", "reversed", "sum", "min", "max", "enumerate", "join", "keys", "values", "get", "remove", "items"]
 undocumented = [n for n in names if n and not re.search(r"\b" + re.escape(n) + r"\b", spec)]
 readme = open("README.md").read()
-undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp") if "plank " + c not in readme]
+undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp", "lock") if "plank " + c not in readme]
 print(("ok   " if not undocumented else "FAIL ") + f"docs cover the language ({len(names)} names)")
 if undocumented:
     print("not in the docs:", ", ".join(undocumented))
@@ -250,7 +250,28 @@ def newer(plank):
         out = subprocess.run([plank, "run", "/dev/stdin"], input=src, capture_output=True, text=True, timeout=60)
         if out.returncode != 1 or want not in out.stdout + out.stderr:
             bad.append(f"wanted {want}\n{out.stdout}{out.stderr}")
-    print(("FAIL " if bad else "ok   ") + f"tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
+    # plank lock pins a package to a commit; after that nothing else will do
+    d = os.path.realpath(tempfile.mkdtemp())
+    os.mkdir(d + "/src")
+    uses = lambda tag, name="a": open(f"{d}/src/{name}.pk", "w").write(f'import "github.com/nulljosh/plank@{tag}/examples/lib/money.pk" as money\n\nfn main() {{\n  print(money.dollars(3.0))\n}}\n')
+    ask = lambda *a: (lambda o: o.stdout + o.stderr)(subprocess.run([os.path.abspath(plank), *a], capture_output=True, text=True, cwd=d))
+    uses("v3.1.0")
+    uses("v4.0.0", "b")
+    pin = "github.com/nulljosh/plank@v3.1.0 a4233db5de9eb5e6e91fbed781110e755bb65221\n"
+    steps = [(("lock", "src/a.pk"), "src/plank.lock pins 1 package"), (("src/a.pk",), "$3.00\n"), (("src/b.pk",), "src/b.pk:1: github.com/nulljosh/plank@v4.0.0 is not in plank.lock; run plank lock src/b.pk"),
+             (("lock", "src/b.pk"), "pins 2 packages"), (("src/b.pk",), "$3.00\n"), (("lock", "--update", "src/a.pk"), "pins 2 packages"), (("lock",), "need a .pk file"), (("lock", "no.pk"), "there is no no.pk")]
+    for line, want in steps:
+        if want not in (got := ask(*line)):
+            bad.append(f"plank {' '.join(line)}: wanted {want}\n{got}")
+    if pin not in open(d + "/src/plank.lock").read():
+        bad.append("plank.lock does not pin v3.1.0 to its commit")
+    open(d + "/src/plank.lock", "w").write(pin.replace("a4233db5de9eb5e6e91fbed781110e755bb65221", "0" * 40))
+    if "cannot fetch" not in (got := ask("src/a.pk")):
+        bad.append("a build did not use the commit in plank.lock\n" + got)
+    open(d + "/src/plank.lock", "w").write("what\n")
+    if "is not one plank wrote" not in (got := ask("src/a.pk")):
+        bad.append("a broken plank.lock\n" + got)
+    print(("FAIL " if bad else "ok   ") + f"plank.lock, and tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
     if bad:
         print("\n".join(bad))
         sys.exit(1)
@@ -529,6 +550,10 @@ if book.returncode:
     print(book.stdout); sys.exit(1)
 
 # the landing demo must match the compiler's real output
+timed = subprocess.run([sys.executable, "tools/gen-bench.py", "--check"], capture_output=True, text=True)
+print("ok   the benchmark page is current" if timed.returncode == 0 else "FAIL " + timed.stderr)
+if timed.returncode:
+    sys.exit(1)
 fresh = subprocess.run([sys.executable, "tools/gen-demo.py", "--check"], capture_output=True, text=True)
 print(("ok   " if fresh.returncode == 0 else "FAIL ") + "site/demo.js is current")
 sys.exit(1 if fresh.returncode else 0)

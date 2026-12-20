@@ -1,0 +1,26 @@
+# How many points of a 700 by 700 picture are inside the Mandelbrot set: nothing but arithmetic.
+fn inside(cr: float, ci: float) -> bool {
+  var r = 0.0
+  var i = 0.0
+  for _ in 0..200 {
+    let next = r * r - i * i + cr
+    i = 2.0 * r * i + ci
+    r = next
+    if r * r + i * i > 4.0 {
+      return false
+    }
+  }
+  return true
+}
+
+fn main() {
+  var n = 0
+  for y in 0..700 {
+    for x in 0..700 {
+      if inside(float(x) / 700.0 * 3.0 - 2.0, float(y) / 700.0 * 3.0 - 1.5) {
+        n += 1
+      }
+    }
+  }
+  print(n)
+}
