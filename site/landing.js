@@ -29,15 +29,24 @@
     t.appendChild(document.createElement('pre')).textContent = a.out.split('\n').slice(0, 9).join('\n');
     var s = t.appendChild(document.createElement('span'));
     s.appendChild(document.createElement('b')).textContent = a.name + '.pk';
-    s.appendChild(document.createElement('em')).textContent = a.about.split(/[:,.]/)[0];
+    s.appendChild(document.createElement('em')).textContent = a.about.split(/[:,.]| (?:on|with) /)[0];
   });
 
-  var cur = 0, mode = 'run', timer = null, tabs = $('tabs'), term = $('term');
+  var cur = 0, mode = 'run', timer = null, asked = false, tabs = $('tabs'), term = $('term');
   function show(i) {
     cur = i; var ex = D.examples[i];
     tabs.querySelectorAll('button').forEach(function (b, j) { b.setAttribute('aria-selected', j === i); });
     $('src').innerHTML = paint(ex.src); $('src').scrollTop = 0;
-    var lines = (mode === 'emit' ? ex.ir : ex.out).replace(/\n$/, '').split('\n'), n = 0;
+    if (mode === 'emit' && !window.PLANK_IR) {  // most of the demo's weight, so it comes when asked for
+      clearTimeout(timer); term.className = ''; term.textContent = '$ plank emit ' + ex.name + '.pk';
+      if (asked) return;
+      asked = true;
+      var more = document.body.appendChild(document.createElement('script')); more.src = 'demo-ir.js';
+      more.onload = function () { show(cur); };
+      more.onerror = function () { asked = false; more.remove(); if (mode === 'emit') term.textContent += '\ncould not load it, try again'; };
+      return;
+    }
+    var lines = (mode === 'emit' ? window.PLANK_IR[ex.name] : ex.out).replace(/\n$/, '').split('\n'), n = 0;
     var cmd = '$ plank ' + (mode === 'emit' ? 'emit ' : '') + ex.name + '.pk';
     clearTimeout(timer); term.className = 'cursor'; term.scrollTop = 0;
     if (still) { term.textContent = cmd + '\n' + lines.join('\n') + '\n$ '; return; }

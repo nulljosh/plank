@@ -16,8 +16,8 @@
 <link rel="canonical" href="https://plank.jaybulb.com/">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="tokens.css?v=7">
-<link rel="stylesheet" href="landing.css?v=7">
-<link rel="stylesheet" href="hero.css?v=6">
+<link rel="stylesheet" href="landing.css?v=8">
+<link rel="stylesheet" href="hero.css?v=7">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -83,10 +83,10 @@ fn main() {
   print(totl(cart))
 }</pre>
     <div class="said" role="group" aria-label="What Plank says"><b>$ plank shop.pk</b><ol id="badSaid">
-      <li><i>9</i><span>Item has no field 'cost', it has name, price</span></li>
-      <li><i>11</i><span>int * float: types must match, use int() or float()</span></li>
-      <li><i>16</i><span>str + int: types must match, use str()</span></li>
-      <li><i>17</i><span>unknown function 'totl'</span></li>
+      <li style="--n: 9"><i>9</i><span>Item has no field 'cost', it has name, price</span></li>
+      <li style="--n: 11"><i>11</i><span>int * float: types must match, use int() or float()</span></li>
+      <li style="--n: 16"><i>16</i><span>str + int: types must match, use str()</span></li>
+      <li style="--n: 17"><i>17</i><span>unknown function 'totl'</span></li>
     </ol></div>
   </div>
 </section>
@@ -95,8 +95,8 @@ fn main() {
   <h2>Plank is written in Plank.</h2>
   <p>It builds every program here, then builds itself, and the copy writes exactly the same code. The first compiler, one Python file, is still there to read.</p>
   <dl class="facts">
-    <div><dt>KB, the whole download</dt><dd>480</dd></div>
-    <div><dt>seconds to build it</dt><dd>4</dd></div>
+    <div><dt>the whole download</dt><dd>480<small>KB</small></dd></div>
+    <div><dt>to build it</dt><dd>4<small>sec</small></dd></div>
     <div><dt>thing it needs: clang</dt><dd>1</dd></div>
   </dl>
 </section>
@@ -184,7 +184,7 @@ plank repl</pre></div>
     <p>Real compilers are a hundred thousand lines, and most tutorials stop before a binary comes out. Plank is the one in between: free, open source, and small enough to finish.</p></div>
   </div>
   <nav class="dir" aria-label="Footer">
-    <div><h3>Plank</h3><ul><li><a href="#install">Install</a></li><li><a href="https://github.com/nulljosh/plank/releases">What's new</a></li></ul></div>
+    <div><h3>Plank</h3><ul><li><a href="#install">Install</a></li><li><a href="#new">What's new</a></li></ul></div>
     <div><h3>Learn</h3><ul><li><a href="book/">The book</a></li><li><a href="https://github.com/nulljosh/plank/blob/main/docs/SPEC.md">Reference</a></li></ul></div>
     <div><h3>Source</h3><ul><li><a href="https://github.com/nulljosh/plank">GitHub</a></li><li><a href="https://github.com/nulljosh/plank/blob/main/docs/ARCHITECTURE.md">Architecture</a></li></ul></div>
     <div><h3>Project</h3><ul><li><a href="https://github.com/nulljosh/plank/blob/main/roadmap.md">Roadmap</a></li><li><a href="mailto:info@jaybulb.com?subject=Plank">Feedback</a></li></ul></div>
@@ -195,7 +195,7 @@ plank repl</pre></div>
 
 <script src="demo.js"></script>
 <script src="hero.js?v=6"></script>
-<script src="landing.js?v=7"></script>
+<script src="landing.js?v=8"></script>
 <script src="footer-band.js?v=2" defer></script>
 </body>
 </html>
