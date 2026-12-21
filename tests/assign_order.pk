@@ -1,0 +1,65 @@
+# in xs[i] = f(), f runs first. It may grow xs, so where the value goes is only worked out after
+struct Tag {
+  text: str
+}
+
+struct Box {
+  items: [int]
+  best: int = 0
+}
+
+fn fill(d: [str: Tag]) -> Tag {
+  assert(not ("x" in d))
+  for i in 0..500 {
+    d["k\(i)"] = Tag("\(i)")
+  }
+  return Tag("last")
+}
+
+fn push(xs: [int]) -> int {
+  for i in 0..5000 {
+    xs.append(i)
+  }
+  return 7
+}
+
+fn swap(b: Box) -> int {
+  b.items = [1, 2, 3]
+  return 9
+}
+
+fn main() {
+  let d: [str: Tag] = [:]
+  d["x"] = fill(d)
+  assert(d["x"].text == "last" and len(d) == 501)
+
+  let xs = [1, 2]
+  xs[1] = push(xs)
+  assert(xs[1] == 7 and len(xs) == 5002)
+  xs[0] += push(xs)
+  assert(xs[0] == 8 and len(xs) == 10002)
+  xs[push(xs)] = 5
+  assert(xs[7] == 5)
+  xs.append(push(xs))
+  assert(xs[-1] == 7 and len(xs) == 20003)
+  assert(xs[push(xs)] == 5)
+
+  let b = Box([4])
+  b.items[0] = swap(b)
+  assert(b.items == [9, 2, 3])
+  b.best = push(b.items)
+  assert(b.best == 7)
+
+  let counts: [str: int] = [:]
+  var said = ""
+  try {
+    counts["new"] += 1
+  } catch e {
+    said = e
+  }
+  assert("not in this dict" in said and len(counts) == 0, said)
+  counts["new"] = counts.get("new", 0) + 1
+  counts["new"] += 1
+  assert(counts["new"] == 2)
+  print("ok")
+}

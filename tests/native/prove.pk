@@ -1,0 +1,217 @@
+# what plank prove can settle, and what it has to turn down. test.py knows the verdict each of these should get
+import "lib/scale.pk" as scale
+
+fn middle(a: int, b: int) -> int
+  requires { 0 <= a and a <= b }
+  ensures { a <= result and result <= b }
+{
+  return a + (b - a) / 2
+}
+
+# the famous one: a + b wraps when both are big
+fn middle_wrong(a: int, b: int) -> int
+  requires { 0 <= a and a <= b }
+  ensures { a <= result and result <= b }
+{
+  return (a + b) / 2
+}
+
+fn size(n: int) -> int
+  requires { n > -9223372036854775807 - 1 }
+  ensures { result >= 0 and (result == n or result == -n) }
+{
+  return abs(n)
+}
+
+# the smallest int has no positive twin
+fn size_wrong(n: int) -> int
+  ensures { result >= 0 }
+{
+  return abs(n)
+}
+
+fn clamp(n: int, low: int, high: int = 10) -> int
+  requires { low <= high }
+  ensures { result >= low and result <= high }
+  ensures { n < low or n > high or result == n }
+{
+  var out = n
+  if out < low {
+    out = low
+  } else if out > high {
+    out = high
+  }
+  return out
+}
+
+# proved from what clamp promises, without looking inside it
+fn percent(n: int) -> int
+  ensures { result >= 0 and result <= 100 }
+{
+  return clamp(n, high: 100, low: 0)
+}
+
+fn backwards(n: int) -> int
+  ensures { result >= 0 }
+{
+  return clamp(n, 5, 0)
+}
+
+# no contract, so it is walked into
+fn sign(n: int) -> int {
+  if n == 0 { return 0 }
+  return if n > 0 { 1 } else { -1 }
+}
+
+fn sign_times(n: int) -> bool
+  ensures { result }
+{
+  let s = sign(n)
+  print("sign of \(n) is \(s)")
+  return s * s <= 1 and n == 0 == (s == 0)
+}
+
+fn guarded(a: int, b: int) -> bool
+  ensures { b != 0 or not result }
+{
+  return b != 0 and a / b > 1
+}
+
+fn unguarded(a: int, b: int) -> bool
+  ensures { true }
+{
+  return a / b > 1 and b != 0
+}
+
+fn days(month: int) -> int
+  requires { month >= 1 and month <= 12 }
+  ensures { result >= 28 and result <= 31 }
+{
+  match month {
+    2 { return 28 }
+    4, 6, 9, 11 { return 30 }
+    else { return 31 }
+  }
+}
+
+fn quarter_of(month: int) -> int
+  requires { month >= 1 and month <= 12 }
+  ensures { result >= 1 and result <= 4 }
+{
+  return match (month - 1) / 3 { 0 { 1 } 1 { 2 } 2 { 3 } else { 4 } }
+}
+
+fn only_small(n: int) -> int
+  requires { n < 100 }
+  ensures { result < 100 }
+{
+  if n >= 100 {
+    throw "too big"
+  }
+  return n
+}
+
+fn only_small_wrong(n: int)
+  requires { n <= 100 }
+{
+  if n >= 100 {
+    throw "too big"
+  }
+}
+
+fn swapped(a: int, b: int) -> bool
+  ensures { result }
+{
+  var x = a
+  var y = b
+  x += y
+  y = x - y
+  x -= y
+  assert(x == b and y == a)
+  return x == b
+}
+
+# a name inside an if is another variable, and the one outside keeps its value
+fn shadow(n: int) -> int
+  ensures { result == n }
+{
+  let x = n
+  if n > 3 {
+    let x = 0
+    print(x)
+  }
+  return x
+}
+
+fn even(n: int) -> bool
+  requires { n >= 0 }
+  ensures { result == (n % 2 == 0) }
+{
+  return if n == 0 { true } else { odd(n - 1) }
+}
+
+fn odd(n: int) -> bool
+  requires { n >= 0 }
+  ensures { result == (n % 2 == 1) }
+{
+  return if n == 0 { false } else { even(n - 1) }
+}
+
+# true, but only by a promise that is not kept
+fn on_sand(n: int) -> int
+  ensures { result >= 0 }
+{
+  return size_wrong(n)
+}
+
+fn doubled(n: int) -> int
+  requires { n > -1000 and n < 1000 }
+  ensures { result == n + n }
+{
+  return scale.times(n, 2)
+}
+
+fn never(n: int)
+  requires { n > 5 and n < 5 }
+{
+  print(n)
+}
+
+fn looped(n: int) -> int
+  ensures { result == n }
+{
+  var i = 0
+  while i < n { i += 1 }
+  return i
+}
+
+fn forever(n: int) -> int {
+  return forever(n)
+}
+
+fn asks_forever(n: int) -> int
+  ensures { result == n }
+{
+  return forever(n)
+}
+
+fn half(x: float) -> float
+  ensures { result * 2.0 == x }
+{
+  return x / 2.0
+}
+
+fn low_over(b: int) -> int {
+  return (-9223372036854775807 - 1) / b
+}
+
+fn low_left(b: int) -> int {
+  return (-9223372036854775807 - 1) % b
+}
+
+fn main() {
+  assert(middle(2, 9) == 5 and percent(500) == 100 and clamp(3, 5) == 5)
+  assert(days(2) == 28 and quarter_of(12) == 4 and even(10) and doubled(4) == 8)
+  assert(low_over(-1) == -9223372036854775807 - 1 and low_left(-1) == 0 and low_over(1) == low_over(-1))
+  print("ok")
+}

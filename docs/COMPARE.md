@@ -68,6 +68,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Agents that call tools | LangChain | langchainrb | none | `ai.agent` with `ai.tool` and file memory (4.1) |
 | Contracts on a function | no | no | `precondition` | `requires`, `ensures`, `old` (4.13) |
 | Random tests from a signature | hypothesis | prop_check | none | `plank check` (4.13) |
+| A proof that a contract holds | CrossHair looks for a break | no | no | `plank prove`, ints and bools (14.0) |
 | Work on every core | multiprocessing | Ractor | async, actors | `parallel`, `spawn`, `Channel` (8.0) |
 | Any value as a dict key | if frozen | yes | Hashable | yes (8.0) |
 | Tests in the language | unittest | minitest | XCTest | `assert` + `plank test` (1.3) |
@@ -76,4 +77,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-67 of 67. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.
+68 of 68. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.

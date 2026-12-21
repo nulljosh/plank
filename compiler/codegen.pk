@@ -1568,6 +1568,8 @@ struct Gen {
     let target = x.kids[0]
     var place = Val("", "")
     var what = "this list"
+    # the value first: working it out can grow the list or dict, and then the slot is somewhere else
+    let first = if target.kind == "Name" { nil } else { self.expr(x.kids[1]) }
     if target.kind == "Index" {
       place = self.index_ptr(target, self.expr(target.kids[0]), true)
     } else if target.kind == "Field" {
@@ -1582,7 +1584,7 @@ struct Gen {
       place = Val(slot.ptr, slot.ty)
       what = "'\(name)'"
     }
-    let v = self.expr(x.kids[1])
+    let v = first ?? self.expr(x.kids[1])
     if not fits(v.ty, place.ty) {
       throw "\(x.line): cannot assign \(v.ty) to \(what) which holds \(place.ty)"
     }
@@ -2063,6 +2065,12 @@ struct Gen {
     }
     if op == "/" or op == "%" {
       self.guard(self.op("icmp eq i64 \(b.v), 0"), "pk_div_panic", self.at([], e.line))
+      if e.kids[2].kind != "Num" {  # the smallest int over -1 does not fit, and x86 stops the program; wrap like the rest
+        let minus = self.op("icmp eq i64 \(b.v), -1")
+        let by = self.op("select i1 \(minus), i64 1, i64 \(b.v)")
+        let got = self.op("\(int_op(op)) i64 \(a.v), \(by)")
+        return Val(self.op("select i1 \(minus), i64 \(if op == "/" { self.op("sub i64 0, \(a.v)") } else { "0" }), i64 \(got)"), ty)
+      }
     }
     return Val(self.op("\(int_op(op)) i64 \(a.v), \(b.v)"), ty)
   }

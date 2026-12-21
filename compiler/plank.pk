@@ -11,6 +11,8 @@ import "fmt.pk"
 
 import "check.pk"
 
+import "prove.pk"
+
 import "repl.pk"
 
 import "lsp.pk"
@@ -196,6 +198,10 @@ fn main() {
     }
     "check" {
       check_files(a[1..])
+      return
+    }
+    "prove" {
+      prove_files(a[1..])
       return
     }
     "repl" {

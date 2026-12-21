@@ -1,0 +1,7 @@
+fn times(n: int, by: int) -> int {
+  return n * step(by)
+}
+
+fn step(by: int) -> int {
+  return by
+}

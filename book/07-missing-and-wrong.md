@@ -84,7 +84,7 @@ no good: int() got text that is not a whole number
 
 ## Contracts
 
-<!-- index: contracts; requires; ensures; old; plank check -->
+<!-- index: contracts; requires; ensures; old; plank check; plank prove; proofs -->
 
 A function can say what it needs and what it promises. `requires` is checked on the way in, `ensures` on the way out, where `result` is the value being returned:
 
@@ -126,7 +126,42 @@ Nobody thought about a negative total. Dividing rounds toward zero, so the promi
 
 When a function changes something, `old(x)` in an `ensures` is what `x` was before: `ensures { len(xs) == old(len(xs)) + 1 }`.
 
-> **Note** A pass means Plank tried 200 sets of arguments and none broke the contract. That is good evidence, not proof. Languages like Rattle, where the idea comes from, do the proof.
+A pass means Plank tried 200 sets of arguments and none broke the contract. That is good evidence, not proof. Here is a function that passes and is still wrong:
+
+```plank
+fn middle(a: int, b: int) -> int
+  requires { 0 <= a and a <= b }
+  ensures { a <= result and result <= b }
+{
+  return (a + b) / 2
+}
+
+fn main() {
+  print(middle(10, 20))
+}
+```
+
+```output
+15
+```
+
+`plank prove` does not try arguments. It works out what the function returns as a formula, and asks a prover called Z3 whether any two numbers at all break the promise:
+
+```
+$ plank prove middle.pk
+FAIL middle
+     middle(1, 9223372036854775807)
+     middle.pk:3: middle() ensures this
+```
+
+Add 1 to the biggest int there is and it wraps around to the smallest, so the middle comes out negative. This bug sat in the binary search of Java's own library for nine years. Write `a + (b - a) / 2` instead, which never leaves the range, and there is nothing left to find:
+
+```
+$ plank prove middle.pk
+ok   middle: proved for every input
+```
+
+> **Note** `plank prove` needs Z3 (`brew install z3`), and so far it reads functions on ints and bools without loops. It says `skip` and why for the rest, and `plank check` is there for those. The idea comes from Rattle, a language where the proof comes first.
 
 ## Result
 

@@ -17,6 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y z3; else brew install z3; fi  # for plank prove
       - run: python3 test.py
 
   # only what a tool reads lives in the root, and every link in a markdown file leads somewhere
@@ -56,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y z3; else brew install z3; fi  # for plank prove
       - run: tools/pack.sh
       - name: build it with only clang
         run: mkdir /tmp/new && tar -xzf .dist/plank-*.tar.gz -C /tmp/new --strip-components 1 && make -C /tmp/new

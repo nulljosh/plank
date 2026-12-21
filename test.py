@@ -1,6 +1,6 @@
 """Compile every example, diff its output. `python3 test.py` tests plank.py and compares the compiler written in Plank
 with it; `python3 test.py path/to/plank` puts another plank, the one people install, through everything but that."""
-import glob, os, re, subprocess, sys
+import glob, os, re, shutil, subprocess, sys
 
 PLANK = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "./plank"
 
@@ -191,7 +191,7 @@ names += ["append", "pop", "map", "filter", "reduce", "sort", "sorted", "first",
           "reverse", "reversed", "sum", "min", "max", "enumerate", "join", "keys", "values", "get", "remove", "items"]
 undocumented = [n for n in names if n and not re.search(r"\b" + re.escape(n) + r"\b", spec)]
 readme = open("README.md").read()
-undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "lsp", "lock", "write") if "plank " + c not in readme]
+undocumented += ["plank " + c for c in ("run", "build", "emit", "test", "repl", "fmt", "check", "prove", "lsp", "lock", "write") if "plank " + c not in readme]
 print(("ok   " if not undocumented else "FAIL ") + f"docs cover the language ({len(names)} names)")
 if undocumented:
     print("not in the docs:", ", ".join(undocumented))
@@ -215,12 +215,14 @@ if not ok:
     sys.exit(1)
 
 # plank lsp, asked what an editor asks; only the native plank has it
+# The second time the collector runs all the while: a server lives long, and that is how a value freed too early shows
 def editor(plank):
-    out = subprocess.run([sys.executable, "tests/lsp.py", plank], capture_output=True, text=True)
-    print(("FAIL " if out.returncode else "ok   ") + "plank lsp answers an editor")
-    if out.returncode:
-        print(out.stderr)
-        sys.exit(1)
+    for name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"})):
+        out = subprocess.run([sys.executable, "tests/lsp.py", plank], capture_output=True, text=True, env={**os.environ, **env})
+        print(("FAIL " if out.returncode else "ok   ") + "plank lsp answers an editor" + name)
+        if out.returncode:
+            print(out.stderr)
+            sys.exit(1)
 
 # what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
 # do not run in the same order twice. Then the errors
@@ -352,6 +354,35 @@ fn main() {
     want(ask("out.pk"), "out.pk:3: a method cannot be in English yet", "exit 1")
 
 
+# plank prove, on functions it can settle, ones that are wrong and ones it has to turn down. Arguments it says break a
+# contract have to break it when the program really runs
+PROVED = {"middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
+          "sign_times": "ok", "guarded": "ok", "unguarded": "FAIL", "days": "ok", "quarter_of": "ok", "only_small": "ok", "only_small_wrong": "FAIL",
+          "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "skip",
+          "asks_forever": "skip", "half": "skip"}
+def prover(plank):
+    if not shutil.which("z3"):
+        if os.environ.get("CI"):
+            sys.exit("FAIL CI has to have z3")
+        print("skip plank prove: z3 is not installed")
+        return
+    src = "tests/native/prove.pk"
+    out = subprocess.run([plank, "prove", src], capture_output=True, text=True)
+    got = {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|open|skip) +(\w+)", out.stdout, re.M)}
+    broken = re.findall(r"^FAIL \w+\n +(.*)", out.stdout, re.M)
+    calls = "".join(f"  try {{\n    {c}\n    print(\"fine\")\n  }} catch e {{\n    print(\"broke\")\n  }}\n" for c in broken)
+    again = os.path.join(tempfile.mkdtemp(), "again.pk")
+    lib = os.path.abspath("tests/native/lib/scale.pk")
+    open(again, "w").write(open(src).read().split("fn main()")[0].replace("lib/scale.pk", lib).replace("-9223372036854775808", "-9223372036854775807 - 1") + "fn main() {\n" + calls.replace("-9223372036854775808", "-9223372036854775807 - 1") + "}\n")
+    ran = subprocess.run([plank, again], capture_output=True, text=True)
+    alone = subprocess.run([plank, "prove", "examples/fib.pk"], capture_output=True, text=True)
+    ok = got == PROVED and out.returncode == 1 and ran.stdout.split() == ["broke"] * list(PROVED.values()).count("FAIL") and alone.returncode == 0
+    print(("ok   " if ok else "FAIL ") + f"plank prove settles {len(PROVED)} contracts, and the {len(broken)} it breaks do break")
+    if not ok:
+        print(out.stdout + out.stderr + ran.stdout + ran.stderr + alone.stdout + alone.stderr)
+        sys.exit(1)
+
+
 def newer(plank):
     bad, files = [], [f for f in sorted(glob.glob("tests/native/*.pk")) if not f.endswith(".written.pk")]
     for src in files:
@@ -401,6 +432,7 @@ if ext != re.search(r'^VERSION = "(.*)"', open("plank.py").read(), re.M).group(1
 
 if PLANK != "./plank":
     editor(PLANK)
+    prover(PLANK)
     newer(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
@@ -474,6 +506,7 @@ if wrong:
     sys.exit(1)
 
 editor(selfc)
+prover(selfc)
 newer(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet
