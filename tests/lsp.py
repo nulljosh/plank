@@ -6,18 +6,25 @@ SHOP = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../editors
 
 class Editor:
     def __init__(self, plank):
-        self.p = subprocess.Popen([plank, "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.n, self.marks = 0, {}
+        self.err = tempfile.TemporaryFile()
+        self.p = subprocess.Popen([plank, "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err)
+        self.n, self.marks, self.last = 0, {}, b""
+
+    def stopped(self):
+        """Why it died: how it exited, what it said, and what it was last sent."""
+        self.err.seek(0)
+        return f"plank lsp stopped: exit {self.p.wait()}\n{self.err.read().decode(errors='replace')[-800:]}\nlast sent: {self.last.decode(errors='replace')[-1200:]}"
 
     def send(self, message):
         body = json.dumps({**message, "jsonrpc": "2.0"}, ensure_ascii=False).encode()
+        self.last = body
         self.p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
         self.p.stdin.flush()
 
     def read(self):
         size = 0
         while (line := self.p.stdout.readline()) != b"\r\n":
-            assert line, "plank lsp stopped"
+            assert line, self.stopped()
             size = int(line.split(b":")[1])
         return json.loads(self.p.stdout.read(size))
 
