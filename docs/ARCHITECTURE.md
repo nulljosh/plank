@@ -74,6 +74,12 @@ A trait is gone by the time code is written: its methods have become ordinary me
 - Calling a function with a contract asks for its `requires`, then makes up a fresh value and assumes its `ensures`. So a function that calls itself needs a contract, and a proof can lean on one that is not there; `prove_file` follows who leans on whom, and takes `ok` back from anything that rests on less.
 - Whatever it does not know throws its reason, which becomes a `skip`. `test.py` holds the verdicts for `tests/native/prove.pk`.
 
+## What a function may touch
+
+`hold_to_uses` in `codegen.pk` runs last, when every function is written out, and only if some function has a `uses`. The IR of a function names everything it calls or takes the address of, so there is nothing to work out about types, methods or generics: `reaches` is read straight from the text, constants that hold closures included. From each function with a `uses`, `hold` walks that graph breadth first. `touches` says which C functions of the runtime reach outside, and every `extern fn` is `c`. A new built-in that touches something has to go in `touches`.
+
+In the tree a `uses` is a clause like `requires`, with a list of names where the condition goes; `promises` gives the clauses without it.
+
 ## Functions in English
 
 Nothing after the loader knows about them. `fill_in` in `compiler/loader.pk` looks at each file as it is read: a function whose body is only strings (`english_of`) gets the body of the function by that name in `main.written.pk`, if the comment over it there is the same English and the first line is the same. The lines keep the numbers of the written file, so a mistake in it is reported there. One with no Plank becomes a function that throws, plus an error, so the rest of the program is still checked.

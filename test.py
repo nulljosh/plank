@@ -246,6 +246,20 @@ LATE = [
     ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Nope for Sq {\n}\n\nfn main() {\n}\n", ":9: unknown trait 'Nope'"),
     ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nstruct Box<T> {\n  x: T\n}\n\nimpl Shape for Box {\n  fn area() -> float {\n    return 1.0\n  }\n}\n\nfn main() {\n}\n", ":13: Box is generic; write impl Shape for Box<T>"),
     ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nstruct Two<T: Shape> {\n  x: T\n}\n\nfn main() {\n  let t = Two(1)\n}\n", ":14: Two takes a Shape, and int is not one"),
+    ('fn f()\n  uses { }\n{\n  write_file("/tmp/plank-fx", "x")\n}\nfn main() { f() }\n', ':2: f() says it uses nothing, but it can reach write_file(); that is files'),
+    ('fn b() {\n  write_file("/tmp/plank-fx", "x")\n}\nfn a() { b() }\nfn f()\n  uses { network }\n{\n  a()\n}\nfn main() { f() }\n', 'only network, but it can reach write_file(), by way of a() and b(); that is files'),
+    ('fn f()\n  uses { }\n{\n  let g = fn() {\n  write_file("/tmp/plank-fx", "x")\n  }\n  g()\n}\nfn main() { f() }\n', 'can reach write_file()'),
+    ('fn b() {\n  write_file("/tmp/plank-fx", "x")\n}\nfn f() -> fn()\n  uses { }\n{\n  return b\n}\nfn main() { f() }\n', 'by way of b()'),
+    ('struct T {\n  x: int\n  fn go() {\n  write_file("/tmp/plank-fx", "x")\n  }\n}\nfn f(t: T)\n  uses { }\n{\n  t.go()\n}\nfn main() { f(T(1)) }\n', 'by way of T.go()'),
+    ('struct Box<T> {\n  x: T\n  fn go()\n    uses { }\n  {\n    print(run("ls"))\n  }\n}\nfn main() { Box(1).go() }\n', 'Box<int>.go() says it uses nothing, but it can reach run(); that is shell'),
+    ('trait Pure {\n  fn go() -> int\n    uses { }\n}\nimpl Pure for int {\n  fn go() -> int {\n    return len(read_stdin())\n  }\n}\nfn main() { print(3.go()) }\n', 'int.go() says it uses nothing, but it can reach read_stdin(); that is input'),
+    ('extern fn getpid() -> int\nfn f() -> int\n  uses { files, network }\n{\n  return getpid()\n}\nfn main() { print(f()) }\n', 'only files and network, but it can reach getpid(); that is C, which can do anything'),
+    ('fn f()\n  uses { }\n{\n  spawn(fn() {\n  write_file("/tmp/plank-fx", "x")\n  })\n}\nfn main() { f() }\n', 'can reach write_file()'),
+    ('struct H {\n  f: fn()\n}\nfn b() {\n  write_file("/tmp/plank-fx", "x")\n}\nfn f() -> H\n  uses { }\n{\n  return H(b)\n}\nfn main() { f() }\n', 'by way of b()'),
+    ('fn a(n: int) { if n > 0 { b(n - 1) } }\nfn b(n: int) {\n  a(n)\n  print(input())\n}\nfn f()\n  uses { }\n{\n  a(3)\n}\nfn main() { f() }\n', 'input()'),
+    ('fn b() -> int {\n  write_file("/tmp/plank-fx", "x")\n  return 1\n}\nfn f(n: int = b()) -> int\n  uses { }\n{\n  return n\n}\nfn g() -> int\n  uses { }\n{\n  return f()\n}\nfn main() { print(g()) }\n', 'g() says it uses nothing'),
+    ('fn b() -> bool {\n  write_file("/tmp/plank-fx", "x")\n  return true\n}\nfn f()\n  uses { }\n  requires { b() }\n{\n}\nfn main() { f() }\n', 'by way of b()'),
+    ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, c, not 'disk'"),
 ]
 def english(plank, bad):
     """plank write, with a pretend model that answers from files and keeps what it was asked."""

@@ -17,7 +17,7 @@ fn write_tries() -> int {
 fn lessons() -> str {
   let rules = [
     "You write one function in Plank, a small compiled language with static types that reads like Swift.",
-    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires or ensures.",
+    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires, ensures or uses.",
     "Keep its name, parameters and return type exactly as given. A helper has to be a closure inside it.",
     "",
     "What Plank looks like:",
@@ -232,7 +232,7 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
   let at = written_path(w.file)
   let before = read_file(at)
   let others = pieces(before ?? "")
-  let promises = w.f.kids[9].kids.map(fn(c) => "\n\(c.kids[0].text) { \(Fmt([]).expr(c.kids[2], 0)) }").join("")
+  let promises = w.f.kids[9].kids.map(fn(c) => "\n" + Fmt([]).clause(c, 0)).join("")
   let task = lessons() + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
   var question = task
   var wrong = ""
@@ -273,7 +273,7 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
 
 # what plank check says against the new function. It only ever runs one that cannot reach files, the network or a shell
 fn broken_promise(path: str, w: Wanted) -> str {
-  if path != w.file or len(w.f.kids[9].kids) == 0 {
+  if path != w.file or len(promises(w.f)) == 0 {
     return ""
   }
   let said = none()

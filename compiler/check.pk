@@ -174,7 +174,7 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
     let k = f.kids
     if f.kind in ["Struct", "Enum", "Trait", "Impl"] {
       for m in (if f.kind == "Struct" { k[3] } else { k[2] }).kids {
-        if len(m.kids[9].kids) > 0 {
+        if len(promises(m)) > 0 {
           skipped.append("\(k[0].text).\(m.kids[0].text): methods are only checked as they run")
         }
       }
@@ -187,7 +187,7 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
       let at = lines[f.line - 1].find(word)!
       lines[f.line - 1] = lines[f.line - 1][..at] + "fn plank_main" + lines[f.line - 1][at + len(word)..]
     }
-    if len(k[9].kids) == 0 or (only != "" and k[0].text != only) {
+    if len(promises(f)) == 0 or (only != "" and k[0].text != only) {
       continue
     }
     if k[0].text == "main" {

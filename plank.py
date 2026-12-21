@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "14.0.0"
+VERSION = "16.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -283,6 +283,9 @@ class Block(list):
 PREC = {"or": 1, "and": 2, "in": 4, "??": 4.5, "==": 4, "!=": 4, "<": 4, ">": 4, "<=": 4, ">=": 4,
         "+": 5, "-": 5, "*": 6, "/": 6, "%": 6}
 TYPES = {"int", "float", "bool", "str"}
+
+
+EFFECTS = ("files", "network", "shell", "input", "c")  # what uses { } can name
 
 
 class Parser:
@@ -549,17 +552,33 @@ class Parser:
         return f
 
     def contracts(self):
-        """requires { cond } and ensures { cond } between a signature and its body, usually a line each. Not keywords anywhere else."""
+        """requires { cond }, ensures { cond } and uses { files } between a signature and its body, usually a line each. Not keywords anywhere else."""
         out = []
         while True:
             mark = self.i
             self.skip_nl()
-            if not (self.at("name") and self.tok.val in ("requires", "ensures")):
+            if not (self.at("name") and self.tok.val in ("requires", "ensures", "uses")):
                 if not out:
                     self.i = mark
                 return out
             t = self.next()
-            out.append((t.val, t.line, self.braced_expr()))
+            out.append((t.val, t.line, self.outside(t.line) if t.val == "uses" else self.braced_expr()))
+
+    def outside(self, line):
+        """What a function may touch: { files, network }, or { } for nothing at all."""
+        names = []
+        self.expect("{")
+        self.skip_nl()
+        while not self.at("}"):
+            t = self.expect("name")
+            if t.val not in EFFECTS:
+                raise PlankError(t.line, f"uses takes {', '.join(EFFECTS)}, not '{t.val}'")
+            names.append(Name(t.line, t.val))
+            if not self.at("}"):
+                self.expect(",")
+            self.skip_nl()
+        self.next()
+        return List(line, names)
 
     def type_params(self):
         """<T, U> after a name, or nothing."""
@@ -619,7 +638,8 @@ class Parser:
             if self.at("->"):
                 self.next()
                 ret = self.type()
-            return self.optional(f"fn({', '.join(params)}) -> {ret}")
+            ty = f"fn({', '.join(params)}) -> {ret}"
+            return self.optional(f"({ty})" if self.at("?", "??") else ty)
         if self.at("["):
             self.next()
             inner = self.type()
@@ -1035,6 +1055,11 @@ def quote(text):
     return '"' + out + '"'
 
 
+def plain_type(ty):
+    """A type the way it is written: a fn that returns nothing does not say so."""
+    return ty.replace(" -> void", "")
+
+
 class Fmt:
     """Source back out of the AST, laid out like the examples. Comments and single blank lines survive by line number."""
     UNARY = 7
@@ -1093,11 +1118,11 @@ class Fmt:
                 self.leading(line, indent + 2, above)
                 above = line
                 default = f" = {self.expr(it.defaults[name], indent + 2)}" if name in it.defaults else ""
-                self.emit(indent + 2, f"{name}: {ty}{default}", line)
+                self.emit(indent + 2, f"{name}: {plain_type(ty)}{default}", line)
         else:
             row, row_line = [], None
             for (case, fields), cl in zip(it.cases, getattr(it, "case_lines", [0] * len(it.cases))):
-                inner = ", ".join(f"{n}: {t}" for n, t in fields)
+                inner = ", ".join(f"{n}: {plain_type(t)}" for n, t in fields)
                 text = case + (f"({inner})" if fields else "")
                 if row and cl != row_line:  # cases that shared a line in the source stay together
                     self.emit(indent + 2, ", ".join(row), row_line)
@@ -1130,18 +1155,19 @@ class Fmt:
         for name, ty in f.params:
             defaults = getattr(f, "defaults", {})  # lambdas have none
             default = f" = {self.expr(defaults[name], indent)}" if name in defaults else ""
-            out.append(f"{name}: {ty}{default}" if ty else name)
+            out.append(f"{name}: {plain_type(ty)}{default}" if ty else name)
         return ", ".join(out)
 
     def fn(self, f, indent):
-        ret = f" -> {f.ret}" if f.ret and f.ret != "void" else ""
+        ret = f" -> {plain_type(f.ret)}" if f.ret and f.ret != "void" else ""
         if f.extern:
             return self.emit(indent, f"extern fn {f.name}({self.params(f, indent)}){ret}", f.line)
         self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret}{'' if f.contracts or f.body is None else ' {'}", f.line)
         prev = f.line
         for kind, line, cond in f.contracts:
             prev = self.leading(line, indent + 2, prev, gap=False)
-            self.emit(indent + 2, f"{kind} {{ {self.expr(cond, indent + 2)} }}", line)
+            said = ", ".join(n.name for n in cond.items) if kind == "uses" else self.expr(cond, indent + 2)
+            self.emit(indent + 2, f"{kind} {{ {said} }}" if said else "uses { }", line)
         if f.body is None:
             return
         if f.contracts:
@@ -1186,7 +1212,7 @@ class Fmt:
         if isinstance(s, LetTuple):
             return self.emit(indent, f"{'var' if s.mutable else 'let'} ({', '.join(s.names)}) = {e(s.expr)}", s.line)
         if isinstance(s, Let):
-            ty = f": {s.ty}" if s.ty else ""
+            ty = f": {plain_type(s.ty)}" if s.ty else ""
             return self.emit(indent, f"{'var' if s.mutable else 'let'} {s.name}{ty} = {e(s.expr)}", s.line)
         if isinstance(s, Assign):
             if isinstance(s.expr, Binary) and s.expr.left is s.target and s.expr.op in "+-*/%":
@@ -1392,7 +1418,7 @@ class Fmt:
             head = f"fn({self.params(x, indent)})"
             if x.ret is None and len(x.body) == 1 and isinstance(x.body[0], Return) and x.body[0].expr is not None and x.body[0].line == x.line:
                 return f"{head} => {self.expr(x.body[0].expr, indent)}"
-            ret = f" -> {x.ret}" if x.ret and x.ret != "void" else ""
+            ret = f" -> {plain_type(x.ret)}" if x.ret and x.ret != "void" else ""
             keep, self.lines = self.lines, []
             self.block(x.body, indent + 2, x.line)
             inner, self.lines = "\n".join(self.lines), keep
@@ -3402,6 +3428,10 @@ enum Json {
         for x in items:  # from 6 on, new features are in compiler/ only
             if isinstance(x, (Trait, Impl)) or any(":" in t for f in [x] + getattr(x, "methods", []) for t in getattr(f, "tparams", None) or []):
                 raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
+            for f in [x] + (getattr(x, "methods", None) or []):
+                for kind, line, _ in getattr(f, "contracts", None) or []:
+                    if kind == "uses":
+                        raise PlankError(line, "uses is held to by the plank written in Plank; plank.py only builds that one")
         structs = [x for x in items if isinstance(x, Struct) and not x.tparams]
         for st in items:
             if isinstance(st, Struct) and st.tparams:

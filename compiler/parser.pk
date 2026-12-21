@@ -54,6 +54,16 @@ fn pair(a: Ast, b: Ast) -> Ast {
   return Ast("<", kids: [a, b])
 }
 
+# what uses { } can name
+fn effects() -> [str] {
+  return ["files", "network", "shell", "input", "c"]
+}
+
+# the requires and ensures of a function, without its uses
+fn promises(f: Ast) -> [Ast] {
+  return f.kids[9].kids.filter(fn(t) => t.kids[0].text != "uses")
+}
+
 fn table(kv: [Ast]) -> Ast {
   return Ast("{", kids: kv)
 }
@@ -472,21 +482,41 @@ struct Parser {
     return node("Fn", line, [s(name), seq(params), s(ret), body, table(defaults), tparams, flag(false), flag(tool), s(doc), contracts])
   }
 
-  # requires { cond } and ensures { cond } between a signature and its body, usually a line each
+  # requires { cond }, ensures { cond } and uses { files } between a signature and its body, usually a line each
   fn contracts() -> Ast {
     let out = noasts()
     while true {
       let mark = self.i
       self.skip_nl()
-      if not self.sees("name") or not (self.tok().text in ["requires", "ensures"]) {
+      if not self.sees("name") or not (self.tok().text in ["requires", "ensures", "uses"]) {
         if len(out) == 0 {
           self.i = mark
         }
         return seq(out)
       }
       let t = self.take()
-      out.append(Ast("<", kids: [s(t.text), r(str(t.line)), self.braced_expr()]))
+      out.append(Ast("<", kids: [s(t.text), r(str(t.line)), if t.text == "uses" { self.outside(t.line) } else { self.braced_expr() }]))
     }
+  }
+
+  # what a function may touch: { files, network }, or { } for nothing at all
+  fn outside(line: int) -> Ast {
+    let names = noasts()
+    self.expect("{")
+    self.skip_nl()
+    while not self.sees("}") {
+      let t = self.expect("name")
+      if not (t.text in effects()) {
+        throw "\(t.line): uses takes \(effects().join(", ")), not '\(t.text)'"
+      }
+      names.append(node("Name", t.line, [s(t.text)]))
+      if not self.sees("}") {
+        self.expect(",")
+      }
+      self.skip_nl()
+    }
+    self.take()
+    return node("List", line, [seq(names)])
   }
 
   # <T, U> after a name, or nothing. <T: Shape + Named> says what T has to be able to do

@@ -130,6 +130,12 @@ tool fn add(a: int, b: int) -> int {
 {
   return xs[-1]
 }</pre></div>
+    <div class="tile full"><h3>Know what it can touch.</h3><p>Add <code>uses</code> to a function and it can reach only what you name. The compiler follows every call, and stops the build if one goes further.</p>
+<pre data-code>fn total(prices: [float]) -> float
+  uses { }
+{
+  return prices.sum() * rate()
+}</pre></div>
     <div class="tile full"><h3>Types make promises too.</h3><p>A <code>trait</code> names what a type can do, an <code>impl</code> says how, and a function can ask for any type that has one. It is all settled before the program runs, so it costs nothing.</p>
 <pre data-code>trait Priced {
   fn cents() -> int
@@ -173,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>16.0</dt><dd>A function can say what it may touch, with <code>uses { files }</code>, and the compiler holds it to that.</dd></div>
       <div><dt>14.0</dt><dd><code>plank prove</code> shows a contract holds for every number there is, or hands you one that breaks it.</dd></div>
       <div><dt>12.0</dt><dd>Traits: say what a type can do with <code>trait</code> and <code>impl</code>, and ask for it with <code>&lt;T: Shape&gt;</code>.</dd></div>
       <div><dt>10.0</dt><dd>Describe a function in English, and <code>plank write</code> gives you the Plank to read and keep.</dd></div>
@@ -200,7 +207,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>68 of 68 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>69 of 69 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">
