@@ -19,4 +19,4 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Next
 
-Nothing has to happen. 14 in `roadmap.md` (`plank prove`, contracts proved through Z3) is the next number. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+Nothing has to happen. 14 in `ROADMAP.md` (`plank prove`, contracts proved through Z3) is the next number. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.

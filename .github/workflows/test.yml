@@ -1,5 +1,12 @@
 name: test
-on: [push, pull_request]
+# a branch is tested once, as its pull request; a new push to it stops the run it replaces
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     strategy:
@@ -11,6 +18,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: python3 test.py
+
+  # only what a tool reads lives in the root, and every link in a markdown file leads somewhere
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Root stays tidy and doc links work
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          files = subprocess.check_output(["git", "ls-files"], text=True).split("\n")[:-1]
+          allowed = {"README.md", "LICENSE", "CLAUDE.md", ".gitignore", "plank", "plank.py", "test.py", "wrangler.toml"}
+          extra = [f for f in files if "/" not in f and f not in allowed]
+          dead = []
+          for f in files:
+              if not f.endswith(".md"):
+                  continue
+              for ref in re.findall(r'(?:src="|\]\()([^")#?\s]+)', open(f).read()):
+                  if "://" in ref or ref.startswith(("mailto:", "/")):
+                      continue
+                  if not os.path.exists(os.path.join(os.path.dirname(f), ref)):
+                      dead.append(f"{f}: {ref}")
+          print("loose root files:", extra)
+          print("dead links:", dead)
+          sys.exit(bool(extra or dead))
+          PY
 
   # the plank people install: packed, built with nothing but clang, put through the same suite, then through Homebrew
   native:

@@ -1,4 +1,4 @@
-# Plank, written in Plank. The road to 5.0 (roadmap.md): this prints LLVM IR and hands it to clang. lexer.pk makes
+# Plank, written in Plank. The road to 5.0 (docs/ROADMAP.md): this prints LLVM IR and hands it to clang. lexer.pk makes
 # tokens, parser.pk makes the tree, loader.pk gathers the imports, codegen.pk makes the IR, build.pk makes the binary,
 # and this file is the command line. embed.pk carries the C runtime, the help and the `plank doc` table. fmt.pk, check.pk
 # and repl.pk are the commands by those names. It takes everything plank.py takes.
