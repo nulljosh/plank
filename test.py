@@ -215,12 +215,14 @@ if not ok:
     sys.exit(1)
 
 # plank lsp, asked what an editor asks; only the native plank has it
+# The second time the collector runs all the while: a server lives long, and that is how a value freed too early shows
 def editor(plank):
-    out = subprocess.run([sys.executable, "tests/lsp.py", plank], capture_output=True, text=True)
-    print(("FAIL " if out.returncode else "ok   ") + "plank lsp answers an editor")
-    if out.returncode:
-        print(out.stderr)
-        sys.exit(1)
+    for name, env in (("", {}), (" [gc every 4KB]", {"PLANK_GC": "4000"})):
+        out = subprocess.run([sys.executable, "tests/lsp.py", plank], capture_output=True, text=True, env={**os.environ, **env})
+        print(("FAIL " if out.returncode else "ok   ") + "plank lsp answers an editor" + name)
+        if out.returncode:
+            print(out.stderr)
+            sys.exit(1)
 
 # what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
 # do not run in the same order twice. Then the errors
