@@ -104,6 +104,7 @@ struct Parser {
   toks: [Tok]
   i: int = 0
   aliases: [str] = []
+  in_trait: bool = false  # inside a trait a method may stop at its signature
 
   fn tok() -> Tok {
     return self.toks[self.i]
@@ -186,7 +187,7 @@ struct Parser {
         depth += 1
       } else if kind == "}" {
         depth = max(depth - 1, 0)
-      } else if kind == "nl" and depth == 0 and (self.toks[at].kind in ["fn", "struct", "enum", "import", "extern"] or self.toks[at].text == "tool") {
+      } else if kind == "nl" and depth == 0 and (self.toks[at].kind in ["fn", "struct", "enum", "import", "extern"] or self.toks[at].text in ["tool", "trait", "impl"]) {
         return at
       }
     }
@@ -194,6 +195,7 @@ struct Parser {
   }
 
   fn item() -> Ast {
+    self.in_trait = false
     if self.sees("import") {
       let line = self.take().line
       let p = self.expect("str")
@@ -223,7 +225,67 @@ struct Parser {
     if self.sees("enum") {
       return self.enum_()
     }
+    if self.sees("name") and self.tok().text in ["trait", "impl"] and self.toks[self.i + 1].kind == "name" {
+      return if self.tok().text == "trait" { self.trait_() } else { self.impl_() }
+    }
     return self.fn_(false, false, "")
+  }
+
+  # trait Shape { fn area() -> float }: methods a type can promise to have. One with a body is there for every type
+  # that does not write its own. A trait and an impl are laid out like an enum with no cases, so whatever walks an
+  # enum's methods finds theirs too
+  fn trait_() -> Ast {
+    let line = self.take().line
+    let name = self.type_name()
+    self.expect("{")
+    let methods = noasts()
+    self.skip_nl()
+    self.in_trait = true
+    while not self.sees("}") {
+      methods.append(self.fn_(false, false, ""))
+      self.skip_nl()
+    }
+    self.in_trait = false
+    let end = self.expect("}").line
+    return upto(node("Trait", line, [s(name), seq(noasts()), seq(methods), seq(noasts())]), end)
+  }
+
+  # impl Shape for Circle { ... }: the trait's methods, written for one type. int, float, bool and str can have them too
+  fn impl_() -> Ast {
+    let line = self.take().line
+    let trait = self.trait_name()
+    self.expect("for")
+    let named = self.expect("name")
+    var name = named.text
+    if self.sees(".") and name in self.aliases {  # a type from a module: shapes.Square
+      self.take()
+      name += "." + self.type_name()
+    } else if not upper(name) and not (name in ["int", "float", "bool", "str"]) {
+      throw "\(named.line): type names start with a capital letter: \(name)"
+    }
+    let tparams = self.type_params()
+    self.expect("{")
+    let methods = noasts()
+    self.skip_nl()
+    while not self.sees("}") {
+      methods.append(self.fn_(false, false, ""))
+      self.skip_nl()
+    }
+    let end = self.expect("}").line
+    return upto(node("Impl", line, [s(name), seq(noasts()), seq(methods), tparams, s(trait)]), end)
+  }
+
+  # Shape, or shapes.Shape from a module
+  fn trait_name() -> str {
+    let t = self.expect("name")
+    if self.sees(".") and t.text in self.aliases {
+      self.take()
+      return t.text + "." + self.type_name()
+    }
+    if not upper(t.text) {
+      throw "\(t.line): trait names start with a capital letter: \(t.text)"
+    }
+    return t.text
   }
 
   fn type_name() -> str {
@@ -399,8 +461,14 @@ struct Parser {
       return node("Fn", line, [s(name), seq(params), s(ret), seq(noasts()), table(noasts()), seq(noasts()), flag(true), flag(false), s(""), seq(noasts())])
     }
     let contracts = self.contracts()
+    if self.in_trait and not self.sees("{") {  # only the signature: every impl has to write this one
+      return node("Fn", line, [s(name), seq(params), s(ret), nada(), table(defaults), tparams, flag(false), flag(tool), s(doc), contracts])
+    }
+    let was = self.in_trait
+    self.in_trait = false
     let brace = self.tok().line
     let body = from(self.block(), brace)
+    self.in_trait = was
     return node("Fn", line, [s(name), seq(params), s(ret), body, table(defaults), tparams, flag(false), flag(tool), s(doc), contracts])
   }
 
@@ -421,13 +489,23 @@ struct Parser {
     }
   }
 
-  # <T, U> after a name, or nothing
+  # <T, U> after a name, or nothing. <T: Shape + Named> says what T has to be able to do
   fn type_params() -> Ast {
     let out = noasts()
     if self.sees("<") {
       self.take()
       while not self.sees(">") {
-        out.append(s(self.type_name()))
+        var name = self.type_name()
+        if self.sees(":") {
+          self.take()
+          let traits = [self.trait_name()]
+          while self.sees("+") {
+            self.take()
+            traits.append(self.trait_name())
+          }
+          name += ": " + traits.join(" + ")
+        }
+        out.append(s(name))
         if not self.sees(">") {
           self.expect(",")
         }

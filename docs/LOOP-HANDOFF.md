@@ -1,6 +1,6 @@
-# Plank handoff (2026-12-19)
+# Plank handoff (2026-12-21)
 
-The loop ran to 10 and is done. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. 9.0.0: `plank lock` and the benchmark page (`bench/run.py`, then `tools/gen-bench.py`). 10.0.0: functions in English and `plank write`. All are in ARCHITECTURE.md.
+The loop ran to 10 and is done. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. 9.0.0: `plank lock` and the benchmark page (`bench/run.py`, then `tools/gen-bench.py`). 10.0.0: functions in English and `plank write`. 12.0.0: traits (`trait`, `impl`, `<T: Shape>`). All are in ARCHITECTURE.md.
 
 ## How it fits together
 
@@ -13,10 +13,10 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Known gaps
 
-- `plank.py` has none of what came after 6, so `tests/native` runs on the native plank only, and `tools/gen-book.py --check` needs `PLANK` set to one.
+- `plank.py` reads and formats every `.pk`, so new syntax goes in its lexer, parser and `Fmt` as well as in `compiler/` (traits did), and `test.py` diffs the two. It compiles none of what came after 6, so `tests/native` runs on the native plank only, and `tools/gen-book.py --check` needs `PLANK` set to one.
 - clang 14 and older do not read the IR.
 - The suite runs programs that keep scratch files in `/tmp`, so never run two copies of it at once on one machine.
 
 ## Next
 
-Nothing has to happen. 12 in `roadmap.md` (traits) is the next number, when something real needs it. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+Nothing has to happen. 14 in `roadmap.md` (`plank prove`, contracts proved through Z3) is the next number. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.

@@ -230,6 +230,55 @@ let d = Shape.dot                     # a case without values needs no ()
 
 `match` picks the first arm that fits. On an enum, each arm names cases with a leading dot and can bind the carried values to new names. The compiler refuses a match that forgets a case, and one with an `else` that can never run. On ints, floats, bools and strings, arms list constants, several to an arm with commas, and `else` catches the rest. `==` compares enums whose cases carry nothing; for the rest, use `match`. Enums are shared and print as their case.
 
+## Traits
+
+A trait is a list of methods a type can promise to have. An `impl` keeps the promise for one type.
+
+```
+trait Shape {
+  fn area() -> float
+  fn name() -> str
+
+  fn describe() -> str {       # has a body, so every Shape gets it
+    return "\(self.name()) of \(self.area())"
+  }
+}
+
+impl Shape for Square {
+  fn area() -> float {
+    return self.side * self.side
+  }
+
+  fn name() -> str {
+    return "square"
+  }
+}
+
+fn total<T: Shape>(xs: [T]) -> float {    # any type with an impl of Shape
+  var sum = 0.0
+  for x in xs {
+    sum += x.area()
+  }
+  return sum
+}
+```
+
+An impl writes every method the trait gave no body, with the same parameters and result, and may write its own of one that has a body. It cannot add others; those go in the type. `Self` in a trait is the type the impl is for, so `fn beats(other: Self) -> bool` takes a Square in the impl for Square. A type can have impls of many traits. Structs, enums and generic types (`impl Named for Box<T>`) can have them, and so can `int`, `float`, `bool` and `str`: after `impl Doubled for int`, `4.twice()` works. An impl can be in any file that sees both the trait and the type, and a trait from a module is `shapes.Shape`.
+
+`<T: Shape>` on a function or a type says T must have an impl of Shape; `<T: Shape + Named>` asks for both. It is checked where the function is called, with the real type: `total() takes a Shape, and int is not one; write impl Shape for int`. A trait is not a type, so `x: Shape` is refused and a list holds one kind of Shape at a time. As with any generic, Plank compiles a version for each type, so a trait costs nothing when the program runs.
+
+A contract on a trait's method holds for every impl of it:
+
+```
+trait Counter {
+  fn next() -> int
+    ensures { result > old(self.peek()) }
+  fn peek() -> int
+}
+```
+
+`trait` and `impl` are ordinary names everywhere else. Traits come from Rust.
+
 ## Optionals
 
 `int?` is an int or `nil`. Any type can be optional, and a plain value goes wherever its optional is expected. Nothing else can be `nil`, so a plain `int` is always there.

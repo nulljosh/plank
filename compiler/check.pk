@@ -172,7 +172,7 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
   let skipped = none()
   for f in items {
     let k = f.kids
-    if f.kind in ["Struct", "Enum"] {
+    if f.kind in ["Struct", "Enum", "Trait", "Impl"] {
       for m in (if f.kind == "Struct" { k[3] } else { k[2] }).kids {
         if len(m.kids[9].kids) > 0 {
           skipped.append("\(k[0].text).\(m.kids[0].text): methods are only checked as they run")

@@ -270,7 +270,7 @@ fn written_from(text: str) -> [str: str] {
 fn fill_in(prog: Program, file: str, found: [Ast], uses: [str: bool]) -> [Ast] {
   let names = found.filter(fn(a) => english_of(a) != nil).map(fn(a) => a.kids[0].text)
   for a in found {
-    for m in if a.kind == "Struct" { a.kids[3].kids } else if a.kind == "Enum" { a.kids[2].kids } else { noasts() } {
+    for m in if a.kind == "Struct" { a.kids[3].kids } else if a.kind in ["Enum", "Trait", "Impl"] { a.kids[2].kids } else { noasts() } {
       if english_of(m) != nil {
         prog.errors.append("\(m.line): a method cannot be in English yet; give \(m.kids[0].text) a body that calls a function that is")
       }
@@ -360,12 +360,16 @@ fn load(prog: Program, src: str) {
     if f.alias != "" {
       prog.modules[f.alias] = true
       for a in found {
-        if a.kind != "Import" {
+        if a.kind != "Import" and a.kind != "Impl" {
           binds[a.kids[0].text] = f.alias + "." + a.kids[0].text
         }
       }
     }
     for a in found {
+      if a.kind == "Impl" {  # not a name of its own: it adds to a type that has one
+        prog.items.append(Item(a, "\(a.kids[4].text) for \(a.kids[0].text)", binds))
+        continue
+      }
       if a.kind != "Import" {
         let name = a.kids[0].text
         prog.items.append(Item(a, binds.get(name, name), binds))

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "10.0.0"
+VERSION = "12.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -264,6 +264,10 @@ class Struct(Node): name: str; fields: list; defaults: dict; methods: list; tpar
 @dataclass
 class Enum(Node): name: str; cases: list; methods: list; tparams: list = None
 @dataclass
+class Trait(Node): name: str; cases: list; methods: list; tparams: list   # laid out like an Enum with no cases; a method with body None is only a signature
+@dataclass
+class Impl(Node): name: str; cases: list; methods: list; tparams: list; trait: str
+@dataclass
 class ResultTry(Node): expr: Node   # r?: the value inside a Result, or return its error
 @dataclass
 class Match(Node): subject: Node; arms: list; other: list
@@ -331,10 +335,57 @@ class Parser:
                 f = self.fn()
                 f.tool, f.doc = True, doc
                 items.append(f)
+            elif self.at("name") and self.tok.val in ("trait", "impl") and self.toks[self.i + 1].kind == "name":
+                items.append(self.trait() if self.tok.val == "trait" else self.impl())
             else:
                 items.append(self.struct() if self.at("struct") else self.enum() if self.at("enum") else self.fn())
             self.skip_nl()
         return items
+
+    def trait(self):
+        """trait Shape { fn area() -> float }. plank.py reads and formats traits; only the plank written in Plank compiles them."""
+        line = self.next().line
+        name = self.type_name()
+        self.expect("{")
+        methods = []
+        self.skip_nl()
+        while not self.at("}"):
+            methods.append(self.fn(in_trait=True))
+            self.skip_nl()
+        it = Trait(line, name, [], methods, [])
+        it.end = self.expect("}").line
+        return it
+
+    def impl(self):
+        line = self.next().line
+        trait = self.trait_name()
+        self.expect("for")
+        named = self.expect("name")
+        name = named.val
+        if self.at(".") and name in self.aliases:  # a type from a module: shapes.Square
+            self.next()
+            name += "." + self.type_name()
+        elif not name[0].isupper() and name not in ("int", "float", "bool", "str"):
+            raise PlankError(named.line, f"type names start with a capital letter: {name}")
+        tparams = self.type_params()
+        self.expect("{")
+        methods = []
+        self.skip_nl()
+        while not self.at("}"):
+            methods.append(self.fn())
+            self.skip_nl()
+        it = Impl(line, name, [], methods, tparams, trait)
+        it.end = self.expect("}").line
+        return it
+
+    def trait_name(self):
+        t = self.expect("name")
+        if self.at(".") and t.val in self.aliases:
+            self.next()
+            return t.val + "." + self.type_name()
+        if not t.val[0].isupper():
+            raise PlankError(t.line, f"trait names start with a capital letter: {t.val}")
+        return t.val
 
     def type_name(self):
         name = self.expect("name")
@@ -464,7 +515,7 @@ class Parser:
         st.end, st.field_lines = end, field_lines
         return st
 
-    def fn(self, extern=False):
+    def fn(self, extern=False, in_trait=False):
         line = self.expect("fn").line
         name = self.expect("name").val
         tparams = self.type_params()
@@ -489,6 +540,8 @@ class Parser:
                 raise PlankError(line, "an extern fn takes no type parameters or defaults")
             return Fn(line, name, params, ret, [], {}, [], True)
         contracts = self.contracts()
+        if in_trait and not self.at("{"):  # only the signature
+            return Fn(line, name, params, ret, None, defaults, tparams, contracts=contracts)
         brace = self.tok.line
         f = Fn(line, name, params, ret, self.block(), defaults, tparams, contracts=contracts)
         f.brace = brace
@@ -513,7 +566,15 @@ class Parser:
         if self.at("<"):
             self.next()
             while not self.at(">"):
-                out.append(self.type_name())
+                name = self.type_name()
+                if self.at(":"):  # <T: Shape + Named>
+                    self.next()
+                    traits = [self.trait_name()]
+                    while self.at("+"):
+                        self.next()
+                        traits.append(self.trait_name())
+                    name += ": " + " + ".join(traits)
+                out.append(name)
                 if not self.at(">"):
                     self.expect(",")
             self.expect(">")
@@ -1020,6 +1081,9 @@ class Fmt:
         if isinstance(it, Fn):
             return self.fn(it, indent)
         head = f"{'struct' if isinstance(it, Struct) else 'enum'} {it.name}{self.tparams(it.tparams)} {{"
+        loose = isinstance(it, (Trait, Impl))  # their first method sits under the name, and signatures stay together
+        if loose:
+            head = f"trait {it.name} {{" if isinstance(it, Trait) else f"impl {it.trait} for {it.name}{self.tparams(it.tparams)} {{"
         self.emit(indent, head, it.line)
         prev = it.line
         above = 0  # the line of the field or case before this one, so a blank line between two stays
@@ -1043,12 +1107,17 @@ class Fmt:
                 row_line = cl
             if row:
                 self.emit(indent + 2, ", ".join(row), row_line)
-        for m in it.methods:
-            if m.line - prev <= 1:  # always one blank line before a method, never two
-                self.lines.append("")
-            prev = self.leading(m.line, indent + 2, prev)
+        last_bare = False
+        for i, m in enumerate(it.methods):
+            bare = m.body is None
+            if loose and i == 0:
+                self.leading(m.line, indent + 2, 0)
+            else:
+                if m.line - prev <= 1 and not (bare and last_bare):  # always one blank line before a method, never two
+                    self.lines.append("")
+                self.leading(m.line, indent + 2, prev)
             self.fn(m, indent + 2)
-            prev = span_end(m)
+            prev, last_bare = span_end(m), bare
         self.leading(it.end, indent + 2, prev, gap=False)
         self.lines.append(" " * indent + "}")
 
@@ -1067,11 +1136,13 @@ class Fmt:
         ret = f" -> {f.ret}" if f.ret and f.ret != "void" else ""
         if f.extern:
             return self.emit(indent, f"extern fn {f.name}({self.params(f, indent)}){ret}", f.line)
-        self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret}{'' if f.contracts else ' {'}", f.line)
+        self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret}{'' if f.contracts or f.body is None else ' {'}", f.line)
         prev = f.line
         for kind, line, cond in f.contracts:
             prev = self.leading(line, indent + 2, prev, gap=False)
             self.emit(indent + 2, f"{kind} {{ {self.expr(cond, indent + 2)} }}", line)
+        if f.body is None:
+            return
         if f.contracts:
             self.leading(f.brace, indent + 2, prev, gap=False)
             self.emit(indent, "{", f.brace)
@@ -3323,6 +3394,9 @@ enum Json {
             items = Parser(lex(self.SET_SRC, 901 * STRIDE + 1)).program() + items
         if self.uses_result:
             items = Parser(lex(self.RESULT_SRC, 902 * STRIDE + 1)).program() + items
+        for x in items:  # from 6 on, new features are in compiler/ only
+            if isinstance(x, (Trait, Impl)) or any(":" in t for f in [x] + getattr(x, "methods", []) for t in getattr(f, "tparams", None) or []):
+                raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
         structs = [x for x in items if isinstance(x, Struct) and not x.tparams]
         for st in items:
             if isinstance(st, Struct) and st.tparams:
@@ -5847,7 +5921,7 @@ def repl():
                 pending = []
             continue
         entry, pending, depth = "\n".join(pending), [], 0
-        is_decl = re.match(r"^\s*(fn|struct|enum|import)\b", entry)
+        is_decl = re.match(r"^\s*((fn|struct|enum|import)\b|(trait|impl)[ \t]+[A-Za-z])", entry)
         candidates = [entry] if is_decl or keyword.match(entry) or assign.match(entry) or "\n" in entry else [f"print({entry})", entry]
         err = None
         for text in candidates:

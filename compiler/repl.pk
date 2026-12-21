@@ -88,7 +88,7 @@ fn repl() {
     let entry = pending.join("\n")
     pending = none()
     depth = 0
-    let is_decl = entry.matches("^[ \t\n]*(fn|struct|enum|import)([^A-Za-z0-9_]|$)")
+    let is_decl = entry.matches("^[ \t\n]*((fn|struct|enum|import)([^A-Za-z0-9_]|$)|(trait|impl)[ \t]+[A-Za-z])")
     let runs = entry.matches("^[ \t\n]*(let|var|if|while|for|match|try|throw|return|break|continue)([^A-Za-z0-9_]|$)")
     let assigns = entry.matches("^[ \t\n]*[]A-Za-z0-9_.[!]+[ \t\n]*(=|\\+=|-=|\\*=|/=|%=)[^=]")
     let tries = if is_decl or runs or assigns or "\n" in entry { [entry] } else { ["print(\(entry))", entry] }

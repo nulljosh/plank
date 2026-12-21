@@ -93,6 +93,24 @@ FAIL mean
 
 The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
 
+## Traits
+
+```
+trait Shape {
+  fn area() -> float
+}
+
+impl Shape for Square {
+  fn area() -> float {
+    return self.side * self.side
+  }
+}
+
+fn total<T: Shape>(xs: [T]) -> float
+```
+
+A trait names what a type can do, an `impl` says how, and `<T: Shape>` takes any type that has one. A trait's method can have a body that every impl gets, and a contract that every impl must keep. Structs, enums, `int` and `str` can all have impls. Each use is compiled for its real type, so a trait costs nothing at run time. The idea comes from Rust.
+
 ## Tasks
 
 ```

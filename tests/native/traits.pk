@@ -1,0 +1,223 @@
+# Traits: what a type promises it can do, impls that keep the promise, and generics that ask for it.
+import "lib/ranked.pk" as ranked
+
+trait Shape {
+  fn area() -> float
+  fn name() -> str
+
+  fn describe() -> str {
+    return "\(self.name()) of \(self.area())"
+  }
+}
+
+trait Named {
+  fn label() -> str
+}
+
+# a contract on the trait holds for every impl
+trait Counter {
+  fn next() -> int
+    ensures { result > old(self.peek()) }
+  fn peek() -> int
+}
+
+trait Doubled {
+  fn twice() -> Self
+  fn same(other: Self) -> bool
+}
+
+struct Square {
+  side: float
+
+  fn grow() {
+    self.side += 1.0
+  }
+}
+
+struct Circle {
+  r: float
+}
+
+enum Light {
+  red, green
+}
+
+struct Box<T> {
+  inside: T
+}
+
+struct Pair<T: Shape> {
+  a: T
+  b: T
+
+  fn area() -> float {
+    return self.a.area() + self.b.area()
+  }
+}
+
+struct Up {
+  n: int = 0
+}
+
+struct Stuck {
+  n: int = 0
+}
+
+impl Shape for Square {
+  fn area() -> float {
+    return self.side * self.side
+  }
+
+  fn name() -> str {
+    return "square"
+  }
+}
+
+impl Named for Square {
+  fn label() -> str {
+    return "sq \(self.side)"
+  }
+}
+
+impl Shape for Circle {
+  fn area() -> float {
+    return 3.0 * self.r * self.r
+  }
+
+  fn name() -> str {
+    return "circle"
+  }
+
+  fn describe() -> str {
+    return "a round one"
+  }
+}
+
+impl Named for Light {
+  fn label() -> str {
+    return match self {
+      .red { "stop" }
+      .green { "go" }
+    }
+  }
+}
+
+impl Named for Box<T> {
+  fn label() -> str {
+    return "box of \(self.inside)"
+  }
+}
+
+impl Doubled for int {
+  fn twice() -> int {
+    return self * 2
+  }
+
+  fn same(other: int) -> bool {
+    return self == other
+  }
+}
+
+impl Doubled for str {
+  fn twice() -> Self {
+    return self + self
+  }
+
+  fn same(other: Self) -> bool {
+    return self == other
+  }
+}
+
+impl Named for bool {
+  fn label() -> str {
+    return if self { "yes" } else { "no" }
+  }
+}
+
+impl Counter for Up {
+  fn next() -> int {
+    self.n += 1
+    return self.n
+  }
+
+  fn peek() -> int {
+    return self.n
+  }
+}
+
+impl Counter for Stuck {
+  fn next() -> int {
+    return self.n
+  }
+
+  fn peek() -> int {
+    return self.n
+  }
+}
+
+impl Named for ranked.Card {
+  fn label() -> str {
+    return "the \(self.face)"
+  }
+}
+
+impl ranked.Ranked for Square {
+  fn rank() -> int {
+    return int(self.side)
+  }
+}
+
+fn total<T: Shape>(xs: [T]) -> float {
+  var sum = 0.0
+  for x in xs {
+    sum += x.area()
+  }
+  return sum
+}
+
+fn card<T: Shape + Named>(x: T) -> str {
+  return "\(x.label()): \(x.describe())"
+}
+
+fn labels<T: Named>(xs: [T]) -> str {
+  return xs.map(fn(x) => x.label()).join(", ")
+}
+
+fn quad<T: Doubled>(x: T) -> T {
+  return x.twice().twice()
+}
+
+fn main() {
+  let sq = Square(2.0)
+  assert(sq.describe() == "square of 4", "a trait's own method")
+  assert(Circle(1.0).describe() == "a round one", "an impl's method wins over the trait's")
+  assert(total([Square(1.0), sq]) == 5.0, "a generic that asks for a trait")
+  assert(total([Circle(1.0)]) == 3.0, "and takes any type that has it")
+  assert(card(sq) == "sq 2: square of 4", "two traits at once")
+  sq.grow()
+  assert(sq.area() == 9.0, "a type's own methods sit beside an impl's")
+  assert(labels([Light.red, Light.green]) == "stop, go", "an enum can have one")
+  assert(Box(5).label() == "box of 5" and Box("x").label() == "box of x", "and a generic type")
+  assert(labels([Box(1.5)]) == "box of 1.5", "a generic type meets a bound")
+  assert(4.twice() == 8 and "ab".twice() == "abab", "int and str can have one")
+  assert(quad(3) == 12 and quad("a") == "aaaa", "Self is the type the impl is for")
+  assert(3.same(3) and not "a".same("b"), "Self as a parameter")
+  assert(true.label() == "yes" and labels([false]) == "no", "bool too")
+  assert(Pair(Square(1.0), Square(2.0)).area() == 5.0, "a generic type can ask for a trait")
+  let up = Up()
+  assert(up.next() == 1 and up.next() == 2, "the trait's contract lets a good impl through")
+  try {
+    Stuck().next()
+    assert(false, "the trait's contract was not checked")
+  } catch err {
+    assert("ensures" in err, "the trait's contract stops a bad impl: \(err)")
+  }
+  let cards = [ranked.Card("Q"), ranked.Card("A"), ranked.Card("J")]
+  assert(ranked.best(cards).face == "A", "a trait, an impl and a generic from a module")
+  assert(ranked.best([Square(1.0), Square(3.0)]).side == 3.0, "an impl here of a trait from a module")
+  assert(Square(3.0).beats(Square(1.0)), "the module's own method, on a type from here")
+  assert(labels(cards) == "the Q, the A, the J", "an impl here for a type from a module")
+  let maybe: Square? = sq
+  assert(maybe?.describe() == "square of 9", "through a ?.")
+  print("ok")
+}

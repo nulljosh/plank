@@ -235,6 +235,15 @@ LATE = [
     ("fn main() {\n  let d = [(1, 2): 3]\n  print(d[(2, 1)])\n}\n", ":3: key (2, 1) is not in this dict"),
     ("fn main() {\n  for x in Channel<int>() {\n    print(x)\n  }\n}\n", ":2: nothing left to receive"),
     ("fn main() {\n  spawn(fn() {\n    print([1][5])\n  })\n  print(\"first\")\n}\n", "first\n/dev/stdin:3: index 5 is out of range for a list of 1"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Shape for Sq {\n}\n\nfn main() {\n}\n", ":9: impl Shape for Sq still needs area()"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Shape for Sq {\n  fn area() -> int {\n    return 1\n  }\n}\n\nfn main() {\n}\n", ":10: Shape says fn area() -> float"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Shape for Sq {\n  fn area() -> float {\n    return 1.0\n  }\n\n  fn grow() {\n  }\n}\n\nfn main() {\n}\n", ":14: Shape has no grow(); a method of Sq's own goes in Sq"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Shape for Sq {\n  fn area() -> float {\n    return self.side\n  }\n}\n\nfn total<T: Shape>(x: T) -> float {\n  return x.area()\n}\n\nfn main() {\n  print(total(3))\n}\n", ":20: total() takes a Shape, and int is not one; write impl Shape for int"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Shape for Sq {\n  fn area() -> float {\n    return self.side\n  }\n}\n\nimpl Shape for Sq {\n  fn area() -> float {\n    return self.side\n  }\n}\n\nfn main() {\n}\n", ":15: Sq already has an impl of Shape"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nfn show(x: Shape) {\n}\n\nfn main() {\n}\n", ":9: Shape is a trait, not a type; to take anything that has it, write <T: Shape> and use T"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nimpl Nope for Sq {\n}\n\nfn main() {\n}\n", ":9: unknown trait 'Nope'"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nstruct Box<T> {\n  x: T\n}\n\nimpl Shape for Box {\n  fn area() -> float {\n    return 1.0\n  }\n}\n\nfn main() {\n}\n", ":13: Box is generic; write impl Shape for Box<T>"),
+    ("trait Shape {\n  fn area() -> float\n}\n\nstruct Sq {\n  side: float\n}\n\nstruct Two<T: Shape> {\n  x: T\n}\n\nfn main() {\n  let t = Two(1)\n}\n", ":14: Two takes a Shape, and int is not one"),
 ]
 def english(plank, bad):
     """plank write, with a pretend model that answers from files and keeps what it was asked."""
@@ -379,7 +388,7 @@ def newer(plank):
     if "is not one plank wrote" not in (got := ask("src/a.pk")):
         bad.append("a broken plank.lock\n" + got)
     english(os.path.abspath(plank), bad)
-    print(("FAIL " if bad else "ok   ") + f"plank write, plank.lock, and tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
+    print(("FAIL " if bad else "ok   ") + f"plank write, plank.lock, traits, and tasks, channels and dict keys: {len(files)} programs, {len(LATE)} errors")
     if bad:
         print("\n".join(bad))
         sys.exit(1)
