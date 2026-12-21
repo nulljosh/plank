@@ -1,5 +1,12 @@
 name: test
-on: [push, pull_request]
+# a branch is tested once, as its pull request; a new push to it stops the run it replaces
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     strategy:
