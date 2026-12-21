@@ -59,6 +59,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | A lockfile for packages | uv, poetry | Bundler | SwiftPM | `plank lock` (9.0) |
 | Help from the tool itself | help() | ri | Quick Help | `plank doc` (3.3) |
 | Functions in plain English | no | no | no | `plank write` (10.0) |
+| Shared behaviour a generic can ask for | Protocol, ABC | modules | protocols | `trait`, `impl`, `<T: Shape>` (12.0) |
 | Scripting a language model | anthropic SDK | anthropic gem | none | `import "lib/ai.pk"`: model, prompt, ask (4.1) |
 | Tools from a signature | pydantic / decorators | none | none | `tool fn` (4.2) |
 | Local models with tools | openai SDK + base_url | ruby-openai | none | `ai.local` + `ai.agent`, any OpenAI-compatible server (4.3) |
@@ -75,4 +76,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-66 of 66. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.
+67 of 67. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.

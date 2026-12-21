@@ -130,6 +130,18 @@ tool fn add(a: int, b: int) -> int {
 {
   return xs[-1]
 }</pre></div>
+    <div class="tile full"><h3>Types make promises too.</h3><p>A <code>trait</code> names what a type can do, an <code>impl</code> says how, and a function can ask for any type that has one. It is all settled before the program runs, so it costs nothing.</p>
+<pre data-code>trait Priced {
+  fn cents() -> int
+}
+
+impl Priced for Board {
+  fn cents() -> int {
+    return self.feet * 275
+  }
+}
+
+fn total&lt;T: Priced&gt;(things: [T]) -> int</pre></div>
     <div class="tile"><h3>Straight to native.</h3><p>Source becomes machine code through LLVM. No interpreter, no virtual machine.</p></div>
     <div class="tile"><h3>nil is a type.</h3><p>A value that may be missing says so, and the compiler makes you check.</p></div>
     <div class="tile"><h3>Batteries included.</h3><p>JSON, regex, dates, files, HTTP, sets, and packages straight from GitHub.</p></div>
@@ -161,6 +173,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>12.0</dt><dd>Traits: say what a type can do with <code>trait</code> and <code>impl</code>, and ask for it with <code>&lt;T: Shape&gt;</code>.</dd></div>
       <div><dt>10.0</dt><dd>Describe a function in English, and <code>plank write</code> gives you the Plank to read and keep.</dd></div>
       <div><dt>9.0</dt><dd><code>plank lock</code> pins your packages to exact commits. And <a href="bench/">how fast is it</a>, in five languages.</dd></div>
       <div><dt>8.0</dt><dd>Work on every core with parallel, spawn and channels. Dict keys of any type.</dd></div>
@@ -186,7 +199,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>66 of 66 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>67 of 67 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

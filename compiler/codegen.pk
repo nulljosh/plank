@@ -146,8 +146,18 @@ fn cmp_op(op: str, ty: str) -> str {
   return "icmp s" + name
 }
 
+# T from <T> and from <T: Shape>
 fn tparams_of(a: Ast) -> [str] {
-  return a.kids[if a.kind == "Fn" { 5 } else if a.kind == "Struct" { 4 } else { 3 }].kids.map(fn(t) => t.text)
+  return a.kids[if a.kind == "Fn" { 5 } else if a.kind == "Struct" { 4 } else { 3 }].kids.map(fn(t) => t.text.split(":")[0])
+}
+
+# a method's signature with Self as the type it is for, so a trait's and an impl's can be compared
+fn shape_of(f: Ast, me: str) -> str {
+  let k = f.kids
+  let own = ["Self": me]
+  let types = if len(k[5].kids) > 0 { "<" + k[5].kids.map(fn(t) => t.text).join(", ") + ">" } else { "" }
+  let params = k[1].kids.map(fn(p) => p.kids[0].text + ": " + swap_names(p.kids[1].text, own)).join(", ")
+  return "fn \(k[0].text)\(types)(\(params))" + (if k[2].text == "void" { "" } else { " -> " + swap_names(k[2].text, own) })
 }
 
 fn copy_names(d: [str: str]) -> [str: str] {
@@ -380,6 +390,9 @@ struct Gen {
   files: [str]
   modules: [str: bool] = [:]
   generics: [str: Item] = [:]
+  traits: [str: Item] = [:]
+  impls: [str: bool] = [:]  # "Circle:Shape": Circle has an impl of Shape
+  extras: [str: [Item]] = [:]  # the methods impls gave a generic type, signed each time it is made with real types
   jobs: [Item] = []
   fns: [str: Sig] = [:]
   structs: [str: Sig] = [:]
@@ -852,13 +865,22 @@ struct Gen {
     self.errors = prog.errors
     self.broken = prog.broken
     let items: [Item] = []
+    let impls: [Item] = []
     for t in prog.items {
       if t.a.kind == "Fn" {
         items.append(t)
         continue
       }
-      if t.key in self.structs or t.key in self.enums or t.key in self.generics {
+      if t.a.kind == "Impl" {
+        impls.append(t)
+        continue
+      }
+      if t.key in self.structs or t.key in self.enums or t.key in self.generics or t.key in self.traits {
         self.wrong("\(t.a.line): type '\(t.key)' defined twice")
+        continue
+      }
+      if t.a.kind == "Trait" {
+        self.traits[t.key] = t
         continue
       }
       items.append(t)
@@ -868,6 +890,13 @@ struct Gen {
         self.structs[t.key] = Sig([], [], "", t.a.kids[2])
       } else {
         self.enums[t.key] = Cases([], [])
+      }
+    }
+    for t in impls {
+      try {
+        self.implement(t, items)
+      } catch err {
+        self.wrong(err)
       }
     }
     for t in items {
@@ -909,6 +938,105 @@ struct Gen {
     return self.globals.join("\n") + "\n\n" + self.cfns.values().join("\n") + "\n\n" + self.out.join("\n")
   }
 
+  # impl Shape for Circle: each of the trait's methods becomes a method of Circle, the impl's own or else the one
+  # the trait wrote. Self in them is Circle. A contract on the trait's method holds for every impl of it
+  fn implement(t: Item, items: [Item]) {
+    let a = t.a
+    let said = a.kids[4].text
+    let trait = swap_names(said, t.binds)
+    if not (trait in self.traits) {
+      throw "\(a.line): unknown trait '\(said)'"
+    }
+    let tr = self.traits[trait]
+    let name = a.kids[0].text
+    let ty = swap_names(name, t.binds)
+    let tps = tparams_of(a)
+    var generic = false
+    if ty in self.generics and self.generics[ty].a.kind != "Fn" {
+      let want = tparams_of(self.generics[ty].a)
+      if tps != want {
+        throw "\(a.line): \(name) is generic; write impl \(said) for \(name)<\(want.join(", "))>"
+      }
+      generic = true
+    } else if ty in ["int", "float", "bool", "str"] or ty in self.structs or ty in self.enums {
+      if len(tps) > 0 {
+        throw "\(a.line): \(name) is not generic, it takes no <>"
+      }
+    } else {
+      throw "\(a.line): unknown type '\(name)'"
+    }
+    if "\(ty):\(trait)" in self.impls {
+      throw "\(a.line): \(name) already has an impl of \(said)"
+    }
+    self.impls["\(ty):\(trait)"] = true
+    let given: [str: Ast] = [:]
+    for m in a.kids[2].kids {
+      given[m.kids[0].text] = m
+    }
+    let wanted = tr.a.kids[2].kids
+    for m in a.kids[2].kids {
+      if not (m.kids[0].text in wanted.map(fn(w) => w.kids[0].text)) {
+        throw "\(m.line): \(said) has no \(m.kids[0].text)(); a method of \(name)'s own goes in \(name)"
+      }
+    }
+    let missing = none()
+    for w in wanted {
+      let method = w.kids[0].text
+      var m = w
+      var binds = copy_names(tr.binds)
+      if method in given {
+        m = given[method]
+        binds = copy_names(t.binds)
+        if shape_of(m, name) != shape_of(w, name) {
+          throw "\(m.line): \(said) says \(shape_of(w, name))"
+        }
+        if len(w.kids[9].kids) > 0 {
+          let k = m.kids
+          let terms = w.kids[9].kids.map(fn(c) => c)
+          for c in k[9].kids {
+            terms.append(c)
+          }
+          m = node("Fn", m.line, [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], seq(terms)])
+        }
+      } else if w.kids[3].kind == "r" {
+        missing.append(method + "()")
+        continue
+      }
+      if generic {
+        if not (ty in self.extras) {
+          self.extras[ty] = []
+        }
+        self.extras[ty].append(Item(m, method, binds))
+      } else {
+        binds["Self"] = ty
+        items.append(Item(m, "\(ty).\(method)", binds, ty))
+      }
+    }
+    if len(missing) > 0 {
+      throw "\(a.line): impl \(said) for \(name) still needs \(missing.join(", "))"
+    }
+  }
+
+  # <T: Shape>: the type T turned out to be has to have an impl of Shape
+  fn meets(g: Item, binds: [str: str], line: int, what: str) {
+    for t in g.a.kids[if g.a.kind == "Fn" { 5 } else if g.a.kind == "Struct" { 4 } else { 3 }].kids {
+      let parts = t.text.split(": ")
+      if len(parts) < 2 or not (parts[0] in binds) {
+        continue
+      }
+      let ty = binds[parts[0]]
+      for said in parts[1].split(" + ") {
+        let trait = swap_names(said, g.binds)
+        if not (trait in self.traits) {
+          throw "\(g.a.line): unknown trait '\(said)'"
+        }
+        if not ("\(ty.split("<")[0]):\(trait)" in self.impls) {
+          throw "\(line): \(what) takes a \(said), and \(ty) is not one; write impl \(said) for \(ty.split("<")[0])"
+        }
+      }
+    }
+  }
+
   # a name or a type as the program knows it, from inside whatever is being written
   fn real(name: str) -> str {
     return swap_names(name, self.f.binds)
@@ -918,6 +1046,9 @@ struct Gen {
   fn known(ty: str, line: int) {
     if ty in ["int", "float", "bool", "str", "void"] or ty in self.structs or ty in self.enums {
       return
+    }
+    if ty in self.traits {
+      throw "\(line): \(ty) is a trait, not a type; to take anything that has it, write <T: \(ty)> and use T"
     }
     if is_opt(ty) {
       self.known(inside(ty), line)
@@ -979,6 +1110,7 @@ struct Gen {
       self.known(parts[i + 1], line)
       binds[t] = parts[i + 1]
     }
+    self.meets(g, binds, line, base)
     if g.a.kind == "Struct" {
       self.structs[ty] = Sig([], [], "", g.a.kids[2])
     } else {
@@ -1013,6 +1145,19 @@ struct Gen {
       } catch err {
         self.wrong(err)
         self.broken[name] = true
+      }
+    }
+    for x in self.extras.get(t.key.split("<")[0], []) {  # what impls gave a generic type
+      let binds = copy_names(t.binds)
+      for k, v in x.binds {
+        binds[k] = v
+      }
+      binds["Self"] = t.key
+      try {
+        self.sign(Item(x.a, t.key + "." + x.key, binds, t.key))
+      } catch err {
+        self.wrong(err)
+        self.broken[x.key] = true
       }
     }
   }
@@ -1079,7 +1224,7 @@ struct Gen {
     self.open()
     let params = none()
     if sg.own != "" {
-      params.append("ptr %self")
+      params.append("\(ll(sg.own)) %self")
       self.declare("self", Val("%self", sg.own), false, f.line)
     }
     for i, p in sg.names {
@@ -1186,6 +1331,7 @@ struct Gen {
     if len(b.missing) > 0 {
       throw self.unknown_param(line, b, what)
     }
+    self.meets(g, b.binds, line, what)
     let key = "\(g.key)<" + tparams.map(fn(t) => b.binds[t]).join(", ") + ">"
     if not (key in self.fns) {
       let binds = copy_names(g.binds)
@@ -2688,6 +2834,13 @@ struct Gen {
         vals.append(v)
       }
       return self.call_fn(key, vals)
+    }
+    if "\(on.ty).\(name)" in self.fns {  # an impl gave int, float, bool or str this method
+      let vals = [on]
+      for v in self.arrange(e.line, args, labels, name + "()", self.fns["\(on.ty).\(name)"], "parameter") {
+        vals.append(v)
+      }
+      return self.call_fn("\(on.ty).\(name)", vals)
     }
     if self.shares(on.ty) {
       let vals: [Val] = []

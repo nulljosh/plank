@@ -52,6 +52,16 @@ A task is a thread that shares nothing, so there is no lock in a Plank program a
 
 A dict whose keys are not plain gets a row of four functions for its key type: `hash`, `eq`, `copy` and `show`.
 
+## Traits
+
+A trait is gone by the time code is written: its methods have become ordinary methods of each type.
+
+- The parser lays a `Trait` and an `Impl` out like an enum with no cases, so `plank check`, the editor and the formatter find their methods where an enum keeps its own. A method that is only a signature has `nil` where its body goes.
+- `implement` in `codegen.pk` runs once every type is known and before any signature is read. Each method of the trait becomes `Type.name`, the impl's or else the trait's, with `Self` bound to the type the way `T` is bound in a generic. A contract on the trait's method is put in front of the impl's own.
+- A generic type keeps what impls gave it in `extras`, and `fill` signs those each time the type is made with real types.
+- `<T: Shape>` stays in the tree as the text of the type parameter. `meets` checks it once a call has worked out what `T` is, against `impls`, a set of `Type:Trait`.
+- `plank.py` reads and formats traits, and refuses to compile them.
+
 ## Functions in English
 
 Nothing after the loader knows about them. `fill_in` in `compiler/loader.pk` looks at each file as it is read: a function whose body is only strings (`english_of`) gets the body of the function by that name in `main.written.pk`, if the comment over it there is the same English and the first line is the same. The lines keep the numbers of the written file, so a mistake in it is reported there. One with no Plank becomes a function that throws, plus an error, so the rest of the program is still checked.

@@ -102,7 +102,12 @@ struct Fmt {
     }
     let is_struct = it.kind == "Struct"
     let word = if is_struct { "struct" } else { "enum" }
-    self.emit(indent, "\(word) \(k[0].text)\(self.tparams(if is_struct { k[4] } else { k[3] })) {", it.line)
+    let loose = it.kind in ["Trait", "Impl"]  # their first method sits under the name, and signatures stay together
+    var head = "\(word) \(k[0].text)\(self.tparams(if is_struct { k[4] } else { k[3] })) {"
+    if loose {
+      head = if it.kind == "Trait" { "trait \(k[0].text) {" } else { "impl \(k[4].text) for \(k[0].text)\(self.tparams(k[3])) {" }
+    }
+    self.emit(indent, head, it.line)
     var prev = it.line
     var above = 0  # the line of the field or case before this one, so a blank line between two stays
     if is_struct {
@@ -133,13 +138,20 @@ struct Fmt {
         self.emit(indent + 2, row.join(", "), row_line)
       }
     }
-    for m in (if is_struct { k[3] } else { k[2] }).kids {
-      if m.line - prev <= 1 {  # always one blank line before a method, never two
-        self.lines.append("")
+    var last_bare = false
+    for i, m in (if is_struct { k[3] } else { k[2] }).kids {
+      let bare = m.kids[3].kind == "r"
+      if loose and i == 0 {
+        self.leading(m.line, indent + 2, 0, true)
+      } else {
+        if m.line - prev <= 1 and not (bare and last_bare) {  # always one blank line before a method, never two
+          self.lines.append("")
+        }
+        self.leading(m.line, indent + 2, prev, true)
       }
-      self.leading(m.line, indent + 2, prev, true)
       self.fn_(m, indent + 2)
       prev = span_end(m)
+      last_bare = bare
     }
     self.leading(it.end, indent + 2, prev, false)
     self.lines.append(pad(indent) + "}")
@@ -180,12 +192,16 @@ struct Fmt {
     let terms = k[9].kids
     let word = if k[7].text == "true" { "tool " } else { "" }
     let brace = k[3].line
-    self.emit(indent, word + head + (if len(terms) > 0 { "" } else { " {" }), f.line)
+    let bare = k[3].kind == "r"  # in a trait: only the signature
+    self.emit(indent, word + head + (if len(terms) > 0 or bare { "" } else { " {" }), f.line)
     var prev = f.line
     for t in terms {
       let line = int(t.kids[1].text)
       prev = self.leading(line, indent + 2, prev, false)
       self.emit(indent + 2, "\(t.kids[0].text) { \(self.expr(t.kids[2], indent + 2)) }", line)
+    }
+    if bare {
+      return
     }
     if len(terms) > 0 {
       self.leading(brace, indent + 2, prev, false)

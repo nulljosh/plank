@@ -1,6 +1,6 @@
 # Roadmap
 
-Plank is at 10. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
+Plank is at 12. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
 
 ## Who does what
 
@@ -28,9 +28,8 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 
 ## The road to 100
 
-Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`.
+Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`.
 
-- **12** traits. `trait` and `impl`, and a generic can ask for one: `T: Ordered`. From Rust `[opus]`
 - **14** proofs. `plank prove` shows a contract holds for every input, not 200 of them. Ints and bools first, through Z3 when it is installed; `plank check` stays for the rest (#50). From Rattle `[fable]`
 - **16** effects. A signature says what a function may touch (files, network, shell, C) and the compiler holds it to that. `plank check` already works this out; this writes it down `[opus]`
 - **18** loops that prove. `invariant` and `decreases`, so a function can be marked as always finishing. From Rattle `[fable]`
@@ -54,6 +53,6 @@ Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS 
 
 ## Rules
 
-- Nothing starts until something real needs it. 12 is the next number
+- Nothing starts until something real needs it. 14 is the next number
 - Ownership and proofs are things you ask for. A plain script still looks like 10
 - `plank.py` stays one readable file, the bootstrap, fixed but not grown. Features go in `compiler/`

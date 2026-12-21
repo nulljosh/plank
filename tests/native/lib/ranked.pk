@@ -1,0 +1,28 @@
+# a trait and a type that live in a module, for tests/native/traits.pk
+trait Ranked {
+  fn rank() -> int
+
+  fn beats(other: Self) -> bool {
+    return self.rank() > other.rank()
+  }
+}
+
+struct Card {
+  face: str
+}
+
+impl Ranked for Card {
+  fn rank() -> int {
+    return ["J": 11, "Q": 12, "K": 13, "A": 14].get(self.face, 0)
+  }
+}
+
+fn best<T: Ranked>(xs: [T]) -> T {
+  var top = xs[0]
+  for x in xs {
+    if x.beats(top) {
+      top = x
+    }
+  }
+  return top
+}

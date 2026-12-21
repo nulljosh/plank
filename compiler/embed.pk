@@ -38,7 +38,7 @@ fn runtime_c() -> str {
     "#include <sys/stat.h>",
     "",
     "/* try blocks form a stack; a panic with a try open jumps to it instead of exiting */",
-    "typedef struct PkTry { jmp_buf jb; struct PkTry *prev; int hold; } PkTry;",
+    "typedef struct PkTry { jmp_buf jb; void *bp; struct PkTry *prev; int hold; } PkTry;",
     "typedef struct { char *p; size_t n; unsigned char mark, kind; } PkBlock;  /* kind: PK_WORDS, PK_TEXT or PK_HANDLE */",
     "enum { PK_WORDS, PK_TEXT, PK_HANDLE };",
     "typedef struct { PkBlock *blocks; size_t nblocks, capblocks, since; } PkHeap;",
@@ -67,8 +67,12 @@ fn runtime_c() -> str {
     "    unsigned long long seed;",
     "} my;",
     "",
-    "void *pk_try_push(void) {",
+    "/* glibc scrambles rbp in a jmp_buf, and a value only the catch needs can sit in rbp and nowhere else while the",
+    "   try runs, so the collector could not see it. Asking for the frame address makes this function keep a frame,",
+    "   and the first word of that frame is the caller's rbp, unscrambled. */",
+    "__attribute__((noinline)) void *pk_try_push(void) {",
     "    PkTry *t = malloc(sizeof *t);",
+    "    t->bp = *(void **)__builtin_frame_address(0);",
     "    t->prev = my.try_top;",
     "    t->hold = my.hold;",
     "    my.try_top = t;",
@@ -185,7 +189,7 @@ fn runtime_c() -> str {
     "    for (size_t i = 0; i < my.heap.nblocks; i++) my.order[i] = i;",
     "    qsort(my.order, my.heap.nblocks, sizeof *my.order, pk_by_addr);",
     "    pk_scan(sp, my.stack_base);",
-    "    for (PkTry *t = my.try_top; t; t = t->prev) pk_scan((char *)t->jb, (char *)t->jb + sizeof t->jb);",
+    "    for (PkTry *t = my.try_top; t; t = t->prev) { pk_scan((char *)t->jb, (char *)t->jb + sizeof t->jb); pk_mark_word((char *)t->bp); }",
     "    pk_mark_word((char *)my.caught_msg);",
     "    while (my.nmarks) {",
     "        PkBlock *b = &my.heap.blocks[my.marks[--my.nmarks]];",
@@ -1730,5 +1734,5 @@ fn docs_table() -> [[str]] {
 }
 
 fn version() -> str {
-  return "10.0.0"
+  return "12.0.0"
 }
