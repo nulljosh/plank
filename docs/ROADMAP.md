@@ -4,7 +4,7 @@ Plank is at 12. Each number below is one idea finished, not a date. The directio
 
 ## Who does what
 
-Every line ends with the Claude model that should do it. Filter with `grep -F '[opus]' roadmap.md`.
+Every line ends with the Claude model that should do it. Filter with `grep -F '[opus]' docs/ROADMAP.md`.
 
 - `[fable]` new ground with no map: the prover, ownership, a backend, anything that takes days and has to be right
 - `[opus]` a compiler feature with a clear spec, and book chapters

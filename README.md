@@ -1,4 +1,4 @@
-<img src="icon.svg" width="80" alt="Plank logo" style="border-radius:18px">
+<img src="site/icon.svg" width="80" alt="Plank logo" style="border-radius:18px">
 
 [![version](https://img.shields.io/github/v/release/nulljosh/plank?label=version&color=blue)](https://github.com/nulljosh/plank/releases) [![tests](https://img.shields.io/github/actions/workflow/status/nulljosh/plank/test.yml?label=tests)](https://github.com/nulljosh/plank/actions) ![license](https://img.shields.io/badge/license-MIT-green) ![one file](https://img.shields.io/badge/compiler-one%20file-black)
 
@@ -22,13 +22,8 @@ enum Shape {
 fn main() {
   let shapes = [Shape.circle(1.0), Shape.rect(w: 2.0, h: 3.0)]
   let big = shapes.filter(fn(s) => s.area() > 4.0)
-  print("\(len(big)) of \(len(shapes)) are big:", big)
+  print("\(len(big)) of \(len(shapes)) are big:", big)   # 1 of 2 are big: [rect(w: 2, h: 3)]
 }
-```
-
-```
-$ plank run shapes.pk
-1 of 2 are big: [rect(w: 2, h: 3)]
 ```
 
 ## Install
@@ -37,9 +32,7 @@ $ plank run shapes.pk
 brew install nulljosh/tap/plank-lang
 ```
 
-It needs clang 15 or newer and nothing else. macOS has it once the command line tools are in. Without Homebrew, take `plank-VERSION.tar.gz` from the [latest release](https://github.com/nulljosh/plank/releases/latest), then `make` and `make install`.
-
-From a clone, `./plank` runs the Python compiler, which fetches llvmlite through `uv` the first time.
+It needs clang 15 or newer and nothing else. macOS has it once the command line tools are in. Without Homebrew, take `plank-VERSION.tar.gz` from the [latest release](https://github.com/nulljosh/plank/releases/latest), then `make` and `make install`. From a clone, `./plank` runs the Python compiler, which fetches llvmlite through `uv` the first time.
 
 ## Use
 
@@ -55,8 +48,6 @@ plank lock [--update] a.pk   pin the packages it imports to exact commits, in pl
 plank test [dir]             run every .pk in a folder; each passes by printing ok
 plank fmt [--check]          lay out .pk files the house way
 plank doc [name]             the built-ins
-plank tokens file.pk         the tokens the lexer sees
-plank ast file.pk            the tree the parser builds
 ```
 
 ## Write it in English
@@ -65,8 +56,7 @@ plank ast file.pk            the tree the parser builds
 fn slug(title: str) -> str
   ensures { not (" " in result) }
 {
-  "Lowercase the title and turn every run of spaces into one dash."
-  "Drop anything that isn't a letter, a digit or a dash."
+  "Lowercase the title, turn every run of spaces into one dash, and drop other punctuation."
 }
 ```
 
@@ -84,14 +74,7 @@ fn mean(xs: [int]) -> int
 }
 ```
 
-```
-$ plank check mean.pk
-FAIL mean
-     mean([])
-     division by zero
-```
-
-The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
+`plank check mean.pk` fails it with `mean([])`: division by zero. The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
 
 ## Traits
 
@@ -99,13 +82,6 @@ The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), 
 trait Shape {
   fn area() -> float
 }
-
-impl Shape for Square {
-  fn area() -> float {
-    return self.side * self.side
-  }
-}
-
 fn total<T: Shape>(xs: [T]) -> float
 ```
 
@@ -115,8 +91,7 @@ A trait names what a type can do, an `impl` says how, and `<T: Shape>` takes any
 
 ```
 let sizes = parallel(photos, shrink)      # map, on every core
-let t = spawn(fn() => search(books))      # meanwhile
-print(t.wait())
+let t = spawn(fn() => search(books))      # meanwhile; t.wait() is the answer
 ```
 
 Tasks work on copies and share nothing, so there are no locks and no data races. `Channel<T>` carries values between them. If every task ends up waiting, Plank stops with the line that waits instead of hanging.
@@ -127,21 +102,19 @@ Tasks work on copies and share nothing, so there are no locks and no data races.
 - [`docs/SPEC.md`](docs/SPEC.md): the reference, every rule on one page.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the compiler, file by file.
 - [`docs/COMPARE.md`](docs/COMPARE.md): how it stacks up against Python, Ruby and Swift.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): what comes next, to 100 and to 1000.
 
 ## In your editor
 
 `plank lsp` marks every mistake as you type, says what a name is, completes it, jumps to where it comes from and formats on save. For VS Code, take `plank-vscode-VERSION.vsix` from the [latest release](https://github.com/nulljosh/plank/releases/latest) and run `code --install-extension` on it. Neovim, Helix and others need a few lines: [`docs/EDITORS.md`](docs/EDITORS.md).
 
-## Two compilers
-
-The `plank` you install is written in Plank: `compiler/` holds it, about 6,000 lines. It builds itself, and the copy writes exactly the same code. `plank.py` is where it started, one Python file that does the same job. It builds the first copy, and it is the one to read. `test.py` holds the two to the same output, errors and exit codes, with one difference: `plank.py` stops at the first mistake and the installed one lists them all. What comes next is in `roadmap.md`.
-
 ## Develop
+
+The `plank` you install is written in Plank: `compiler/` holds it, about 6,000 lines. It builds itself, and the copy writes exactly the same code. `plank.py` is where it started, one Python file that does the same job. It builds the first copy, and it is the one to read. `test.py` holds the two to the same output, errors and exit codes, with one difference: `plank.py` stops at the first mistake and the installed one lists them all.
 
 ```
 python3 test.py          # every example, app, test and book program, then all of it again under GC stress
 python3 test.py PLANK    # the same, for another plank, like the one tools/pack.sh makes
-python3 tools/gen-book.py  # rebuild the book page after editing book/*.md
 ```
 
 MIT licensed. Free, and it stays free.

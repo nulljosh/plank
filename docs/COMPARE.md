@@ -76,4 +76,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-67 of 67. Every row is a yes. The next rows are on `roadmap.md`; when one lands it joins the table.
+67 of 67. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.
