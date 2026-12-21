@@ -13,6 +13,7 @@ There are two compilers that do the same job. `plank.py` is the first, one file,
 | `list_helper` in `plank.py` | first, last, index_of, insert, remove_at, reverse, sum, min, max on lists, mostly inline IR; min and max sort a copy and take an end. |
 | `contracted` in `plank.py` | Turns `requires` and `ensures` into plain statements just before a body is compiled. A `requires` is an `if` with a `throw` in its `else`. With an `ensures`, the body becomes a closure called on the spot, so every `return` lands in `result`. `old(x)` is a hidden `let` named after the expression. `compiler/codegen.pk` has the same function. |
 | `plank check` | `check_file` writes a Plank program: yours with `main` renamed, a maker for each parameter type, and a loop per function. It builds that once and runs it once per function, so a crash or a hang costs one function. `PLANK_SEED` fixes the random numbers, so the answer does not change from run to run. `goes_outside` walks the calls by name and refuses anything that can reach a file, the shell or the network. |
+| `plank prove` | `compiler/prove.pk`, below. |
 | `plank fmt` | `Fmt` prints the AST back out in the layout the examples use: two-space indent, one-line `if` and `match` arms where the source had them, lists and calls spread over lines where the source did. Comments are kept by the lexer with their line numbers and put back by line; a blank line survives where the source had one. `test.py` runs `plank fmt --check` over the repo, and `fmt` refuses any file it cannot format twice to the same text. |
 | `plank doc` | `DOCS` in `plank.py` holds one signature and one line per built-in; `test.py` checks the table names exactly the built-ins the compiler has. |
 | `plank repl` | Keeps the definitions and statements typed so far, rebuilds and reruns the whole program after each entry, and prints only the output past what was shown before. A bare expression is tried as `print(...)` first. A line that fails to compile or run is dropped. |
@@ -61,6 +62,17 @@ A trait is gone by the time code is written: its methods have become ordinary me
 - A generic type keeps what impls gave it in `extras`, and `fill` signs those each time the type is made with real types.
 - `<T: Shape>` stays in the tree as the text of the type parameter. `meets` checks it once a call has worked out what `T` is, against `impls`, a set of `Type:Trait`.
 - `plank.py` reads and formats traits, and refuses to compile them.
+
+## Proofs
+
+`compiler/prove.pk` runs a function once with names in place of its arguments. Nothing is compiled for it, though the file has to compile first.
+
+- `Prover` keeps the value of each variable as a term Z3 can read, and `path`, a condition that says what is true at this point: the `requires`, the branches taken, and what earlier calls promised. Two ways through an `if` are walked one after the other, and `meet` joins them: a variable that differs becomes `(ite path a b)`. Every term gets a name, so the text grows with the function and not with the number of ways through it.
+- `need` writes down something that has to be true here (a divisor that is not zero, a `requires`, an `ensures`), as a `Goal` with its path. After it, the rest may count on it.
+- Each goal is one question: can the path be true and the goal false? No is a proof. Yes comes with arguments, and `breaking` asks again with small bounds to find ones that are easy to read.
+- Ints are Z3's whole numbers put through `wrap`, which is exact for 64 bits. Its 64-bit vectors would say the same, but it cannot settle `a / b * b + a % b == a` with them in any useful time.
+- Calling a function with a contract asks for its `requires`, then makes up a fresh value and assumes its `ensures`. So a function that calls itself needs a contract, and a proof can lean on one that is not there; `prove_file` follows who leans on whom, and takes `ok` back from anything that rests on less.
+- Whatever it does not know throws its reason, which becomes a `skip`. `test.py` holds the verdicts for `tests/native/prove.pk`.
 
 ## Functions in English
 

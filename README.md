@@ -41,6 +41,7 @@ plank run file.pk [args]     compile and run
 plank build file.pk          native binary (--static for a portable Linux one)
 plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
+plank prove file.pk          show a contract holds for every argument there is
 plank repl                   try it a line at a time
 plank lsp                    what your editor talks to
 plank write file.pk          give functions written in English their Plank
@@ -74,7 +75,18 @@ fn mean(xs: [int]) -> int
 }
 ```
 
-`plank check mean.pk` fails it with `mean([])`: division by zero. The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. Plank only tests them, so a pass means nothing broke in 200 tries.
+`plank check mean.pk` fails it with `mean([])`: division by zero. The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. A pass means nothing broke in 200 tries.
+
+`plank prove` goes the rest of the way for functions on ints and bools with no loops. It asks [Z3](https://github.com/Z3Prover/z3) for an argument that breaks the contract, out of all of them, and either there is none or you see it:
+
+```
+$ plank prove middle.pk
+FAIL middle
+     middle(1, 9223372036854775807)
+     middle.pk:5: middle() ensures this
+```
+
+That is `(a + b) / 2`, which goes wrong when the sum no longer fits. `plank check` never finds it.
 
 ## Traits
 

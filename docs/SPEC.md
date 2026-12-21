@@ -80,7 +80,7 @@ var count: int = 0
 count = count + 1
 ```
 
-`x += 1` is `x = x + 1`. The same goes for `-=`, `*=`, `/=` and `%=`, and `+=` joins strings.
+`x += 1` is `x = x + 1`. The same goes for `-=`, `*=`, `/=` and `%=`, and `+=` joins strings. In `xs[i] = f()` the right side runs first, so `f` can change `xs`. Ints are 64 bits and wrap around when a result does not fit.
 
 Blocks open a scope. A name cannot be declared twice in the same scope, but an inner block can shadow an outer one.
 
@@ -476,7 +476,16 @@ A broken clause is an ordinary error, so `try` catches it. It names the clause's
 
 `plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts and optionals. It skips, and says so: methods, generic functions, functions that take anything else, and functions that can reach files, the shell, the network, the terminal or C. The arguments are the same every time, so a check that passes keeps passing until the code changes; set `PLANK_SEED` to another number to try different ones. A pass means nothing broke in 200 tries. It is not a proof.
 
-The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs.
+`plank prove file.pk` is. It shows that a function keeps its contract for every argument that meets its `requires`: each `ensures` holds, whatever it calls gets what that `requires`, nothing divides by zero, no `assert` fails and no `throw` is reached. It needs [Z3](https://github.com/Z3Prover/z3) installed (`brew install z3`, `apt install z3`). Each function gets one of four answers:
+
+- `ok`: proved. For a function that calls itself, `proved for every input it finishes on`, since nothing here shows that it finishes.
+- `FAIL`: arguments that break it, and the line that breaks. They are real, so calling it with them goes wrong.
+- `open`: not settled. Z3 ran out of time (10 seconds a question), or it holds only if another function keeps a contract that is not proved.
+- `skip`: outside what it can read, with the reason.
+
+It reads ints and bools: `let` and `var`, `if`, `match` on numbers and bools, arithmetic, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. It does not read loops, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+
+The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs, and proves the ones it can when you ask.
 
 ## Functions in English
 

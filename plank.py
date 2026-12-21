@@ -13,6 +13,7 @@
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
     plank check files...    try every function that has a contract on random arguments, and show any that break it
+    plank prove files...    show that a contract on ints and bools holds for every argument there is (needs z3)
     plank repl              type Plank a line at a time and see what it does
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
@@ -27,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "12.0.0"
+VERSION = "14.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -3521,6 +3522,8 @@ enum Json {
         self.builder.store(self.coerce(val, ty, s.ty or ty), self.declare(s.name, s.ty or ty, s.mutable, s.line))
 
     def s_Assign(self, s):
+        # the value first: working it out can grow the list or dict, and then the slot is somewhere else
+        first = None if isinstance(s.target, Name) else self.expr(s.expr)
         if isinstance(s.target, Index):
             ptr, want = self.index_ptr(s.target, write=True)
             what = "this list"
@@ -3532,7 +3535,7 @@ enum Json {
             if not var.mutable:
                 raise PlankError(s.line, f"{s.target.name!r} is a let, use var to reassign it")
             ptr, want, what = var.ptr, var.ty, repr(s.target.name)
-        val, ty = self.expr(s.expr)
+        val, ty = first or self.expr(s.expr)
         if not fits(ty, want):
             raise PlankError(s.line, f"cannot assign {ty} to {what} which holds {want}")
         self.builder.store(self.coerce(val, ty, want), ptr)
@@ -4974,6 +4977,11 @@ enum Json {
                 with b.if_then(b.icmp_signed("==", rhs, ir.Constant(rhs.type, 0)), likely=False):
                     b.call(self.c("pk_div_panic", ir.VoidType(), LL["str"], LL["int"]), self.where(e.line))
                     b.unreachable()
+                if not isinstance(e.right, Num):  # the smallest int over -1 does not fit, and x86 stops the program; wrap like the rest
+                    minus = b.icmp_signed("==", rhs, ir.Constant(rhs.type, -1))
+                    by = b.select(minus, ir.Constant(rhs.type, 1), rhs)
+                    got = getattr(b, INT_OPS[e.op])(lhs, by)
+                    return b.select(minus, b.neg(lhs) if e.op == "/" else ir.Constant(rhs.type, 0), got), lt
             return getattr(b, INT_OPS[e.op])(lhs, rhs), lt
         if lt == "float":
             return getattr(b, FLOAT_OPS[e.op])(lhs, rhs), lt
@@ -6265,7 +6273,7 @@ def main(argv=sys.argv[1:]):
         return 0
     if argv[0] == "repl":
         return repl()
-    if argv[0] in ("lsp", "lock", "write"):
+    if argv[0] in ("lsp", "lock", "write", "prove"):
         print(f"plank: {argv[0]} is in the plank you install, not in plank.py", file=sys.stderr)
         return 2
     if argv[0] == "doc":

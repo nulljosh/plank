@@ -1,0 +1,781 @@
+# plank prove: contracts shown to hold for every input, where plank check tries 200. It walks a function once with a
+# name in place of each argument, and writes down what every value is and what has to be true where. Z3 then looks for
+# arguments that break one of those; when there are none, that is the proof.
+#
+# Ints and bools only, and no loops. An int here is 64 bits and wraps, exactly as it does when the program runs. A
+# function with a contract is known by its contract alone, so each is proved once; one without is walked into.
+import "build.pk"
+
+# a value: the name or term Z3 knows it by, and int, bool or void
+struct Term {
+  v: str
+  ty: str
+}
+
+# something that has to be true whenever path is. guess: it leans on what another function promises, so arguments that
+# seem to break it may not
+struct Goal {
+  path: str
+  cond: str
+  line: int
+  what: str
+  guess: bool
+}
+
+struct Ret {
+  path: str
+  v: Term
+}
+
+struct Fork {
+  path: str
+  live: bool
+  scopes: [[str: Term]]
+}
+
+struct Verdict {
+  kind: str  # ok, FAIL, open or skip
+  said: str = ""
+  leans: [str] = []
+}
+
+fn seconds() -> int {
+  return 10
+}
+
+# what the arithmetic means. Division rounds toward zero, and the smallest int over -1 wraps back to itself
+fn prelude() -> str {
+  return [
+    "(set-option :timeout \(seconds() * 1000))",
+    "(define-fun fits ((x Int)) Bool (<= (- 9223372036854775808) x 9223372036854775807))",
+    "(define-fun wrap ((x Int)) Int (ite (fits x) x (- (mod (+ x 9223372036854775808) 18446744073709551616) 9223372036854775808)))",
+    "(define-fun over ((a Int) (b Int)) Int (ite (>= a 0) (div a b) (- (div (- a) b))))",
+    "",
+  ].join("\n")
+}
+
+fn copied(scopes: [[str: Term]]) -> [[str: Term]] {
+  let out: [[str: Term]] = []
+  for s in scopes {
+    let d: [str: Term] = [:]
+    for name in s {
+      d[name] = s[name]
+    }
+    out.append(d)
+  }
+  return out
+}
+
+fn contains_kind(a: Ast, kind: str) -> bool {
+  if a.kind == kind {
+    return true
+  }
+  for k in a.kids {
+    if contains_kind(k, kind) {
+      return true
+    }
+  }
+  return false
+}
+
+struct Prover {
+  fns: [str: Item]
+  files: [str]
+  out: [str] = []
+  scopes: [[str: Term]] = []
+  binds: [str: str] = [:]
+  path: str = "true"
+  live: bool = true
+  goals: [Goal] = []
+  rets: [Ret] = []
+  assuming: bool = false  # in a clause taken as given, what would stop it is ruled out instead of proved
+  ensuring: bool = false  # old() means something
+  leans: [str] = []
+  inside: [str] = []  # the functions being walked into
+  n: int = 0
+
+  fn at(line: int) -> str {
+    let (file, l) = locate(line, self.files)
+    return if file == self.files[0] { "line \(l)" } else { "\(file):\(l)" }
+  }
+
+  # give a term a name, so what is built on it stays small
+  fn name(v: str, ty: str) -> Term {
+    self.n += 1
+    if self.n > 20000 {
+      throw "it is too big to walk through"
+    }
+    self.out.append("(define-fun v\(self.n) () \(if ty == "int" { "Int" } else { "Bool" }) \(v))")
+    return Term("v\(self.n)", ty)
+  }
+
+  fn anything(ty: str) -> Term {
+    self.n += 1
+    self.out.append("(declare-const v\(self.n) \(if ty == "int" { "Int" } else { "Bool" }))")
+    if ty == "int" {
+      self.out.append("(assert (fits v\(self.n)))")
+    }
+    return Term("v\(self.n)", ty)
+  }
+
+  fn given(cond: str) {
+    if cond != "true" {
+      self.path = self.name("(and \(self.path) \(cond))", "bool").v
+    }
+  }
+
+  fn need(cond: str, line: int, what: str) {
+    if not self.assuming {
+      self.goals.append(Goal(self.path, cond, line, what, len(self.leans) > 0))
+    }
+    self.given(cond)
+  }
+
+  fn fork() -> Fork {
+    return Fork(self.path, self.live, copied(self.scopes))
+  }
+
+  fn go(f: Fork) {
+    self.path = f.path
+    self.live = f.live
+    self.scopes = f.scopes
+  }
+
+  # two ways through meet again: what differs is whichever way was taken
+  fn meet(a: Fork, b: Fork) {
+    if not a.live or not b.live {
+      self.go(if a.live { a } else { b })
+      return
+    }
+    self.go(a)
+    for i, scope in b.scopes {
+      for name in scope {
+        let was = a.scopes[i][name]
+        if was.v != scope[name].v {
+          self.scopes[i][name] = self.name("(ite \(a.path) \(was.v) \(scope[name].v))", was.ty)
+        }
+      }
+    }
+    self.path = self.name("(or \(a.path) \(b.path))", "bool").v
+  }
+
+  fn find(name: str) -> int? {
+    var i = len(self.scopes) - 1
+    while i >= 0 {
+      if name in self.scopes[i] {
+        return i
+      }
+      i -= 1
+    }
+    return nil
+  }
+
+  # -- statements
+  fn block(body: Ast) {
+    let scope: [str: Term] = [:]
+    self.scopes.append(scope)
+    for x in body.kids {
+      if self.live {
+        self.stmt(x)
+      }
+    }
+    self.scopes.pop()
+  }
+
+  fn stmt(x: Ast) {
+    let k = x.kids
+    match x.kind {
+      "Let" {
+        if k[1].kind == "s" and not (k[1].text in ["int", "bool"]) {
+          throw "it uses a \(k[1].text) on \(self.at(x.line))"
+        }
+        self.scopes[-1][k[0].text] = self.expr(k[2])
+      }
+      "Assign" {
+        if k[0].kind != "Name" {
+          throw "it changes more than a plain variable on \(self.at(x.line))"
+        }
+        let v = self.expr(k[1])
+        self.scopes[self.find(k[0].kids[0].text)!][k[0].kids[0].text] = v
+      }
+      "If" {
+        self.choose(self.expr(k[0]).v, k[1], k[2])
+      }
+      "Match" { self.match_(x) }
+      "Return" {
+        self.rets.append(if k[0].kind == "r" { Ret(self.path, Term("", "void")) } else { self.returned(k[0]) })
+        self.live = false
+      }
+      "Throw" {
+        self.need("false", x.line, "it can get to this throw")
+        self.live = false
+      }
+      "ExprStmt" { self.any(k[0]) }
+      "While", "WhileLet", "For", "ForIn" { throw "it has a loop on \(self.at(x.line))" }
+      else { throw "it uses \(plain_name(x.kind)) on \(self.at(x.line))" }
+    }
+  }
+
+  fn returned(e: Ast) -> Ret {
+    let v = self.expr(e)  # first: it can add to the path
+    return Ret(self.path, v)
+  }
+
+  fn choose(cond: str, then: Ast, other: Ast) {
+    let c = self.name(cond, "bool").v
+    let start = self.fork()
+    self.given(c)
+    self.block(then)
+    let a = self.fork()
+    self.go(start)
+    self.given("(not \(c))")
+    self.block(other)
+    self.meet(a, self.fork())
+  }
+
+  fn match_(x: Ast) {
+    self.arms(self.expr(x.kids[0]), x.kids[1].kids, 0, x.kids[2])
+  }
+
+  fn arms(on: Term, all: [Ast], i: int, other: Ast) {
+    if i == len(all) {
+      if other.kind == "[" {
+        self.block(other)
+      }
+      return
+    }
+    let hits = none()
+    for p in all[i].kids[0].kids {
+      if not (p.kind in ["Num", "Bool", "Unary"]) {
+        throw "it matches on more than a number or a bool on \(self.at(p.line))"
+      }
+      hits.append("(= \(on.v) \(self.expr(p).v))")
+    }
+    let c = self.name("(or \(hits.join(" ")))", "bool").v
+    let start = self.fork()
+    self.given(c)
+    self.block(all[i].kids[1])
+    let a = self.fork()
+    self.go(start)
+    self.given("(not \(c))")
+    self.arms(on, all, i + 1, other)
+    self.meet(a, self.fork())
+  }
+
+  # -- expressions
+  fn expr(e: Ast) -> Term {
+    let v = self.any(e)
+    if v.ty == "void" {
+      throw "it uses a call that returns nothing on \(self.at(e.line))"
+    }
+    return v
+  }
+
+  fn any(e: Ast) -> Term {
+    let k = e.kids
+    match e.kind {
+      "Num" {
+        if k[1].text != "int" {
+          throw "it uses a float on \(self.at(e.line))"
+        }
+        return Term(if len(k[0].text) > 18 { "(wrap \(k[0].text))" } else { k[0].text }, "int")
+      }
+      "Bool" { return Term(k[0].text, "bool") }
+      "Name" {
+        if let i = self.find(k[0].text) {
+          return self.scopes[i][k[0].text]
+        }
+        throw "it uses \(k[0].text) as a value on \(self.at(e.line))"
+      }
+      "Unary" {
+        let v = self.expr(k[1]).v
+        return if k[0].text == "not" { Term("(not \(v))", "bool") } else { self.name("(wrap (- \(v)))", "int") }
+      }
+      "Binary" { return self.binary(e) }
+      "IfExpr" {
+        let c = self.name(self.expr(k[0]).v, "bool").v
+        let start = self.fork()
+        self.given(c)
+        let a = self.expr(k[1])
+        let one = self.fork()
+        self.go(start)
+        self.given("(not \(c))")
+        let b = self.expr(k[2])
+        self.meet(one, self.fork())
+        return self.name("(ite \(c) \(a.v) \(b.v))", a.ty)
+      }
+      "Call" { return self.call(e) }
+      "Method" {
+        if k[0].kind == "Name" and self.find(k[0].kids[0].text) == nil {
+          let key = k[0].kids[0].text + "." + k[1].text
+          if key in self.fns {
+            return self.call_fn(key, k[2].kids, k[3].kids, e.line)
+          }
+        }
+        throw "it calls .\(k[1].text)() on \(self.at(e.line))"
+      }
+      "CallValue" {  # match as a value is a closure called on the spot
+        if k[0].kind == "Lambda" and len(k[0].kids[0].kids) == 0 and len(k[0].kids[2].kids) == 1 and k[0].kids[2].kids[0].kind == "Match" and not contains_kind(k[0].kids[2], "Assign") {
+          return self.walk(k[0].kids[2], "int")
+        }
+        throw "it calls a closure on \(self.at(e.line))"
+      }
+      else { throw "it uses \(plain_name(e.kind)) on \(self.at(e.line))" }
+    }
+  }
+
+  fn binary(e: Ast) -> Term {
+    let op = e.kids[0].text
+    if op in ["and", "or"] {  # the right side runs, and can go wrong, only when the left does not settle it
+      let a = self.name(self.expr(e.kids[1]).v, "bool").v
+      let start = self.fork()
+      self.given(if op == "and" { a } else { "(not \(a))" })
+      let b = self.expr(e.kids[2]).v
+      let ran = self.fork()
+      self.go(start)
+      self.given(if op == "and" { "(not \(a))" } else { a })
+      self.meet(ran, self.fork())
+      return self.name("(\(op) \(a) \(b))", "bool")
+    }
+    let a = self.expr(e.kids[1])
+    let b = self.expr(e.kids[2])
+    if op == "==" {
+      return Term("(= \(a.v) \(b.v))", "bool")
+    }
+    if op == "!=" {
+      return Term("(not (= \(a.v) \(b.v)))", "bool")
+    }
+    if op in ["<", ">", "<=", ">="] {
+      return Term("(\(op) \(a.v) \(b.v))", "bool")
+    }
+    if op in ["+", "-", "*"] {
+      return self.name("(wrap (\(op) \(a.v) \(b.v)))", "int")
+    }
+    if op in ["/", "%"] {
+      self.need("(not (= \(b.v) 0))", e.line, "it divides by zero")
+      let whole = "(over \(a.v) \(b.v))"
+      return self.name(if op == "/" { "(wrap \(whole))" } else { "(- \(a.v) (* \(b.v) \(whole)))" }, "int")
+    }
+    throw "it uses \(op) on \(self.at(e.line))"
+  }
+
+  # -- calls
+  fn call(e: Ast) -> Term {
+    let name = e.kids[0].text
+    let args = e.kids[1].kids
+    if name == "old" and self.ensuring and len(args) == 1 {  # an int never changes under its name
+      return self.expr(args[0])
+    }
+    if self.find(name) != nil {
+      throw "it calls a closure on \(self.at(e.line))"
+    }
+    let key = self.binds.get(name, name)
+    if key in self.fns {
+      return self.call_fn(key, args, e.kids[2].kids, e.line)
+    }
+    if name == "print" {
+      for a in args {
+        self.shown(a)
+      }
+      return Term("", "void")
+    }
+    if name == "assert" {
+      let c = self.expr(args[0]).v
+      if len(args) > 1 {
+        self.shown(args[1])
+      }
+      self.need(c, e.line, "this assert fails")
+      return Term("", "void")
+    }
+    if name in ["abs", "min", "max"] {
+      let v = args.map(fn(a) => self.expr(a).v)
+      if name == "abs" {
+        return self.name("(ite (< \(v[0]) 0) (wrap (- \(v[0]))) \(v[0]))", "int")
+      }
+      return self.name("(ite (\(if name == "min" { "<" } else { ">" }) \(v[0]) \(v[1])) \(v[0]) \(v[1]))", "int")
+    }
+    throw "it calls \(name)() on \(self.at(e.line))"
+  }
+
+  # something only printed: text is fine, and what goes into it still has to work out
+  fn shown(e: Ast) {
+    if e.kind == "Interp" {
+      for part in e.kids[0].kids {
+        self.shown(part)
+      }
+    } else if e.kind != "Str" {
+      self.expr(e)
+    }
+  }
+
+  # the arguments by parameter, defaults filled in
+  fn arrange(f: Ast, args: [Ast], labels: [Ast]) -> [str: Term] {
+    let names = f.kids[1].kids.map(fn(p) => p.kids[0].text)
+    let got: [str: Term] = [:]
+    for i, a in args {
+      got[if labels[i].kind == "s" { labels[i].text } else { names[i] }] = self.expr(a)
+    }
+    let kv = f.kids[4].kids
+    for i in 0..len(kv) / 2 {
+      if not (kv[2 * i].text in got) {
+        if not (kv[2 * i + 1].kind in ["Num", "Bool", "Unary"]) {  # its names would be read in the wrong place
+          throw "it leaves out \(kv[2 * i].text), which is worked out on \(self.at(kv[2 * i + 1].line))"
+        }
+        got[kv[2 * i].text] = self.expr(kv[2 * i + 1])
+      }
+    }
+    return got
+  }
+
+  fn call_fn(key: str, args: [Ast], labels: [Ast], line: int) -> Term {
+    let item = self.fns[key]
+    let f = item.a
+    if let why = beyond(f) {
+      throw "it calls \(key)() on \(self.at(line)), and \(why)"
+    }
+    let params = self.arrange(f, args, labels)
+    let scopes = self.scopes
+    let binds = self.binds
+    let ensuring = self.ensuring
+    let assuming = self.assuming
+    self.scopes = [params]
+    self.binds = item.binds
+    self.ensuring = false
+    let terms = f.kids[9].kids
+    var got = Term("", "void")
+    if len(terms) == 0 {
+      if key in self.inside {
+        throw "\(key)() calls itself on \(self.at(line)) and has no contract to go by"
+      }
+      self.inside.append(key)
+      got = self.walk(f.kids[3], f.kids[2].text)
+      self.inside.pop()
+    } else {
+      for t in terms {
+        if t.kids[0].text == "requires" {
+          self.need(self.expr(t.kids[2]).v, line, "it breaks what \(key)() requires")
+        }
+      }
+      if not (key in self.leans) {
+        self.leans.append(key)
+      }
+      if f.kids[2].text != "void" {
+        got = self.anything(f.kids[2].text)
+        params["result"] = got
+      }
+      self.assuming = true
+      self.ensuring = true
+      for t in terms {
+        if t.kids[0].text == "ensures" {
+          self.given(self.expr(t.kids[2]).v)
+        }
+      }
+    }
+    self.scopes = scopes
+    self.binds = binds
+    self.ensuring = ensuring
+    self.assuming = assuming
+    return got
+  }
+
+  # run a body here and give back what it returns, whichever return that was
+  fn walk(body: Ast, ret: str) -> Term {
+    let rets = self.rets
+    let scopes = copied(self.scopes)
+    self.rets = []
+    self.block(body)
+    if self.live {
+      self.rets.append(Ret(self.path, Term("", "void")))
+    }
+    let mine = self.rets
+    self.rets = rets
+    self.scopes = scopes
+    self.live = true
+    if len(mine) == 0 {  # every way through throws, so nothing after this happens
+      self.path = "false"
+      return Term(if ret == "int" { "0" } else { "false" }, ret)
+    }
+    self.path = self.name("(or \(mine.map(fn(m) => m.path).join(" ")))", "bool").v
+    var v = mine[-1].v
+    if v.ty == "void" {
+      return v
+    }
+    for i in 1..len(mine) {
+      let m = mine[len(mine) - 1 - i]
+      v = self.name("(ite \(m.path) \(m.v.v) \(v.v))", v.ty)
+    }
+    return v
+  }
+}
+
+fn plain_name(kind: str) -> str {
+  match kind {
+    "Str", "Interp" { return "a string" }
+    "List", "Index", "Slice" { return "a list" }
+    "Dict" { return "a dict" }
+    "Tuple", "LetTuple" { return "a tuple" }
+    "Lambda" { return "a closure" }
+    "Nil", "Unwrap", "OptChain", "IfLet", "IfLetExpr" { return "an optional" }
+    "Field" { return "a field" }
+    "Try" { return "a try" }
+    "ResultTry" { return "a Result" }
+    else { return kind }
+  }
+}
+
+# why a function cannot be walked at all, or nil
+fn beyond(f: Ast) -> str? {
+  if f.kids[6].text == "true" {
+    return "that is C"
+  }
+  if len(f.kids[5].kids) > 0 {
+    return "it is generic"
+  }
+  for p in f.kids[1].kids {
+    if not (p.kids[1].text in ["int", "bool"]) {
+      return "it takes a \(p.kids[1].text)"
+    }
+  }
+  if not (f.kids[2].text in ["int", "bool", "void"]) {
+    return "it returns a \(f.kids[2].text)"
+  }
+  return nil
+}
+
+fn ask_z3(script: str) -> [str] {
+  let dir = run("mktemp -d").trim()
+  let at = dir + "/ask.smt2"
+  write_file(at, script)
+  let said = run("z3 -T:120 \(quote(at)) 2>&1")
+  remove_file(at)
+  remove_file(dir)
+  return said.split("\n")
+}
+
+# the line after a marker
+fn verdict_after(said: [str], mark: str) -> str {
+  let i = said.index_of(mark)
+  return if i != nil and i! + 1 < len(said) { said[i! + 1] } else { "timeout" }
+}
+
+# arguments that break a goal, small ones when there are any, as they would be written in a call
+fn breaking(p: Prover, g: Goal, params: [Term]) -> str {
+  var ask = p.out.join("\n") + "\n(assert \(g.path))\n(assert (not \(g.cond)))\n"
+  let sizes = ["3", "100", "1000000", ""]
+  for size in sizes {
+    ask += "(push)\n"
+    for t in params {
+      if t.ty == "int" and size != "" {
+        ask += "(assert (<= (- \(size)) \(t.v) \(size)))\n"
+      }
+    }
+    ask += "(echo \"size \(size)\")\n(check-sat)\n"
+    for t in params {
+      ask += "(echo \"\(t.v) \(size)\")\n(get-value (\(t.v)))\n"
+    }
+    ask += "(pop)\n"
+  }
+  let said = ask_z3(prelude() + ask)
+  for size in sizes {
+    if verdict_after(said, "size " + size) == "sat" {
+      return params.map(fn(t) => verdict_after(said, t.v + " " + size).replace("((\(t.v) ", "").replace("(- ", "-").replace(")", "")).join(", ")
+    }
+  }
+  return "?"
+}
+
+fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
+  let item = fns[key]
+  let f = item.a
+  if let why = beyond(f) {
+    return Verdict("skip", why)
+  }
+  let p = Prover(fns, files, binds: item.binds)
+  let params: [Term] = []
+  let scope: [str: Term] = [:]
+  for a in f.kids[1].kids {
+    params.append(p.anything(a.kids[1].text))
+    scope[a.kids[0].text] = params[-1]
+  }
+  p.scopes = [scope]
+  var start = ""
+  try {
+    p.assuming = true
+    for t in f.kids[9].kids {
+      if t.kids[0].text == "requires" {
+        p.given(p.expr(t.kids[2]).v)
+      }
+    }
+    p.assuming = false
+    start = p.path
+    p.block(f.kids[3])
+    if p.live {
+      p.rets.append(Ret(p.path, Term("", "void")))
+    }
+    p.ensuring = true
+    for back in p.rets {
+      p.path = back.path
+      let seen = copied([scope])
+      if back.v.ty != "void" {
+        seen[0]["result"] = back.v
+      }
+      p.scopes = seen
+      for t in f.kids[9].kids {
+        if t.kids[0].text == "ensures" {
+          p.need(p.expr(t.kids[2]).v, int(t.kids[1].text), "\(key)() ensures this")
+        }
+      }
+    }
+  } catch why {
+    return Verdict("skip", why)
+  }
+  var ask = prelude() + p.out.join("\n") + "\n(push)\n(assert \(start))\n(echo \"start\")\n(check-sat)\n(pop)\n"
+  for i, g in p.goals {
+    ask += "(push)\n(assert \(g.path))\n(assert (not \(g.cond)))\n(echo \"goal \(i)\")\n(check-sat)\n(pop)\n"
+  }
+  let said = ask_z3(ask)
+  for l in said {
+    if l.starts_with("(error") {
+      fail("Z3 could not read what plank prove wrote for \(key), this is a Plank bug, please report it:\n" + l)
+    }
+  }
+  if verdict_after(said, "start") == "unsat" {
+    return Verdict("skip", "nothing can meet its requires")
+  }
+  var unsure = ""
+  for i, g in p.goals {
+    let got = verdict_after(said, "goal \(i)")
+    if got == "unsat" {
+      continue
+    }
+    let (file, line) = locate(g.line, files)
+    let place = "\(file):\(line): "
+    if got != "sat" {
+      if unsure == "" {
+        unsure = "\(place)Z3 could not settle in \(seconds()) seconds whether \(g.what)"
+      }
+      continue
+    }
+    let broken = "\(key)(\(breaking(p, g, params)))\n\(place)\(g.what)"
+    if not g.guess {
+      return Verdict("FAIL", broken)
+    }
+    if unsure == "" or not ("may" in unsure) {
+      unsure = "\(broken), or may: all that is known of \(p.leans.join("(), "))() is what it ensures"
+    }
+  }
+  return if unsure == "" { Verdict("ok", leans: p.leans) } else { Verdict("open", unsure, p.leans) }
+}
+
+# does key lean on itself, by way of any of the others?
+fn circles(key: str, done: [str: Verdict]) -> bool {
+  let todo = done[key].leans.map(fn(k) => k)
+  let seen: [str: bool] = [:]
+  while len(todo) > 0 {
+    let k = todo.pop()
+    if k == key {
+      return true
+    }
+    if not (k in seen) {
+      seen[k] = true
+      for next in done[k].leans {
+        todo.append(next)
+      }
+    }
+  }
+  return false
+}
+
+# say what is known about each function with a contract in out, and give back how many are not proved
+fn prove_file(path: str, out: [str]) -> int {
+  let src = source(path)
+  let prog = Program([path])
+  let fns: [str: Item] = [:]
+  let mine = none()
+  var missing = 0
+  try {
+    let named = Parser(lex(src)).program().filter(fn(a) => a.kind == "Fn" and a.kids[0].text == "main")
+    emit(path, if len(named) > 0 { src } else { src + "\nfn main() {}\n" })  # first of all it has to compile
+    load(prog, src)
+  } catch err {
+    fail(explain(err, prog.files))
+  }
+  let skipped = none()
+  for it in prog.items {
+    let here = it.a.line < stride()
+    let k = it.a.kids
+    if it.a.kind == "Fn" {
+      fns[it.key] = it
+      if here and len(k[9].kids) > 0 {
+        mine.append(it.key)
+      }
+    } else if here {
+      for m in (if it.a.kind == "Struct" { k[3] } else { k[2] }).kids {
+        if len(m.kids[9].kids) > 0 {
+          skipped.append("skip \(k[0].text).\(m.kids[0].text): it is a method")
+        }
+      }
+    }
+  }
+  let done: [str: Verdict] = [:]
+  let todo = mine.map(fn(k) => k)
+  while len(todo) > 0 {
+    let key = todo.remove_at(0)
+    if not (key in done) {
+      done[key] = prove_one(key, fns, prog.files)
+      for k in done[key].leans {
+        todo.append(k)
+      }
+    }
+  }
+  var moved = true
+  while moved {  # a proof that leans on something unproved is not one yet
+    moved = false
+    for key in done.keys() {
+      for k in done[key].leans {
+        if done[key].kind == "ok" and done[k].kind != "ok" {
+          done[key] = Verdict("open", "it holds if \(k)() keeps its contract, and that is not proved", done[key].leans)
+          moved = true
+        }
+      }
+    }
+  }
+  for key in mine {
+    let v = done[key]
+    if v.kind == "ok" {
+      out.append("ok   \(key): proved for every input\(if circles(key, done) { " it finishes on" } else { "" })")
+      continue
+    }
+    missing += 1
+    out.append(if v.kind == "skip" { "skip \(key): \(v.said)" } else { "\(v.kind) \(key)\n     " + v.said.replace("\n", "\n     ") })
+  }
+  for l in skipped {
+    missing += 1
+    out.append(l)
+  }
+  if len(mine) == 0 and len(skipped) == 0 {
+    out.append(path + ": no function here has a requires or an ensures")
+  }
+  return missing
+}
+
+fn prove_files(paths: [str]) {
+  if len(paths) == 0 {
+    warn("plank prove: need a .pk file")
+    exit(2)
+  }
+  run("command -v z3")
+  if status() != 0 {
+    warn("plank prove: this needs Z3, the prover: brew install z3, or apt install z3")
+    exit(2)
+  }
+  var missing = 0
+  for path in paths {
+    let said = none()
+    missing += prove_file(path, said)
+    for l in said {
+      print(l)
+    }
+  }
+  exit(if missing > 0 { 1 } else { 0 })
+}
