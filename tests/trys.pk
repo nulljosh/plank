@@ -1,0 +1,50 @@
+# many trys in one function: each error lands in its own catch, whatever ran before it
+fn small(n: int) -> int {
+  if n > 2 { throw "big \(n)" }
+  return n
+}
+
+fn last(xs: [int]) -> int {
+  var seen = 0
+  for x in xs {
+    try {
+      seen = small(x)
+    } catch err {
+      continue
+    }
+  }
+  return seen
+}
+
+fn main() {
+  let said: [str] = []
+  try {
+    said.append(str(small(1)))
+  } catch err {
+    said.append("a " + err)
+  }
+  try {
+    said.append(str(small(3)))
+  } catch err {
+    said.append("b " + err)
+  }
+  try {
+    try {
+      small(4)
+    } catch err {
+      throw "again " + err
+    }
+  } catch err {
+    said.append("c " + err)
+  }
+  for i in 1..5 {
+    try {
+      said.append(str(small(i)))
+    } catch err {
+      said.append("d " + err)
+    }
+  }
+  assert(said == ["1", "b big 3", "c again big 4", "1", "2", "d big 3", "d big 4"], said.join(", "))
+  assert(last([1, 9, 2, 9]) == 2)
+  print("ok")
+}

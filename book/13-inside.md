@@ -51,6 +51,16 @@ It never moves anything, which keeps it short. The test suite runs everything a 
 
 Writing a code generator for every processor is the part of a compiler that takes years. LLVM already did it, and does register allocation and optimization better than a small project could. Plank's job ends at producing correct IR, which is a job one file can do. That is the whole trick: pick the one piece you can borrow without hiding how anything works.
 
+<!-- index: WebAssembly; Run button -->
+
+There is one place LLVM does not go: a web page. The Run buttons in this book use a second, much smaller generator, `compiler/wasm.pk`, that turns the same IR into WebAssembly. It leaves the optimizing to the browser. You can use it too, by ending the name in `.wasm`:
+
+```
+plank build hello.pk -o hello.wasm
+```
+
+The compiler in the page was made the same way, by Plank compiling itself.
+
 ## How fast is it?
 
 <!-- index: speed; Fibonacci numbers > timed in five languages -->

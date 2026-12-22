@@ -126,6 +126,10 @@ pre.session code { color: #b9c0cc; }
 .copy { position: absolute; top: 8px; right: 8px; min-height: 28px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--bg); color: var(--text2); font: 12px var(--font); cursor: pointer; opacity: 0; transition: opacity .15s; }
 pre:hover .copy, .copy:focus-visible { opacity: 1; }
 @media (hover: none) { .copy { opacity: 1; } }
+.run { position: absolute; bottom: 8px; right: 8px; min-height: 32px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font: 600 13px var(--font); cursor: pointer; }
+@media (pointer: coarse) { .run { min-height: 44px; padding: 0 20px; } }
+pre.code code[contenteditable] { display: block; outline: 0; caret-color: var(--text); padding-bottom: 28px; }
+pre.code:focus-within { border-color: var(--accent); }
 
 /* the index */
 .ix { scroll-margin-top: 96px; }
@@ -165,7 +169,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
   :root { --accent: #85480f; --bg: #fff; --bg2: #f3f4f6; --text: #16181d; --text2: #555b66; --border: #d9dce2; --code-bg: #f3f4f6; --try: #e6edf8;
           --code-k: #85480f; --code-s: #2c6b3f; --code-c: #6d7380; --code-t: #1d5b9c; --code-n: #8a4b9a; }
   body { font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .localnav, .progress, .edit, .copy, .cover-get, .quiz { display: none !important; }
+  .localnav, .progress, .edit, .copy, .run, .cover-get, .quiz { display: none !important; }
   .print-only { display: inline; }
   nav.print-only { display: block; }
   .book { max-width: none; padding: 0; }

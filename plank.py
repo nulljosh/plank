@@ -9,7 +9,7 @@
 """Plank: a small compiled language. Lexer, parser, codegen, one file.
 
     plank run hello.pk a b  compile and run, passing a and b to args()
-    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box
+    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box, -o hello.wasm for a web page
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
     plank check files...    try every function that has a contract on random arguments, and show any that break it
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "18.0.0"
+VERSION = "20.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -1498,14 +1498,22 @@ RUNTIME = r"""
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
-#include <setjmp.h>
 #include <time.h>
 #include <pthread.h>
 #include <unistd.h>
-#include <sys/wait.h>
 #include <regex.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef __wasm__
+/* in a browser there is one thread, no shell and no stack to look at. compiler/wasm.pk writes the code around a
+   setjmp, and longjmp is an exception it catches */
+typedef long long jmp_buf[2];
+__attribute__((import_module("plank"), import_name("longjmp"), noreturn)) void longjmp(void *, int);
+#define setjmp(j) 0
+#else
+#include <setjmp.h>
+#include <sys/wait.h>
+#endif
 
 /* try blocks form a stack; a panic with a try open jumps to it instead of exiting */
 typedef struct PkTry { jmp_buf jb; void *bp; struct PkTry *prev; int hold; } PkTry;
@@ -1542,7 +1550,9 @@ PK_OWN struct {
    and the first word of that frame is the caller's rbp, unscrambled. */
 __attribute__((noinline)) void *pk_try_push(void) {
     PkTry *t = malloc(sizeof *t);
+#ifndef __wasm__
     t->bp = *(void **)__builtin_frame_address(0);
+#endif
     t->prev = my.try_top;
     t->hold = my.hold;
     my.try_top = t;
@@ -1684,6 +1694,10 @@ static void pk_collect_from(char *sp) {
 }
 
 __attribute__((noinline)) void pk_collect(void) {
+#ifdef __wasm__
+    my.limit = -1;  /* what a wasm function holds is out of reach, so nothing is freed; the page goes when the program does */
+    return;
+#else
     if (my.hold) { fputs("plank: collector guard unbalanced, this is a Plank bug\n", stderr); abort(); }
     /* put every callee-saved register on the stack, where the scan finds it. setjmp alone is not enough: glibc
        scrambles rbp in the jmp_buf, and without a frame pointer rbp can be the only place a live pointer is */
@@ -1691,6 +1705,7 @@ __attribute__((noinline)) void pk_collect(void) {
     jmp_buf regs;
     setjmp(regs);
     pk_collect_from((char *)regs);
+#endif
 }
 
 void pk_gc_init(char **argv) {
@@ -1738,6 +1753,7 @@ double pk_parse_float(const char *s, const char *file, long long line) {
 
 /* One list shape for every element type. The compiler knows the type, the runtime only the size. */
 typedef struct { long long len, cap; char *data; } PkList;
+typedef struct { _Alignas(8) char *p; } PkCell;  /* a str in a list: 8 bytes, also where a pointer is 4 */
 
 PkList *pk_list_new(long long cap, long long size) {
     PkList *l = pk_alloc(sizeof *l);
@@ -1763,7 +1779,12 @@ void *pk_list_pop(PkList *l, long long size, const char *file, long long line) {
 
 /* what a dict does with a key that is not an int, str, float or bool; the compiler writes these for each type.
    copy is there for a key someone could change later: the dict keeps its own, and gives out copies */
-typedef struct { long long (*hash)(void *); unsigned char (*same)(void *, void *); void *(*copy)(void *); char *(*show)(void *); } PkKey;
+typedef struct {
+    _Alignas(8) long long (*hash)(void *);
+    _Alignas(8) unsigned char (*same)(void *, void *);
+    _Alignas(8) void *(*copy)(void *);
+    _Alignas(8) char *(*show)(void *);
+} PkKey;
 enum { PK_INT, PK_STR, PK_FLOAT, PK_BOOL };
 
 /* Dicts keep insertion order, like Python: entries in arrays, an open-addressing index on top.
@@ -2019,13 +2040,13 @@ PkList *pk_split(const char *s, const char *sep) {
 char *pk_join(PkList *l, const char *sep) {
     my.hold++;
     size_t n = 1, k = strlen(sep);
-    char **items = (char **)l->data;
-    for (long long i = 0; i < l->len; i++) n += strlen(items[i]) + k;
+    PkCell *items = (PkCell *)l->data;
+    for (long long i = 0; i < l->len; i++) n += strlen(items[i].p) + k;
     char *r = pk_alloc_text(n), *p = r;
     for (long long i = 0; i < l->len; i++) {
         if (i) { memcpy(p, sep, k); p += k; }
-        size_t m = strlen(items[i]);
-        memcpy(p, items[i], m);
+        size_t m = strlen(items[i].p);
+        memcpy(p, items[i].p, m);
         p += m;
     }
     *p = 0;
@@ -2304,6 +2325,9 @@ char *pk_unpercent(const char *s) {
 typedef struct { char *out; long long code; } PkRun;
 PK_OWN PkRun pk_last_run;
 
+#ifdef __wasm__
+char *pk_run(const char *cmd) { pk_last_run.code = 127; return "a browser has no shell"; }
+#else
 char *pk_run(const char *cmd) {
     my.hold++;
     FILE *f = popen(cmd, "r");
@@ -2313,6 +2337,7 @@ char *pk_run(const char *cmd) {
     pk_last_run.code = st == -1 ? 127 : WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
     my.hold--; return out;
 }
+#endif
 
 long long pk_run_code(void) { return pk_last_run.code; }
 
@@ -2337,10 +2362,10 @@ char *pk_quote(const char *s) {
 char *pk_http(const char *method, const char *url, const char *body, PkList *headers) {
     my.hold++;
     size_t cap = 512 + strlen(url) + strlen(body) * 2;
-    for (long long i = 0; i < headers->len; i++) cap += strlen(((char **)headers->data)[i]) * 2 + 8;
+    for (long long i = 0; i < headers->len; i++) cap += strlen(((PkCell *)headers->data)[i].p) * 2 + 8;
     char *cmd = malloc(cap), *q = cmd;
     q += sprintf(q, "curl -s -S -L -X %s -w '\\n%%{http_code}' ", method);
-    for (long long i = 0; i < headers->len; i++) q += sprintf(q, "-H %s ", pk_quote(((char **)headers->data)[i]));
+    for (long long i = 0; i < headers->len; i++) q += sprintf(q, "-H %s ", pk_quote(((PkCell *)headers->data)[i].p));
     if (*body) q += sprintf(q, "--data-binary %s ", pk_quote(body));
     q += sprintf(q, "%s 2>&1", pk_quote(url));
     char *out = pk_run(cmd);
@@ -2598,7 +2623,7 @@ long long *pk_dict_key_at(PkDict *d, long long i) { return &d->keys[i]; }
 long long *pk_dict_val_at(PkDict *d, long long i) { return &d->vals[i]; }
 
 /* a closure is its code, the variables it uses, and how to copy those; one that uses none is a constant */
-typedef struct PkFn { void *code, *vars; void *(*copy)(void *); } PkFn;
+typedef struct PkFn { _Alignas(8) void *code; _Alignas(8) void *vars; _Alignas(8) void *(*copy)(void *); } PkFn;
 PkFn *pk_copy_fn(PkFn *f) {
     if (!f->vars) return f;
     PkFn *r = pk_copied(f);
@@ -2828,6 +2853,9 @@ static void *pk_task(void *arg) {
 
 static unsigned long long pk_next(void);
 void *pk_spawn(PkParcel *work, void *run, const char *file, long long line) {
+#ifdef __wasm__
+    pk_panic(file, line, "a page has one thread, so a task cannot start here; it does when Plank is installed");
+#endif
     PkShared *s = calloc(1, sizeof *s);
     PkStart *st = malloc(sizeof *st);
     if (!s || !st) pk_oom();
@@ -6363,6 +6391,8 @@ def main(argv=sys.argv[1:]):
                 print(compile_source(f.read(), os.path.basename(path), path))
             return 0
         if cmd == "build":
+            if out and out.endswith(".wasm"):
+                raise PlankError(0, "WebAssembly comes from the plank written in Plank; plank.py only builds that one")
             print(build(path, out, static))
             return 0
         exe = build(path, out or os.path.join(tempfile.mkdtemp(), "a.out"))

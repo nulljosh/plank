@@ -26,6 +26,8 @@ fn main() {
 }
 ```
 
+Try it without installing anything: the [landing page](https://plank.jaybulb.com/#programs) and every program in [the book](https://plank.jaybulb.com/book/) run in the page, compiler and all.
+
 ## Install
 
 ```

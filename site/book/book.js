@@ -14,6 +14,38 @@
     pre.appendChild(b);
   });
 
+  // every whole program runs here, changed or not. The files a chapter names are there for the ones that import them
+  document.querySelectorAll("pre.code").forEach(function (pre) {
+    var code = pre.querySelector("code");
+    if (!window.plankLive || !/^fn main\(\)/m.test(code.textContent)) return;
+    var b = document.createElement("button"), stop = null, out = pre.nextElementSibling;
+    b.type = "button"; b.className = "run"; b.textContent = "Run";
+    code.contentEditable = "true"; code.spellcheck = false; code.setAttribute("autocapitalize", "off"); code.setAttribute("autocorrect", "off");
+    code.setAttribute("role", "textbox"); code.setAttribute("aria-multiline", "true"); code.setAttribute("aria-label", "A program you can change");
+    code.addEventListener("paste", function (e) { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); });
+    code.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) b.click(); else document.execCommand("insertText", false, "\n");
+    });
+    b.onclick = function () {
+      if (stop) return stop();
+      if (!out || !out.matches("pre.output")) {
+        out = document.createElement("pre"); out.className = "output"; out.tabIndex = 0; out.setAttribute("aria-label", "Output");
+        out.appendChild(document.createElement("code")); pre.after(out);
+      }
+      var name = pre.dataset.file || "main.pk", files = [], text = out.querySelector("code");
+      pre.closest(".chapter").querySelectorAll("pre.code[data-file]").forEach(function (p) { if (p.dataset.file !== name) files.push([p.dataset.file, p.querySelector("code").textContent + "\n"]); });
+      files.push([name, code.textContent + "\n"]);
+      text.textContent = ""; out.classList.add("shown"); b.textContent = "Stop";
+      stop = window.plankLive(files, name, "build", function (part, done) {
+        text.append(part);
+        if (done !== undefined) { stop = null; b.textContent = "Run"; }
+      });
+    };
+    pre.appendChild(b);
+  });
+
   // guess mode: every output hides behind a button; the reader predicts, then looks
   var quiz = document.getElementById("quiz");
   document.querySelectorAll("pre.output").forEach(function (pre) {

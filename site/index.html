@@ -48,14 +48,14 @@
 
 <section class="sec" id="programs">
   <h2>Real programs, real output.</h2>
-  <p class="sub">Every one is compiled and checked on every push.</p>
+  <p class="sub">Change one and run it. The compiler is a Plank program too, so it runs right here in the page.</p>
   <div class="wall" id="wall">
     <div class="demo" id="demo">
       <div class="bar">
         <div class="tabs" role="tablist" id="tabs" aria-label="Examples"></div>
-        <div class="mode"><button type="button" id="m-run" aria-pressed="true">Run</button><button type="button" id="m-emit" aria-pressed="false">LLVM IR</button></div>
+        <div class="mode"><button type="button" id="m-emit">LLVM IR</button><button type="button" id="m-run">Run</button></div>
       </div>
-      <div class="panes"><pre id="src" tabindex="0" aria-label="Source"></pre><pre id="term" tabindex="0" aria-label="Output"></pre></div>
+      <div class="panes"><div class="edit"><pre id="src" aria-hidden="true"></pre><textarea id="code" aria-label="Source, which you can change" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div><pre id="term" tabindex="0" aria-label="Output"></pre></div>
     </div>
   </div>
 </section>
@@ -148,7 +148,7 @@ impl Priced for Board {
 }
 
 fn total&lt;T: Priced&gt;(things: [T]) -> int</pre></div>
-    <div class="tile"><h3>Straight to native.</h3><p>Source becomes machine code through LLVM. No interpreter, no virtual machine.</p></div>
+    <div class="tile"><h3>Native, or in a page.</h3><p>Source becomes machine code through LLVM. End the name in <code>.wasm</code> and it runs in a browser instead.</p></div>
     <div class="tile"><h3>nil is a type.</h3><p>A value that may be missing says so, and the compiler makes you check.</p></div>
     <div class="tile"><h3>Batteries included.</h3><p>JSON, regex, dates, files, HTTP, sets, and packages straight from GitHub.</p></div>
     <div class="tile"><h3>Anything is a key.</h3><p>Tuples, structs, enums and lists look things up in a dict, by value.</p><pre data-code>let board = [(0, 0): "rook"]
@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>20.0</dt><dd>Plank runs in a page. Every program here and in the book has a Run button, and <code>plank build x.pk -o x.wasm</code> makes one of your own.</dd></div>
       <div><dt>18.0</dt><dd>Loops prove too. <code>invariant</code> says what stays true, <code>decreases</code> says why it ends.</dd></div>
       <div><dt>16.0</dt><dd>A function can say what it may touch, with <code>uses { files }</code>, and the compiler holds it to that.</dd></div>
       <div><dt>14.0</dt><dd><code>plank prove</code> shows a contract holds for every number there is, or hands you one that breaks it.</dd></div>
@@ -208,7 +209,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>70 of 70 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>71 of 71 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">
@@ -237,6 +238,7 @@ plank repl</pre></div>
 </footer>
 
 <script src="demo.js"></script>
+<script src="live/live.js"></script>
 <script src="hero.js?v=6"></script>
 <script src="landing.js?v=8"></script>
 <script src="footer-band.js?v=2" defer></script>

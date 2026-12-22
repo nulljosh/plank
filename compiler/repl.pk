@@ -4,8 +4,6 @@ import "build.pk"
 
 extern fn fflush(file: int) -> int
 
-extern fn write(file: int, text: str, bytes: int) -> int
-
 extern fn isatty(file: int) -> bool
 
 # text on the screen now, with no newline added

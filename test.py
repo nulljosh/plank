@@ -1,6 +1,6 @@
 """Compile every example, diff its output. `python3 test.py` tests plank.py and compares the compiler written in Plank
 with it; `python3 test.py path/to/plank` puts another plank, the one people install, through everything but that."""
-import glob, os, re, shutil, subprocess, sys
+import glob, json, os, re, shutil, subprocess, sys
 
 PLANK = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "./plank"
 
@@ -405,6 +405,44 @@ def prover(plank):
         sys.exit(1)
 
 
+# the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
+# A page has no shell, no other computer and no second thread, so these say so instead
+NOT_LIVE = {"examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
+            "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "",
+            "examples/agent.pk": "", "examples/ai.pk": "", "examples/toolfn.pk": ""}
+def live(plank):
+    if not shutil.which("node"):
+        sys.exit("FAIL CI has to have node") if os.environ.get("CI") else print("skip Plank in a page: node is not installed")
+        return
+    stale = subprocess.run([sys.executable, "tools/gen-live.py", "--check"], capture_output=True, text=True)
+    if stale.returncode:
+        sys.exit("FAIL " + stale.stderr.strip())
+    d = tempfile.mkdtemp()
+    wasm = os.path.join(d, "compiler.wasm")
+    subprocess.run([plank, "build", "compiler/plank.pk", "-o", wasm], check=True, capture_output=True)
+    libs = {p: open(p).read() for g in ("examples/lib/*.pk", "tests/lib/*.pk", "tests/native/lib/*.pk", "tests/native/*.written.pk", "lib/*.pk") for p in glob.glob(g)}
+    ask, want = {}, {}
+    for p in sorted(glob.glob("examples/*.pk") + glob.glob("tests/*.pk") + glob.glob("tests/native/*.pk")):
+        if not p.endswith(".written.pk"):
+            ask[p] = {p: open(p).read(), **libs}
+            out = p[:-3] + ".out"
+            want[p] = [0, open(out).read() if os.path.exists(out) else "ok\n"]
+    for src, said in LATE:
+        if "spawn" not in src and "parallel" not in src:
+            ask[said] = {"dev/stdin": src}
+            want[said] = said.replace("/dev/stdin", "dev/stdin")
+    ran = subprocess.run(["node", "tests/live.mjs", wasm], input=json.dumps(ask), capture_output=True, text=True, timeout=300)
+    if ran.returncode:
+        sys.exit("FAIL Plank in a page\n" + ran.stderr[-2000:])
+    got = json.loads(ran.stdout)
+    bad = [k for k in want if (NOT_LIVE[k] not in got[k][1] if k in NOT_LIVE else got[k][0] != 1 or want[k] not in got[k][1] if isinstance(want[k], str) else got[k] != want[k])]
+    print(("FAIL " if bad else "ok   ") + f"Plank in a page: {len(want) - len(NOT_LIVE)} programs and errors come out the same as WebAssembly")
+    for k in bad:
+        print(k, got[k], "wanted", NOT_LIVE.get(k, want[k]))
+    if bad:
+        sys.exit(1)
+
+
 def newer(plank):
     bad, files = [], [f for f in sorted(glob.glob("tests/native/*.pk")) if not f.endswith(".written.pk")]
     for src in files:
@@ -456,6 +494,7 @@ if PLANK != "./plank":
     editor(PLANK)
     prover(PLANK)
     newer(PLANK)
+    live(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
 
@@ -530,6 +569,7 @@ if wrong:
 editor(selfc)
 prover(selfc)
 newer(selfc)
+live(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet
 MANY = """struct P {
