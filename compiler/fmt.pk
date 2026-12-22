@@ -36,6 +36,11 @@ fn names_of(a: Ast) -> str {
   return a.kids.map(fn(k) => k.text).join(", ")
 }
 
+# a type the way it is written: a fn that returns nothing does not say so
+fn plain_type(ty: str) -> str {
+  return ty.replace(" -> void", "")
+}
+
 struct Fmt {
   comments: [Tok]
   lines: [str] = []
@@ -120,7 +125,7 @@ struct Fmt {
       let row = none()
       var row_line = 0
       for c in k[1].kids {
-        let fields = c.kids[1].kids.map(fn(f) => f.kids[0].text + ": " + f.kids[1].text)
+        let fields = c.kids[1].kids.map(fn(f) => f.kids[0].text + ": " + plain_type(f.kids[1].text))
         if len(row) > 0 and c.line != row_line {  # cases that shared a line in the source stay together
           self.emit(indent + 2, row.join(", "), row_line)
           while len(row) > 0 {
@@ -165,7 +170,7 @@ struct Fmt {
   fn param(p: Ast, defaults: Ast, indent: int) -> str {
     var out = p.kids[0].text
     if p.kids[1].kind == "s" {
-      out += ": " + p.kids[1].text
+      out += ": " + plain_type(p.kids[1].text)
     }
     var i = 0
     while i < len(defaults.kids) {
@@ -181,9 +186,18 @@ struct Fmt {
     return ps.kids.map(fn(p) => self.param(p, defaults, indent)).join(", ")
   }
 
+  fn clause(t: Ast, indent: int) -> str {
+    let k = t.kids
+    if k[0].text == "uses" {
+      let names = k[2].kids[0].kids.map(fn(n) => n.kids[0].text)
+      return if len(names) == 0 { "uses { }" } else { "uses { \(names.join(", ")) }" }
+    }
+    return "\(k[0].text) { \(self.expr(k[2], indent)) }"
+  }
+
   fn fn_(f: Ast, indent: int) {
     let k = f.kids
-    let ret = if k[2].text != "void" { " -> " + k[2].text } else { "" }
+    let ret = if k[2].text != "void" { " -> " + plain_type(k[2].text) } else { "" }
     let head = "fn \(k[0].text)\(self.tparams(k[5]))(\(self.params(k[1], k[4], indent)))\(ret)"
     if k[6].text == "true" {
       self.emit(indent, "extern " + head, f.line)
@@ -198,7 +212,7 @@ struct Fmt {
     for t in terms {
       let line = int(t.kids[1].text)
       prev = self.leading(line, indent + 2, prev, false)
-      self.emit(indent + 2, "\(t.kids[0].text) { \(self.expr(t.kids[2], indent + 2)) }", line)
+      self.emit(indent + 2, self.clause(t, indent + 2), line)
     }
     if bare {
       return
@@ -254,7 +268,7 @@ struct Fmt {
     match x.kind {
       "LetTuple" { self.emit(indent, "\(self.binder(k[2])) (\(names_of(k[0]))) = \(self.expr(k[1], indent))", x.line) }
       "Let" {
-        let ty = if k[1].kind == "s" { ": " + k[1].text } else { "" }
+        let ty = if k[1].kind == "s" { ": " + plain_type(k[1].text) } else { "" }
         self.emit(indent, "\(self.binder(k[3])) \(k[0].text)\(ty) = \(self.expr(k[2], indent))", x.line)
       }
       "Assign" {
@@ -507,7 +521,7 @@ struct Fmt {
     if not typed and len(body) == 1 and body[0].kind == "Return" and body[0].kids[0].kind != "r" and body[0].line == x.line {
       return "\(head) => \(self.expr(body[0].kids[0], indent))"
     }
-    let ret = if typed and k[1].text != "void" { " -> " + k[1].text } else { "" }
+    let ret = if typed and k[1].text != "void" { " -> " + plain_type(k[1].text) } else { "" }
     let keep = self.lines
     self.lines = none()
     self.block(k[2], indent + 2, x.line)

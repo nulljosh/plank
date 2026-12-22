@@ -441,7 +441,7 @@ struct Prover {
     self.scopes = [params]
     self.binds = item.binds
     self.ensuring = false
-    let terms = f.kids[9].kids
+    let terms = promises(f)
     var got = Term("", "void")
     if len(terms) == 0 {
       if key in self.inside {
@@ -601,7 +601,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
   var start = ""
   try {
     p.assuming = true
-    for t in f.kids[9].kids {
+    for t in promises(f) {
       if t.kids[0].text == "requires" {
         p.given(p.expr(t.kids[2]).v)
       }
@@ -620,7 +620,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
         seen[0]["result"] = back.v
       }
       p.scopes = seen
-      for t in f.kids[9].kids {
+      for t in promises(f) {
         if t.kids[0].text == "ensures" {
           p.need(p.expr(t.kids[2]).v, int(t.kids[1].text), "\(key)() ensures this")
         }
@@ -706,12 +706,12 @@ fn prove_file(path: str, out: [str]) -> int {
     let k = it.a.kids
     if it.a.kind == "Fn" {
       fns[it.key] = it
-      if here and len(k[9].kids) > 0 {
+      if here and len(promises(it.a)) > 0 {
         mine.append(it.key)
       }
     } else if here {
       for m in (if it.a.kind == "Struct" { k[3] } else { k[2] }).kids {
-        if len(m.kids[9].kids) > 0 {
+        if len(promises(m)) > 0 {
           skipped.append("skip \(k[0].text).\(m.kids[0].text): it is a method")
         }
       }

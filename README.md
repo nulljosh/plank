@@ -88,6 +88,15 @@ FAIL middle
 
 That is `(a + b) / 2`, which goes wrong when the sum no longer fits. `plank check` never finds it.
 
+## Limits
+
+```
+fn total(prices: [float]) -> float
+  uses { }
+```
+
+`uses` says what a function may touch: `files`, `network`, `shell`, `input` or `c`, or nothing at all. The compiler follows every call it makes, and will not build a program where one goes further. Put it on a function written in English and the model that writes it cannot reach past it.
+
 ## Traits
 
 ```

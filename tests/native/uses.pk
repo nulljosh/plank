@@ -1,0 +1,81 @@
+# uses { } on a signature: what a function may touch outside the program. LATE in test.py has the ones that lie
+struct Note {
+  text: str
+
+  fn save(path: str) -> bool
+    uses { files }
+  {
+    return write_file(path, self.text)
+  }
+
+  fn words() -> int
+    uses { }
+    ensures { result >= 0 }
+  {
+    return len(self.text.split())
+  }
+}
+
+trait Scored {
+  fn score() -> int
+    uses { }
+}
+
+impl Scored for Note {
+  fn score() -> int {
+    return self.words() * 10
+  }
+}
+
+# what a closure does counts for whoever wrote it, so this one can say it touches nothing
+fn twice(f: fn())
+  uses { }
+{
+  f()
+  f()
+}
+
+fn best<T: Scored>(xs: [T]) -> int
+  uses { }
+{
+  return xs.map(fn(x) => x.score()).max() ?? 0
+}
+
+# printing, the clock, random numbers and the environment need no leave
+fn chatty()
+  uses { }
+{
+  assert(time() > 0.0 and random(1, 1) == 1 and len(env("PATH") ?? "x") > 0)
+}
+
+fn copy(from: str, to: str) -> str
+  uses { files, shell }
+{
+  let text = read_file(from) ?? ""
+  write_file(to, text)
+  return run("cat \(quote(to))")
+}
+
+# uses is an ordinary name everywhere else
+fn uses(files: int) -> int {
+  let uses = files
+  return uses
+}
+
+fn main() {
+  let dir = run("mktemp -d").trim()
+  let n = Note("one two three")
+  assert(n.save(dir + "/a") and copy(dir + "/a", dir + "/b") == n.text)
+  assert(best([n, Note("one")]) == 30 and uses(4) == 4)
+  var log: [int] = []
+  twice(fn() {
+    append_file(dir + "/a", "!")
+    log.append(1)
+  })
+  assert(len(log) == 2 and read_file(dir + "/a") == "one two three!!")
+  chatty()
+  remove_file(dir + "/a")
+  remove_file(dir + "/b")
+  remove_file(dir)
+  print("ok")
+}

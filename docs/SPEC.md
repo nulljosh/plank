@@ -487,6 +487,30 @@ It reads ints and bools: `let` and `var`, `if`, `match` on numbers and bools, ar
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs, and proves the ones it can when you ask.
 
+## What a function may touch
+
+`uses` goes with `requires` and `ensures`, and names what a function may reach outside the program. The compiler holds it to that.
+
+```
+fn load(path: str) -> [str]
+  uses { files }
+{
+  return (read_file(path) ?? "").split("\n")
+}
+
+fn total(prices: [float]) -> float
+  uses { }
+{
+  return prices.sum()
+}
+```
+
+There are five: `files` (reading, writing, listing, `exists`), `network` (`http`), `shell` (`run`), `input` (`input`, `read_stdin`) and `c` (any `extern fn`). `uses { }` is a function that touches none of them. It covers everything the function can reach: what it calls, what that calls, and its closures, tasks, methods and defaults. When it does not hold, the program does not compile, and the message shows the way there: `total() says it uses nothing, but it can reach http(), by way of rate(); that is network`.
+
+Without a `uses`, a function may do anything, and nothing has to say so. On `main` it covers the whole program. On a trait's method it holds for every impl. A closure counts for the function that wrote it, not for the one it is handed to. `print`, `env`, `args`, `cwd`, `status`, the clock, `random`, `sleep` and `exit` need no leave. A generic function is checked for each type it is used with. `uses` is an ordinary name everywhere else.
+
+It says what the code can reach, not what it will do: a function with `uses { files }` may touch any file.
+
 ## Functions in English
 
 A function whose body is only text is written in English. Each line of the body is a string, and there can be any number of them:

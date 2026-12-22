@@ -286,10 +286,29 @@ fn check(line: int, cond: Ast, said: [Ast]) -> Ast {
   return node("If", line, [cond, seq(noasts()), seq([bad])])
 }
 
+# a function or a constant, as LLVM writes it
+fn symbol() -> str {
+  return "@(\"[^\"]*\"|[A-Za-z0-9_.]+)"
+}
+
+# the built-in behind a runtime function that reaches outside the program, and what it touches
+fn touches(name: str) -> (str, str) {
+  match name {
+    "@pk_read_file", "@pk_write_file", "@pk_append_file", "@pk_remove_file", "@pk_exists", "@pk_is_dir", "@pk_mkdir", "@pk_list_dir" {
+      return (name[4..], "files")
+    }
+    "@pk_run" { return ("run", "shell") }
+    "@pk_http" { return ("http", "network") }
+    "@pk_input" { return ("input", "input") }
+    "@pk_read_stdin" { return ("read_stdin", "input") }
+    else { return ("", "") }
+  }
+}
+
 # the body with its contract around it. requires is checked on the way in. With an ensures the body becomes a closure
 # that is called on the spot, so every return in it lands in `result`, and the conditions still see the parameters
 fn contracted(key: str, f: Ast) -> Ast {
-  let terms = f.kids[9].kids
+  let terms = promises(f)
   if len(terms) == 0 {
     return f.kids[3]
   }
@@ -928,6 +947,10 @@ struct Gen {
     if len(self.errors) > 0 {
       return ""
     }
+    self.hold_to_uses(items)
+    if len(self.errors) > 0 {
+      return ""
+    }
     var finish = ""
     if self.tasks {
       self.cfns["pk_finish"] = "declare void @pk_finish()"
@@ -936,6 +959,75 @@ struct Gen {
     self.cfns["pk_set_args"] = "declare void @pk_set_args(i32, ptr)"
     self.out.append("define i32 @main(i32 %argc, ptr %argv) {\n  call void @pk_set_args(i32 %argc, ptr %argv)\n  call void @\"pk.main\"()\n\(finish)  ret i32 0\n}\n")
     return self.globals.join("\n") + "\n\n" + self.cfns.values().join("\n") + "\n\n" + self.out.join("\n")
+  }
+
+  # uses { files }: what is written by now names everything each function calls, closures and generics and all, so
+  # follow that from every function that has one, and complain when it gets to something it does not name. A closure
+  # counts for the function that wrote it, not for the one that calls it
+  fn hold_to_uses(items: [Item]) {
+    let limited = self.jobs.filter(fn(t) => len(t.a.kids[9].kids) > len(promises(t.a)))
+    if len(limited) == 0 {
+      return
+    }
+    let reaches: [str: [str]] = [:]
+    for text in self.out {
+      let names = text.split("\n")[1..].join("\n").find_all(symbol())
+      reaches[text.split("\n")[0].captures(symbol())![0]] = names
+    }
+    for text in self.globals {
+      if not (" x i8] c\"" in text) {  # a closure that never changes; the rest is only words
+        let names = text.find_all(symbol())
+        reaches[names[0]] = names[1..]
+      }
+    }
+    let externs: [str: str] = [:]
+    for key in self.fns {
+      if self.fns[key].c_name != "" {
+        externs["@" + self.fns[key].c_name] = key
+      }
+    }
+    for t in limited {
+      for c in t.a.kids[9].kids {
+        if c.kids[0].text == "uses" {
+          self.hold(t, c, reaches, externs)
+        }
+      }
+    }
+  }
+
+  fn hold(t: Item, c: Ast, reaches: [str: [str]], externs: [str: str]) {
+    let may = c.kids[2].kids[0].kids.map(fn(n) => n.kids[0].text)
+    let start = "@\"pk.\(t.key)\""
+    let came: [str: str] = [start: ""]  # who calls each one, the shortest way there first
+    let todo = [start]
+    let said = none()
+    var i = 0
+    while i < len(todo) {
+      let at = todo[i]
+      i += 1
+      for next in reaches.get(at, []) {
+        if next in came {
+          continue
+        }
+        came[next] = at
+        todo.append(next)
+        let (what, kind) = if next in externs { (externs[next], "c") } else { touches(next) }
+        if kind == "" or kind in may or kind in said {
+          continue
+        }
+        said.append(kind)
+        let by = none()
+        var back = at
+        while back != start {
+          if back.starts_with("@\"pk.") {
+            by.append(back[5..-1] + "()")
+          }
+          back = came[back]
+        }
+        let way = if len(by) == 0 { "" } else { ", by way of " + by.reversed().join(" and ") }
+        self.wrong("\(c.kids[1].text): \(t.key)() says it uses \(if len(may) == 0 { "nothing" } else { "only " + may.join(" and ") }), but it can reach \(what)()\(way); that is \(if kind == "c" { "C, which can do anything" } else { kind })")
+      }
+    }
   }
 
   # impl Shape for Circle: each of the trait's methods becomes a method of Circle, the impl's own or else the one
