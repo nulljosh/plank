@@ -105,7 +105,7 @@ fn main() {
   <h2>The everyday things, built in.</h2>
   <p class="sub">What you reach for in Python, Ruby and Swift, in a native binary.</p>
   <div class="grid">
-    <div class="tile full"><h3>Say it in English.</h3><p>Describe a function in a sentence or two. <code>plank write</code> has a model write the Plank, checks it, and saves it next to your file for you to read. Builds use the saved copy, so they never need a model.</p>
+    <div class="tile full"><h3>Say it in English.</h3><p>Describe a function in a sentence or two. <code>plank write</code> has a model write the Plank and saves it next to your file. When the function is about whole numbers, it keeps only an answer it can prove. Builds use the saved copy, so they never need a model.</p>
 <pre data-code>fn slug(title: str) -> str
   ensures { not (" " in result) }
 {
@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>25.0</dt><dd><code>plank write</code> keeps only what is proved. A model writes the code and the proof from your English, and the prover decides.</dd></div>
       <div><dt>20.0</dt><dd>Plank runs in a page. Every program here and in the book has a Run button, and <code>plank build x.pk -o x.wasm</code> makes one of your own.</dd></div>
       <div><dt>18.0</dt><dd>Loops prove too. <code>invariant</code> says what stays true, <code>decreases</code> says why it ends.</dd></div>
       <div><dt>16.0</dt><dd>A function can say what it may touch, with <code>uses { files }</code>, and the compiler holds it to that.</dd></div>
@@ -209,7 +210,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>71 of 71 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>72 of 72 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

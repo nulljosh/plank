@@ -63,7 +63,7 @@ fn slug(title: str) -> str
 }
 ```
 
-`plank write main.pk` asks a model for the Plank, sends it back until it compiles and keeps its contract, and saves it in `main.written.pk`. You read that file and check it in. Builds only use the saved copy, so they need no model and always make the same program. It needs `ANTHROPIC_API_KEY`, or `PLANK_WRITER` set to a command that answers, such as `claude -p`.
+`plank write main.pk` asks a model for the Plank, sends it back until it compiles and keeps its contract (proved for every input when it is about ints), and saves it in `main.written.pk`. You read that file and check it in. Builds only use the saved copy, so they need no model and always make the same program. It needs `ANTHROPIC_API_KEY`, or `PLANK_WRITER` set to a command that answers, such as `claude -p`.
 
 ## Contracts
 

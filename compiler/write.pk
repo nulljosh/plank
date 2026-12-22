@@ -9,15 +9,57 @@ import "fmt.pk"
 
 import "lsp.pk"
 
+import "prove.pk"
+
 fn write_tries() -> int {
   return 4
 }
 
+# is its contract one the prover can settle? Then it has to
+fn provable(f: Ast) -> bool {
+  return len(promises(f)) > 0 and beyond(f) == nil
+}
+
+# what a model has to know to write Plank that can be proved
+fn proof_lessons() -> str {
+  return [
+    "This function is proved before it is kept. A prover has to show, for every argument that meets its requires, that every ensures holds, that nothing divides by zero, that no throw and no failing assert is reached, and that it finishes.",
+    "",
+    "- It reads ints and bools only: let, var, if, while, for over a range, break, continue, match on a number, arithmetic, abs, min, max, assert, and calls to functions that are the same. No lists, strings, floats, tuples, closures or optionals anywhere in it.",
+    "- An int is 64 bits and wraps, so a sum or a product that can get too big can break a promise.",
+    "- After a loop nothing is known of what it changed but its invariants, and that its condition is false. So the invariants have to be enough to give every ensures. Each has to be true before the first round, and after a round that starts with all of them true.",
+    "- Every while needs a decreases too: an int that is at least 0 when a round starts and gets smaller in each. A for over a range needs none.",
+    "- Those clauses go between the head of the loop and its brace, one to a line:",
+    "```",
+    "fn triangle(n: int) -> int",
+    "  requires { n >= 0 and n < 1000000 }",
+    "  ensures { result * 2 == n * (n + 1) }",
+    "{",
+    "  var i = 0",
+    "  var total = 0",
+    "  while i < n",
+    "    invariant { 0 <= i and i <= n }",
+    "    invariant { total * 2 == i * (i + 1) }",
+    "    decreases { n - i }",
+    "  {",
+    "    i += 1",
+    "    total += i",
+    "  }",
+    "  return total",
+    "}",
+    "```",
+    "- A function that calls itself needs one decreases { } between its first line and its body, about its arguments. All that is known of what such a call gives back is the ensures.",
+    "- Leave requires, ensures and uses out of your answer. The function has them already.",
+    "- When the plain way is hard to prove, look for one with a simpler invariant. A formula with no loop is best, if there is one.",
+    "",
+  ].join("\n")
+}
+
 # what a model has to know to write Plank that compiles
-fn lessons() -> str {
+fn lessons(proving: bool) -> str {
   let rules = [
     "You write one function in Plank, a small compiled language with static types that reads like Swift.",
-    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires, ensures, uses or decreases.",
+    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires, ensures or uses\(if proving { "" } else { ", no decreases" }).",
     "Keep its name, parameters and return type exactly as given. A helper has to be a closure inside it.",
     "",
     "What Plank looks like:",
@@ -50,8 +92,11 @@ fn lessons() -> str {
     "- throw \"why\" stops with an error, and try { } catch err { } handles one. match x { 1 { } else { } } needs an else unless x is an enum.",
     "- There are no imports you can use and no methods except the ones listed here.",
     "",
-    "Built in:",
   ]
+  if proving {  # none of what is built in is anything the prover reads
+    return rules.join("\n") + "\n" + proof_lessons()
+  }
+  rules.append("Built in:")
   let more = docs_table().map(fn(d) => "  " + d[1] + "  " + d[2])
   for ty in ["str", "[str]", "dict"] {
     more.append(if ty == "str" { "On a string:" } else if ty == "dict" { "On a dict:" } else { "On a list:" })
@@ -154,8 +199,14 @@ fn taken(answer: str, w: Wanted) -> str {
   if len(found) != 1 or found[0].kind != "Fn" {
     throw "1: reply with exactly one fn and nothing else at the top level"
   }
-  if not same_shape(found[0], w.f) or len(found[0].kids[9].kids) > 0 {
+  if not same_shape(found[0], w.f) {
     throw "\(found[0].line): the first line has to be exactly: \(w.head)"
+  }
+  for c in found[0].kids[9].kids {
+    let kind = c.kids[0].text
+    if kind != "decreases" or not provable(w.f) or len(w.f.kids[9].kids.filter(fn(t) => t.kids[0].text == kind)) > 0 {
+      throw "\(found[0].line): leave out the \(kind)\(if kind == "decreases" { "" } else { ": the function has its own" })"
+    }
   }
   if english_of(found[0]) != nil {
     throw "\(found[0].line): write the Plank, not a description"
@@ -227,15 +278,16 @@ fn mistakes(path: str, file: str, text: str) -> str {
 }
 
 # ask for one function until it compiles and keeps its promises, and save it
-fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
+fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted], proving: bool) {
   let name = w.f.kids[0].text
   let at = written_path(w.file)
   let before = read_file(at)
   let others = pieces(before ?? "")
   let promises = w.f.kids[9].kids.map(fn(c) => "\n" + Fmt([]).clause(c, 0)).join("")
-  let task = lessons() + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
+  let task = lessons(proving) + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
   var question = task
   var wrong = ""
+  var kept = Verdict("ok")
   for go in 0..write_tries() {
     let answer = ask_writer(question)
     var code = unfenced(answer).trim()
@@ -247,10 +299,11 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
       wrong = mistakes(path, w.file, text)
       if wrong == "" {
         write_file(at, text)
-        wrong = broken_promise(path, w)
-        if "has no Plank yet" in wrong {  # it calls one that is still to be written
+        kept = verdict_on(path, w, proving)
+        if kept.kind == "wait" {  # it calls one that is still to be written
           unsure.append(w)
-          wrong = ""
+        } else if kept.kind != "ok" {
+          wrong = kept.said
         }
       }
     } catch err {
@@ -258,7 +311,7 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
     }
     if wrong == "" {
       let lines = len(code.split("\n"))
-      print("wrote \(name) in \(at), \(lines) line\(if lines == 1 { "" } else { "s" })")
+      print("wrote \(name) in \(at), \(lines) line\(if lines == 1 { "" } else { "s" })\(if kept.kind == "ok" and kept.said != "" { ", " + kept.said } else { "" })")
       return
     }
     question = task + "\nYou wrote:\n```\n\(code)\n```\nThat is not right yet:\n\(wrong)\nReply with the whole function again, fixed.\n"
@@ -268,20 +321,40 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted]) {
   } else {
     remove_file(at)
   }
-  fail("plank write: \(name) was still wrong after \(write_tries()) tries, so nothing was saved for it:\n\(wrong)\nSay it more exactly, or write this one in Plank.")
+  fail("plank write: \(name) was still wrong after \(write_tries()) tries, so nothing was saved for it:\n\(wrong)\nSay it more exactly, or write this one in Plank.\(if proving { " plank write --checked keeps one that is only tried on random arguments." } else { "" })")
 }
 
-# what plank check says against the new function. It only ever runs one that cannot reach files, the network or a shell
-fn broken_promise(path: str, w: Wanted) -> str {
+# whether the new function keeps its contract: ok and how that is known, wait, or what is wrong with it. plank check
+# only ever runs one that cannot reach files, the network or a shell
+fn verdict_on(path: str, w: Wanted, proving: bool) -> Verdict {
+  let name = w.f.kids[0].text
+  if proving {
+    let v = prove_named(w.file, name)
+    if v.kind in ["ok", "wait"] {
+      return Verdict(v.kind, "proved for every input")
+    }
+    return Verdict("FAIL", (if v.kind == "FAIL" { "It breaks its contract:" } else { "It is not proved:" }) + "\n" + v.said)
+  }
   if path != w.file or len(promises(w.f)) == 0 {
-    return ""
+    return Verdict("ok")
   }
   let said = none()
-  check_file(path, said, w.f.kids[0].text)
-  return said.filter(fn(l) => l.starts_with("FAIL")).join("\n")
+  check_file(path, said, name)
+  let wrong = said.filter(fn(l) => l.starts_with("FAIL")).join("\n")
+  if "has no Plank yet" in wrong {
+    return Verdict("wait")
+  }
+  if wrong != "" {
+    return Verdict("FAIL", wrong)
+  }
+  return Verdict("ok", if len(said.filter(fn(l) => l.starts_with("ok"))) > 0 { "checked on \(check_tries()) calls, not proved" } else { "" })
 }
 
-fn write_files(paths: [str]) {
+# with checked, what plank check lets through is enough
+fn write_files(all: [str]) {
+  let paths = all.filter(fn(a) => a != "--checked")
+  let checked = len(paths) < len(all)
+  let z3 = has_z3()
   if len(paths) == 0 {
     warn("plank write: need a .pk file")
     exit(2)
@@ -307,9 +380,17 @@ fn write_files(paths: [str]) {
       let todo = prog.wanted!
       if len(todo) == 0 {
         for w in unsure {
-          let wrong = broken_promise(path, w)
-          if wrong != "" {
-            fail("\(wrong)\nDelete \(w.f.kids[0].text) from \(written_path(w.file)) to have it written again, or fix it there.")
+          let v = verdict_on(path, w, not checked and provable(w.f))
+          if v.kind != "ok" {
+            fail("FAIL \(w.f.kids[0].text)\n\(v.said)\nDelete \(w.f.kids[0].text) from \(written_path(w.file)) to have it written again, or fix it there.")
+          }
+        }
+        for w in prog.written {  # one that was here already may have been edited since, or only checked
+          if not checked and z3 and provable(w.f) and not ((w.file + " " + w.f.kids[0].text) in asked) and not w.file.starts_with(cache()) {
+            let v = prove_named(w.file, w.f.kids[0].text)
+            if v.kind != "ok" {
+              print("note \(w.f.kids[0].text) in \(written_path(w.file)) is not proved: \(v.said.split("\n")[0])")
+            }
           }
         }
         for note in prog.written {
@@ -331,7 +412,11 @@ fn write_files(paths: [str]) {
       if w.file.starts_with(cache()) {
         fail("\(w.file): \(w.f.kids[0].text) is in English and the package did not bring its Plank")
       }
-      write_one(path, w, prog.english[w.file], unsure)
+      let proving = not checked and provable(w.f)
+      if proving and not z3 {
+        fail("plank write: the contract of \(w.f.kids[0].text) can be proved, and that takes Z3: brew install z3, or apt install z3. plank write --checked does without")
+      }
+      write_one(path, w, prog.english[w.file], unsure, proving)
       count += 1
     }
   }

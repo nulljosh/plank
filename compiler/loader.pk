@@ -317,7 +317,13 @@ fn fill_in(prog: Program, file: str, found: [Ast], uses: [str: bool]) -> [Ast] {
     let key = if name == "plank_main" { "main" } else { name }  # plank check renames it
     let k = a.kids
     if key in code and words_of.get(key, "") == words!.split().join(" ") and head_of(key, code[key]) == head_of(key, a) {
-      let whole = node("Fn", a.line, [k[0], k[1], k[2], code[key].kids[3], k[4], k[5], k[6], k[7], k[8], k[9]])
+      let clauses = k[9].kids.map(fn(t) => t)
+      for t in code[key].kids[9].kids {
+        if t.kids[0].text == "decreases" {  # the one clause that is part of how it works
+          clauses.append(t)
+        }
+      }
+      let whole = node("Fn", a.line, [k[0], k[1], k[2], code[key].kids[3], k[4], k[5], k[6], k[7], k[8], node(k[9].kind, a.line, clauses)])
       prog.written.append(Wanted(file, whole, words!, head_of(name, a)))
       out.append(whole)
       continue

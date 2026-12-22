@@ -97,7 +97,9 @@ In the tree a `uses` is a clause like `requires`, with a list of names where the
 
 Nothing after the loader knows about them. `fill_in` in `compiler/loader.pk` looks at each file as it is read: a function whose body is only strings (`english_of`) gets the body of the function by that name in `main.written.pk`, if the comment over it there is the same English and the first line is the same. The lines keep the numbers of the written file, so a mistake in it is reported there. One with no Plank becomes a function that throws, plus an error, so the rest of the program is still checked.
 
-`compiler/write.pk` is `plank write`. It loads the program with room for what is missing (`prog.wanted`), and for each one sends the rules of the language, the `plank doc` table, the program's signatures and the English. The answer goes through the parser, the compiler and `check_file`, and whatever they say goes back with the next question. `test.py` does all of that with a pretend model, a shell command that prints answers from files.
+`compiler/write.pk` is `plank write`. It loads the program with room for what is missing (`prog.wanted`), and for each one sends the rules of the language, the `plank doc` table, the program's signatures and the English. The answer goes through the parser, the compiler and then `verdict_on`: `prove_named` when the function is one `beyond` lets the prover walk, else `check_file`. Whatever they say goes back with the next question.
+
+`prove_named` is stricter than `plank prove`. A proof that only holds if the function finishes is refused, since a loop that never ends would keep any promise. And one that calls a function with no Plank yet waits, since that function is only a throw until then; it is settled when the last one is written. A `decreases` over the body of an answer is the one clause a model may add, and `fill_in` joins it to the clauses of the function in English. `test.py` does all of that with a pretend model, a shell command that prints answers from files.
 
 ## Packages
 

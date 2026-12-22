@@ -18,7 +18,7 @@
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
     plank lsp               what an editor talks to: mistakes as you type, hover, completion (see editors/)
-    plank write files...    give every function written in plain English its Plank, from a model, once
+    plank write files...    give every function written in plain English its Plank, from a model, once; proved when its contract is about ints
     plank lock [--update] files...   pin every package they import to one commit, in plank.lock
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "20.0.0"
+VERSION = "25.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
