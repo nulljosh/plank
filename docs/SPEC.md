@@ -575,10 +575,23 @@ fn slug(title: str) -> str
 
 `plank write main.pk` gives every such function its Plank, in that file and in the ones it imports. It asks a model, checks the answer, and saves it in `main.written.pk` next to `main.pk`, under the English it was made from. Read it and check it in. `run`, `build`, `test` and everything else only ever read that file. They never ask a model, so the same source always makes the same program, and building it needs no key and no network.
 
-An answer is saved when it compiles, has exactly the name, parameters and result you gave it, and keeps its `ensures` on the random arguments `plank check` would try. Otherwise the model gets the error and tries again, four times in all; after that nothing is saved and `plank write` exits 1. Only contracts in the file you name are tried, and never on a function that can reach files, the shell, the network, the terminal or C; `plank write` points those out, so read them before you run them. A contract is the best way to say what you mean.
+An answer is saved when it compiles, has exactly the name, parameters and result you gave it, and keeps its contract. Otherwise the model gets the error and tries again, four times in all; after that nothing is saved and `plank write` exits 1.
+
+When a function takes and gives back only ints and bools, keeping its contract means `plank prove` shows it, for every argument, and that the function finishes. The model writes what the proof needs along with the code, an `invariant` and a `decreases` for its loops; the prover decides. That takes Z3. What cannot be proved is not kept, so if the contract is too much to prove, or the English is a job for a list or a file, use `plank write --checked`, which settles for what follows.
+
+```
+fn root(n: int) -> int
+  requires { n >= 0 and n < 1000000 }
+  ensures { result * result <= n and (result + 1) * (result + 1) > n }
+{
+  "The whole part of the square root of n."
+}
+```
+
+Any other function with a contract has to keep it on the random arguments `plank check` would try. `plank write` says which of the two it was. Only contracts in the file you name are tried this way, and never on a function that can reach files, the shell, the network, the terminal or C; `plank write` points those out, so read them before you run them. A contract is the best way to say what you mean.
 
 - Change the English or the signature and the old Plank no longer counts: building stops and says to run `plank write`. It only asks for what is missing or changed.
-- You can edit the Plank in `main.written.pk`. It stays until the English changes. Delete a function there to have it written again.
+- You can edit the Plank in `main.written.pk`. It stays until the English changes, and the next `plank write` points out one that is no longer proved. Delete a function there to have it written again.
 - A package with functions in English has to bring its `.written.pk`.
 - Methods cannot be in English. `plank test` does not run `.written.pk` files.
 

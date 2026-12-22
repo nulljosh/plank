@@ -892,29 +892,7 @@ fn prove_file(path: str, out: [str]) -> int {
       }
     }
   }
-  let done: [str: Verdict] = [:]
-  let todo = mine.map(fn(k) => k)
-  while len(todo) > 0 {
-    let key = todo.remove_at(0)
-    if not (key in done) {
-      done[key] = prove_one(key, fns, prog.files)
-      for k in done[key].leans {
-        todo.append(k)
-      }
-    }
-  }
-  var moved = true
-  while moved {  # a proof that leans on something unproved is not one yet
-    moved = false
-    for key in done.keys() {
-      for k in done[key].leans {
-        if done[key].kind == "ok" and done[k].kind != "ok" {
-          done[key] = Verdict("open", "it holds if \(k)() keeps its contract, and that is not proved", done[key].leans)
-          moved = true
-        }
-      }
-    }
-  }
+  let done = settle(mine, fns, prog.files)
   for key in mine {
     let v = done[key]
     if v.kind == "ok" {
@@ -934,13 +912,84 @@ fn prove_file(path: str, out: [str]) -> int {
   return missing
 }
 
+# what is known about these functions and all they lean on
+fn settle(keys: [str], fns: [str: Item], files: [str]) -> [str: Verdict] {
+  let done: [str: Verdict] = [:]
+  let todo = keys.map(fn(k) => k)
+  while len(todo) > 0 {
+    let key = todo.remove_at(0)
+    if not (key in done) {
+      done[key] = prove_one(key, fns, files)
+      for k in done[key].leans {
+        todo.append(k)
+      }
+    }
+  }
+  var moved = true
+  while moved {  # a proof that leans on something unproved is not one yet
+    moved = false
+    for key in done.keys() {
+      for k in done[key].leans {
+        if done[key].kind == "ok" and done[k].kind != "ok" {
+          done[key] = Verdict("open", "it holds if \(k)() keeps its contract, and that is not proved", done[key].leans)
+          moved = true
+        }
+      }
+    }
+  }
+  return done
+}
+
+# one function of a file, as plank write asks: ok means proved, and that it finishes. "wait" when it needs one that is
+# in English and has no Plank yet, since that only throws until it has
+fn prove_named(path: str, name: str) -> Verdict {
+  let prog = Program([path], wanted: gaps_if(true))
+  try {
+    load(prog, source(path))
+  } catch err {
+    fail(explain(err, prog.files))
+  }
+  let fns: [str: Item] = [:]
+  for it in prog.items {
+    if it.a.kind == "Fn" {
+      fns[it.key] = it
+    }
+  }
+  let empty = prog.wanted!.map(fn(w) => w.f.line)
+  for key in calls_from(name, fns) {
+    if fns[key].a.line in empty {
+      return Verdict("wait", "\(key) has no Plank yet")
+    }
+  }
+  let done = settle([name], fns, prog.files)
+  let v = done[name]
+  if v.kind == "ok" and can_go_on(name, done) {
+    return Verdict("open", "nothing shows that it finishes: a while, and a function that calls itself, need a decreases")
+  }
+  let said = none()
+  for l in v.said.split("\n") {  # with the line itself, for a reader who has no line numbers
+    said.append(l)
+    if let at = l.captures("^(.*\\.pk):([0-9]+): ") {
+      let lines = (prog.texts.get(at[1]) ?? (read_file(at[1]) ?? "")).split("\n")
+      if int(at[2]) <= len(lines) {
+        said.append("  " + lines[int(at[2]) - 1].trim())
+      }
+    }
+  }
+  return Verdict(v.kind, said.join("\n"))
+}
+
+fn has_z3() -> bool {
+  run("command -v z3")
+  return status() == 0
+}
+
 fn prove_files(paths: [str]) {
   if len(paths) == 0 {
     warn("plank prove: need a .pk file")
     exit(2)
   }
-  run("command -v z3")
-  if status() != 0 {
+  if not has_z3() {
     warn("plank prove: this needs Z3, the prover: brew install z3, or apt install z3")
     exit(2)
   }

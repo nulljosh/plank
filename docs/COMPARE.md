@@ -70,6 +70,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Random tests from a signature | hypothesis | prop_check | none | `plank check` (4.13) |
 | A proof that a contract holds | CrossHair looks for a break | no | no | `plank prove`, ints and bools (14.0) |
 | A proof that a loop is right, and ends | no | no | no | `invariant`, `decreases` (18.0) |
+| Code from a model, kept only if it is proved | no | no | no | `plank write` (25.0) |
 | A signature that limits files, network and shell | no | no | no | `uses { files }` (16.0) |
 | Runs in a web page | Pyodide | ruby.wasm | SwiftWasm | `build -o x.wasm`, compiler included (20.0) |
 | Work on every core | multiprocessing | Ractor | async, actors | `parallel`, `spawn`, `Channel` (8.0) |
@@ -80,4 +81,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-71 of 71. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.
+72 of 72. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.

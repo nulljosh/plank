@@ -269,6 +269,8 @@ LATE = [
 ]
 def english(plank, bad):
     """plank write, with a pretend model that answers from files and keeps what it was asked."""
+    if not shutil.which("z3"):  # prover() has said so, and CI has it
+        return
     d = os.path.realpath(tempfile.mkdtemp())
     model = f"n=$(ls {d}/asked* 2>/dev/null | wc -l | tr -d ' '); cat > {d}/asked$n; cat {d}/answer$n"
     def ask(*a, model=model, **env):
@@ -351,6 +353,40 @@ fn main() {
     os.remove(d + "/two.written.pk")
     answers(both[0], both[1].replace("+", "-"))
     want(ask("write", "two.pk"), "FAIL twice", "Delete twice from two.written.pk", "exit 1")
+    # a contract about ints is proved or the answer is not kept: one that breaks it, one that may never end, one the
+    # prover cannot read, one that leaves out why, and then the right one
+    put("root.pk", 'fn root(n: int) -> int\n  requires { n >= 0 and n < 1000000 }\n  ensures { result * result <= n and (result + 1) * (result + 1) > n }\n{\n  "The whole part of the square root of n."\n}\n\nfn main() {\n  print(root(99))\n}\n')
+    loop = "fn root(n: int) -> int {\n  var r = 0\n  while (r + 1) * (r + 1) <= n%s {\n    r += 1\n  }\n  return r\n}\n"
+    keeps, ends = "\n    invariant { r >= 0 and r <= 1000 and r * r <= n }", "\n    decreases { n - r * r }\n "
+    right = loop % (keeps + ends)
+    answers("fn root(n: int) -> int {\n  return n / 2\n}\n", loop % (keeps + "\n "), "fn root(n: int) -> int {\n  let xs = [0]\n  return xs[0]\n}\n", loop % ends, right)
+    want(ask("write", "root.pk"), "root was still wrong after 4 tries", "this decreases can go below 0", "plank write --checked", "exit 1")
+    if os.path.exists(d + "/root.written.pk"):
+        bad.append("plank write kept one that is not proved")
+    want(read("asked0"), "This function is proved before it is kept", "requires { n >= 0 and n < 1000000 }")
+    want(read("asked1"), "It breaks its contract:\nroot(7)\nroot.pk:3: root() ensures this\n  ensures { result * result <= n")
+    want(read("asked2"), "nothing shows that it finishes")
+    want(read("asked3"), "It is not proved:\nit uses a list")
+    answers(loop % "", right)
+    want(ask("write", "root.pk"), "wrote root in root.written.pk, 10 lines, proved for every input", "exit 0")
+    want(ask("root.pk"), "9\nexit 0")
+    want(ask("prove", "root.pk"), "ok   root: proved for every input\n", "exit 0")
+    open(d + "/lesson.pk", "w").write(re.findall(r"^```\n(fn triangle.*?)^```", read("asked0"), re.M | re.S)[0])
+    want(ask("prove", "lesson.pk"), "ok   triangle: proved for every input\n", "exit 0")  # what the model is taught is true
+    # an edit that is not proved is pointed out, --checked settles for tries, and a machine with no prover says so first
+    put("root.written.pk", read("root.written.pk").replace("r += 1", "r += 2"))
+    want(ask("write", "root.pk"), "note root in root.written.pk is not proved", "exit 0")
+    os.remove(d + "/root.written.pk")
+    want(ask("write", "root.pk", PATH=d), "that takes Z3", "exit 1")
+    answers(loop % "")
+    want(ask("write", "--checked", "root.pk"), "checked on 200 calls, not proved", "exit 0")
+    # one that calls itself says why it ends, over its body, and only once
+    put("down.pk", 'fn down(n: int) -> int\n  requires { n >= 0 }\n  ensures { result == 0 }\n{\n  "Count down to 0, by calling itself."\n}\n\nfn main() {\n  print(down(9))\n}\n')
+    down = "fn down(n: int) -> int%s {\n  return if n == 0 { 0 } else { down(n - 1) }\n}\n"
+    answers(down % "", down % "\n  ensures { true }\n", down % "\n  decreases { n }\n")
+    want(ask("write", "down.pk"), "wrote down in down.written.pk, 5 lines, proved for every input", "exit 0")
+    want(read("asked2"), "leave out the ensures: the function has its own")
+    want(ask("down.pk"), "0\nexit 0")
     # a file made to be imported, odd text, a generic function and JSON; what is asked names only what that file can use
     put("lib.pk", 'struct Box {\n  side: int\n}\n\nfn say<T>(x: T, n: int = 1) -> str {\n  "Put \\"x\\" in  \\\\ quotes # n times."\n  ""\n  "Done."\n}\n\nfn ages(text: str) -> [int] {\n  "The age of each."\n}\n')
     put("app.pk", 'import "lib.pk" as lib\n\nfn secret() -> int {\n  return 1\n}\n\nfn main() {\n  print(lib.say(7), lib.ages("[{\\"age\\": 3}]"))\n}\n')

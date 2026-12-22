@@ -1,6 +1,6 @@
 # Roadmap
 
-Plank is at 20. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
+Plank is at 25. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
 
 ## Who does what
 
@@ -28,9 +28,8 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 
 ## The road to 100
 
-Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`. 14 `plank prove`, for ints and bools. 16 `uses { files }`: what a function may touch. 18 `invariant` and `decreases`: loops that prove. 20 runs in a page: `plank build x.pk -o x.wasm`, and the landing and the book run code live.
+Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`. 14 `plank prove`, for ints and bools. 16 `uses { files }`: what a function may touch. 18 `invariant` and `decreases`: loops that prove. 20 runs in a page: `plank build x.pk -o x.wasm`, and the landing and the book run code live. 25 `plank write` keeps only what is proved.
 
-- **25** `plank write` keeps only what is proved. The model writes the body and the proof, and the prover decides `[fable]`
 - **30** runs with no OS underneath: sized ints (`u8`, `i32`), `unsafe` around raw memory and C, no collector. Enough for a Joshua Tree app or driver (#54) `[fable]`
 - **40** ownership, for the files that ask for it. One owner per value, borrows checked, freed at the closing brace, and two tasks can never change the same thing. Everything else keeps the collector. From Rust `[fable]`
 - **50** Joshua's own tools are written in it `[sonnet]`
@@ -49,6 +48,6 @@ Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS 
 
 ## Rules
 
-- Nothing starts until something real needs it. 25 is the next number
+- Nothing starts until something real needs it. 30 is the next number
 - Ownership and proofs are things you ask for. A plain script still looks like 10
 - `plank.py` stays one readable file, the bootstrap, fixed but not grown. Features go in `compiler/`
