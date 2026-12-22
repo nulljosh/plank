@@ -37,7 +37,7 @@ fn main() {
 big
 ```
 
-Combine conditions with `and`, `or` and `not`. They are words, not symbols, so they read out loud the way they work.
+Combine conditions with `and`, `or` and `not`.
 
 ## for
 
@@ -100,7 +100,7 @@ fn main() {
 27 reaches 1 in 111 steps
 ```
 
-That loop is the Collatz puzzle: halve an even number, triple an odd one and add 1, and repeat. Every number anyone has tried gets to 1, and nobody has proved that they all must. Figure 3-2 plots `n` at each of the 111 steps. It wanders along the bottom, climbs to 9,232 at step 77, and then falls almost straight down. You could not have guessed that from five lines of code, which is why `while` exists: it is for loops where you do not know the count in advance.
+That loop is the Collatz puzzle: halve an even number, triple an odd one and add 1, and repeat. Every number anyone has tried gets to 1, and nobody has proved that they all must. Figure 3-2 plots `n` at each of the 111 steps. Use `while` for loops like this, where you do not know the count in advance.
 
 ![Every value n takes on the way from 27 to 1.](art/collatz.svg)
 
@@ -143,10 +143,6 @@ Fizz
 14
 FizzBuzz
 ```
-
-## Summary
-
-`if` takes a real `bool` and can produce a value. `for` walks ranges, lists, dict keys and strings, and a range stops just before its end. `while` repeats with `break` and `continue` for the exits. That was enough to write FizzBuzz. Next you will package code into functions.
 
 > **Try it yourself**
 >

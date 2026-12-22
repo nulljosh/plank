@@ -11,7 +11,7 @@
         { "match": "\\b(struct|enum)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.plank" }, "2": { "name": "entity.name.type.plank" } } },
         { "match": "^\\s*(trait)\\s+([A-Z]\\w*)", "captures": { "1": { "name": "storage.type.plank" }, "2": { "name": "entity.name.type.plank" } } },
         { "match": "^\\s*(impl)\\s+([\\w.]+)\\s+(for)\\s+(\\w+)", "captures": { "1": { "name": "storage.type.plank" }, "2": { "name": "entity.name.type.plank" }, "3": { "name": "keyword.control.plank" }, "4": { "name": "entity.name.type.plank" } } },
-        { "name": "storage.modifier.plank", "match": "\\b(extern|tool(?=\\s+fn))\\b" },
+        { "name": "storage.modifier.plank", "match": "\\b(extern|tool(?=\\s+fn)|own(?=\\s+(struct|[A-Z])))\\b" },
         { "name": "keyword.control.plank", "match": "\\b(if|else|while|for|in|return|break|continue|match|try|catch|throw|import|as(?=\\s+\\w+\\s*$)|unsafe(?=\\s*\\{))\\b" },
         { "name": "keyword.control.contract.plank", "match": "\\b(requires|ensures|uses|invariant|decreases)(?=\\s*\\{)" },
         { "name": "storage.type.plank", "match": "\\b(let|var|fn)\\b" },

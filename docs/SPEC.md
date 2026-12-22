@@ -657,6 +657,41 @@ Numbers are floats, as in JSON itself. Object keys keep the order they came in. 
 
 You never free anything. A collector runs now and then, finds every list, dict, string, struct, enum and closure the program can still reach, and frees the rest. It never moves anything. Set `PLANK_GC=4000` in the environment to collect every 4,000 bytes instead, which is how the test suite shakes out bugs.
 
+## One owner
+
+Some things have to end at a known moment: a file is closed, a lock is let go, a big buffer goes back. An `own struct` does. Every value of one has a single owner, and when the owner is done, at the closing brace, `drop()` runs and the memory is free. The collector never hears of it.
+
+```
+own struct File {
+  name: str
+  size: int = 0
+
+  fn drop() {
+    print("closed \(self.name)")
+  }
+}
+
+fn look(f: File) -> int { return f.size }        # borrows it
+fn eat(f: own File) { print("ate \(f.name)") }   # takes it for good
+
+fn main() {
+  let a = File("a", 3)
+  print(look(a))   # 3, and a is still here
+  eat(a)           # ate a, closed a
+  print(a.name)    # does not compile: 'a' was given away on line 16
+}
+```
+
+- `let b = a`, `return a`, a field of another own struct and a parameter that says `own` all move the value. After that the old name is empty, and using it does not compile. If it was given away on one side of an `if`, it counts as gone after it.
+- Any other parameter borrows, and so does calling a method. The function can read it and change its fields, but cannot keep it, return it or give it away.
+- One call cannot get the same value twice, since it could change one under the other: `swap(a, a)` does not compile.
+- It is dropped once, on every way out: the end of the block, `return`, `break`, `continue`, a new value in the same `var`, and a `throw` that jumps over it. Later ones go first, and a struct goes before what it holds. A value that never got a name goes at the end of its line. `exit()` drops nothing.
+- Only a variable or a field of another own struct can hold one. Lists, dicts, tuples, optionals, enums, closures and channels cannot, because then nobody could say who the owner is. So two tasks can never have the same one.
+- `drop()` is optional, takes nothing, and cannot be called by hand. If it throws, what the struct held is left to the collector and is not dropped. What an own struct holds that is not one, like a `str` or a list, stays with the collector.
+- An own struct can take type parameters and have an `impl`. A function with an `ensures` cannot take one yet.
+
+Everything else in the program works as before, and nothing has to be an own struct.
+
 ## Results
 
 When an error is part of the answer rather than a surprise, return a `Result<T>`: `ok(value)` or `err(message)`. `?` after a `Result` takes the value out, or returns that error from the function you are in, which must return a `Result` too. `attempt(fn() => ...)` runs a closure and turns a throw into an `err`.

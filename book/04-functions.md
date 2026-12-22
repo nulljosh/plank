@@ -18,9 +18,7 @@ fn main() {
 12
 ```
 
-A function with a result type must return on every path. If one branch could fall off the end, Plank refuses to compile it and tells you which function. That rules out a whole family of bugs where a function quietly returns nothing.
-
-Functions can be declared in any order. `main` can call a function written below it.
+A function with a result type must return on every path, or it does not compile. Functions can be declared in any order, so `main` can call one written below it.
 
 A function with no `->` does something rather than working something out. It ends when it reaches its closing brace, or earlier at a bare `return`:
 
@@ -52,7 +50,7 @@ nothing to count
 
 Dealing with the odd case first and leaving is called an early return. The rest of the function can then assume the normal case, with no extra indent.
 
-Why copy `from` into `n`? Because a parameter is a `let`. A function gets its own copy of each int, float and bool it is handed, and it cannot reassign them. The names you make inside a function belong to that one call and are gone when it returns, so two functions can both use `n` without treading on each other.
+Why copy `from` into `n`? Because a parameter is a `let`, and cannot be reassigned. The names you make inside a function belong to that one call, so two functions can both use `n`.
 
 ## Defaults and labels
 
@@ -79,7 +77,7 @@ hi, grace
 hi, grace
 ```
 
-Labels make a call read like a sentence and let you skip the defaults you are happy with. Once one argument has a label, the ones after it need labels too.
+Labels let you skip the defaults you are happy with. Once one argument has a label, the ones after it need labels too.
 
 ## More than one result
 
@@ -108,7 +106,7 @@ fn main() {
 
 How many days are there from September 8 to December 18? The months have different lengths and some years have an extra day, so doing it in one go is fiddly. Cut it into questions small enough to answer in a few lines each.
 
-Is it a leap year? Every fourth year is, except centuries, except every fourth century. How long is this month? Depends on the month, and for February on the year. What number is this day, counting from the start of 1970? Add up the whole years, then the whole months, then the day. With that last one, the answer is a subtraction:
+Is it a leap year? How long is this month? What number is this day, counting from the start of 1970? With that last one, the answer is a subtraction:
 
 ```plank
 fn is_leap(year: int) -> bool {
@@ -150,9 +148,7 @@ fn main() {
 0
 ```
 
-Look at what the pieces buy you. `main` reads like the question. Each function can be checked alone: the second line of output proves that 2024 was a leap year, and the third that day 0 is where we said. And `1..month` stops before `month`, the same rule as Figure 3-1, which is exactly right here because the current month is not over.
-
-When a function gets hard to name, it is usually doing two jobs. Split it.
+`main` reads like the question, and each function can be checked alone: the second line of output shows that 2024 was a leap year, and the third that day 0 is where we said. When a function gets hard to name, it is usually doing two jobs. Split it.
 
 > **Note** In a real program, use `parse_time` from Appendix A, which does this for you. Days are a good exercise because the answer is easy to check on a calendar.
 
@@ -183,7 +179,7 @@ Every call that is not a base case makes two more. Figure 4-1 shows the whole tr
 
 ![The nine calls behind fib(4). The filled ones are base cases; the dashed fib(2) is worked out twice.](art/recursion.svg)
 
-Two things make recursion work. There must be a case that answers without calling itself, here `n < 2`, and every other call must move towards it. Leave out the first and the program calls itself until it runs out of memory for the calls.
+Two things make recursion work. There must be a case that answers without calling itself, here `n < 2`, and every other call must move towards it.
 
 Here is one that is not about maths. To reverse a string, reverse everything after the first character, then put that character at the end:
 
@@ -206,11 +202,7 @@ knalp
 
 To read a function like that, do not follow every call. Check that the short case is right, then trust the inner call to do its job and check the one line around it.
 
-> **Note** Plank compiles to machine code, so `fib(35)` and its 30 million calls take a few hundredths of a second. Chapter 13 times it against four other languages.
-
-## Summary
-
-Every parameter and result has a type, and a function with a result must return on every path. Defaults and labels make calls read like sentences, tuples hand back more than one value, small functions turn a fiddly problem into easy ones, and recursion lets a function call itself. Next you will hold many values at once.
+> **Note** Plank compiles to machine code, so `fib(35)` and its 30 million calls take a few hundredths of a second. Chapter 14 times it against four other languages.
 
 > **Try it yourself**
 >

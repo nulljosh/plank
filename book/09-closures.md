@@ -1,4 +1,4 @@
-# 8. Functions as values
+# 9. Functions as values
 
 <!-- index: functions > as values -->
 
@@ -42,8 +42,6 @@ fn main() {
 PLANK!
 ```
 
-Give a closure like that a name with `let`, as here, and pass the name. Inside the brackets of a call there is room for one statement and no more.
-
 ## Closures remember
 
 <!-- index: closures; lambdas => closures -->
@@ -71,7 +69,7 @@ fn main() {
 3
 ```
 
-How can `n` still exist after `make_counter` has returned? Plank noticed that a closure uses it and put it on the heap instead of the stack. Figure 8-1 shows what `next` really holds.
+How can `n` still exist after `make_counter` has returned? Plank noticed that a closure uses it and put it on the heap instead of the stack. Figure 9-1 shows what `next` really holds.
 
 ![A closure is two words: where its code is, and an environment that points at the variables it uses. Three calls take n from 0 to 3.](art/closure.svg)
 
@@ -121,15 +119,13 @@ fn main() {
 ["linus", "ada", "grace"]
 ```
 
-`by:` gets two people and says whether the first goes before the second. Swap the `<` for a `>` and the oldest comes first. `sort` knows nothing about people or ages. It knows how to sort, you know what order means, and the closure is where the two meet.
+`by:` gets two people and says whether the first goes before the second. Swap the `<` for a `>` and the oldest comes first.
 
 ## A worked example: a password checker
 
 <!-- index: passwords, checking -->
 
-A sign-up form wants to tell people everything that is wrong with their password in one go. You could write one long function with an `if` for each rule. It would work, and it would grow by three lines every time somebody thought of a new rule.
-
-Make the rules data instead. A rule is a message and a function that says whether a password passes:
+A sign-up form wants to tell people everything that is wrong with their password in one go. You could write one long function with an `if` for each rule. Or make the rules data. A rule is a message and a function that says whether a password passes:
 
 ```plank
 struct Rule {
@@ -175,7 +171,7 @@ Plank: use at least 8 characters, add a number
 Saw4Planks: fine
 ```
 
-`at_least(8)` returns a rule whose closure remembers the 8. `has` remembers a pattern. `not_one_of` remembers a whole list. They are small factories, and `main` reads like the policy it enforces. Adding a rule is one more item in the list, and `problems` never changes.
+`at_least(8)` returns a rule whose closure remembers the 8. `has` remembers a pattern, and `not_one_of` a whole list. Adding a rule is one more item in the list, and `problems` never changes.
 
 > **Note** `passes` is a field that holds a function, not a method, so take it out with `let passes = r.passes` before you call it. `r.passes(password)` looks for a method of that name and tells you there is none.
 
@@ -214,7 +210,7 @@ The answers come back in the order of the list. Use it when each item takes real
 
 Under it is `spawn`, which starts a task: a function that runs while the rest of your program goes on. `wait()` gives what it returned. If the task failed, `wait()` fails the same way, so `try` around it works.
 
-Tasks share nothing. Each one gets a copy of every variable it uses, so two of them can never change the same list at the same moment, which is the hardest kind of bug to find in other languages. If you change an outside variable in a task, Plank stops you, because nobody would see the change. To send something while a task is still running, use a channel:
+Tasks share nothing. Each one gets a copy of every variable it uses, so two of them can never change the same list at the same moment. Changing an outside variable in a task does not compile, because nobody would see the change. To send something while a task is still running, use a channel:
 
 ```plank
 fn main() {
@@ -243,10 +239,6 @@ made 3
 ```
 
 `for order in orders` waits for each value and ends when the channel is closed and empty. Leave out `close()` and the kitchen would wait for ever; Plank sees that nobody is left to send, and says so at the line that is waiting.
-
-## Summary
-
-Functions are values you can store, pass and return. A closure is a function written in place that keeps the variables it uses, even after the function that made it has returned. Keep functions in a struct or a list and your rules become data. Closures are how you tell `sort`, `map` and friends what you want. Next you will talk to files, the shell and the web.
 
 > **Try it yourself**
 >

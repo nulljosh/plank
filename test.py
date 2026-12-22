@@ -229,6 +229,16 @@ def editor(plank):
 # what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
 # do not run in the same order twice. Then the errors
 LATE = [
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  eat(a)\n  print(a.n)\n}\n", ":14: 'a' was given away on line 13"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  for i in 0..2 {\n    eat(a)\n  }\n}\n", ":14: 'a' is given away here, and the next time round the loop it would be gone"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  if a.n > 1 {\n    eat(a)\n  }\n  print(a.n)\n}\n", ":16: 'a' was given away on line 14"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  two(a, a)\n}\n", ":13: this call gets 'a' twice, and could change one under the other"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  let xs = [a]\n}\n", ":13: F has one owner, and a [F] is not one"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  let f = fn() => a.n\n}\n", ":13: 'a' has one owner, so a closure cannot hold on to it"),
+    ("own struct F {\n  n: int\n}\n\nfn next(f: own F) -> F {\n  return F(f.n + 1)\n}\n\nfn main() {\n  let a = F(1)\n  print(a == next(a))\n}\n", ":11: 'a' is given away while the same line is still using it"),
+    ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) -> int {\n  return f.n\n}\n\nfn both<T>(f: F, x: T) {\n}\n\nfn main() {\n  let a = F(1)\n  both(a, eat(a))\n}\n", ":14: 'a' is given away while the same line is still using it"),
+    ("own struct F {\n  n: int\n}\n\nfn f(a: F) -> F {\n  return a\n}\n\nfn main() {\n}\n", ":6: 'a' is only borrowed here, so it cannot be given away; to keep it, the parameter has to say a: own F"),
+    ("own struct F {\n  n: int\n}\n\nstruct S {\n  f: F\n}\n\nfn main() {\n}\n", ":5: F has one owner, so a struct that holds one has to be an own struct too: own struct S"),
     ("fn main() {\n  let x: u8 = 256\n}\n", ":2: 256 does not fit in a u8, which holds 0 to 255"),
     ("fn main() {\n  let xs: [i8] = [1, -129]\n}\n", ":2: -129 does not fit in a i8, which holds -128 to 127"),
     ("fn main() {\n  print(u8(1) + u16(1))\n}\n", ":2: u8 + u16: types must match, use u8() or int()"),

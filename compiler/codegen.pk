@@ -16,6 +16,7 @@ struct Val {
   v: str
   ty: str
   plain: bool = false  # an int as it stands in the source, which can still be any size
+  from: str = ""  # an own value: the slot of its owner, with a dot after it when this is only a part of what that holds
 }
 
 struct Var {
@@ -33,6 +34,7 @@ struct Sig {
   binds: [str: str] = [:]
   own: str = ""
   c_name: str = ""
+  takes: [bool] = []  # which parameters are own ones, kept for good
   # an extern fn: the C function it stands for
 }
 
@@ -47,6 +49,18 @@ struct Loop {
   done: str
   tries: int
   broke: bool = false
+  depth: int = 0
+}
+
+# a variable that owns something, or has it on loan, or a value nobody has named yet. gone is the line that gave it away
+struct Owner {
+  ptr: str
+  name: str
+  ty: str
+  depth: int
+  lent: bool = false
+  temp: bool = false
+  gone: int = 0
 }
 
 # a walk over a list being written: its counter, its blocks and the item
@@ -79,6 +93,12 @@ struct Frame {
   unsafe: bool = false
   binds: [str: str] = [:]
   failed: bool = false
+  owners: [Owner] = []
+  slots_owned: [(str, str)] = []  # every slot here that can hold something of its own, and the type
+  exits: [int] = []  # the lines of code that return
+  lent: [str] = []  # what the calls being written are borrowing
+  met: [str: [str: int]] = [:]  # for each block, who is gone by the time it starts
+  given: [(str, int)] = []  # everything given away so far, for a catch
 }
 
 # what the arguments of a generic call say its type parameters are. The arguments come back already computed
@@ -383,7 +403,16 @@ fn contracted(key: str, f: Ast, bare: bool) -> Ast {
 
 # a value that is already computed, put back in the tree so match and ?. evaluate their subject once
 fn given(v: Val, line: int) -> Ast {
-  return node("Given", line, [r(v.v), s(v.ty)])
+  return node("Given", line, [r(v.v), s(v.ty), s(v.from)])
+}
+
+fn no_names() -> [str: Var] {
+  return [:]
+}
+
+# a line as its own file counts it
+fn at_line(line: int) -> int {
+  return line % stride()
 }
 
 # the built-ins that are one call into the runtime: the C function, what it takes, what it gives back. A bool comes back
@@ -426,6 +455,8 @@ struct Gen {
   jobs: [Item] = []
   fns: [str: Sig] = [:]
   structs: [str: Sig] = [:]
+  owns: [str: bool] = [:]  # the own structs
+  holds: [str: bool] = [:]
   enums: [str: Cases] = [:]
   strings: [str: str] = [:]
   globals: [str] = []
@@ -460,6 +491,16 @@ struct Gen {
   # start a block; from here on code is reachable again
   fn label(name: str) {
     self.f.code.append(name + ":")
+    if name in self.f.met {
+      let gone = self.f.met[name]
+      for o in self.f.owners {
+        o.gone = gone.get(o.ptr, o.gone)
+      }
+    }
+    if len(self.f.owners) > 0 {
+      self.f.met[name] = self.gone_now()
+      self.f.met["at " + name] = [:]
+    }
     self.f.block = name
     self.f.live = true
   }
@@ -471,10 +512,13 @@ struct Gen {
   }
 
   fn jump(to: str) {
+    self.meet(to)
     self.stop("br label %\(to)")
   }
 
   fn branch(cond: str, yes: str, no: str) {
+    self.meet(yes)
+    self.meet(no)
     self.stop("br i1 \(cond), label %\(yes), label %\(no)")
   }
 
@@ -515,6 +559,11 @@ struct Gen {
 
   # write the current function out and go back to the one before
   fn finish(old: Frame, head: str, reach: str = "internal ") {
+    for i in self.f.exits.reversed() {
+      if len(self.f.slots_owned) > 0 {
+        self.f.code.insert(i, "  call void @pk_disown(i64 \(len(self.f.slots_owned)))")
+      }
+    }
     self.f.slots.append(self.f.code.join("\n"))
     let how = if self.bare { " noimplicitfloat noredzone nounwind" } else { "" }  # a kernel may not touch the float registers
     self.out.append("define \(reach)\(head)\(how) {\nentry:\n" + self.f.slots.join("\n") + "\n}\n")
@@ -618,7 +667,7 @@ struct Gen {
   # make a value that fits want into one: box it when an optional is expected, or give nil and [] their type
   fn coerce(v: Val, want: str) -> Val {
     if v.ty == want or not is_opt(want) or v.ty == "nil" {
-      return Val(if v.ty == "nil" { "null" } else { v.v }, want)
+      return Val(if v.ty == "nil" { "null" } else { v.v }, want, from: v.from)
     }
     return self.row(want, [self.coerce(v, inside(want))])
   }
@@ -804,6 +853,9 @@ struct Gen {
     if name in scope {
       throw "\(line): '\(name)' already declared in this scope"
     }
+    if self.is_own(val.ty) {
+      return self.keep(name, val, mutable, line)
+    }
     let heap = name in self.f.captured or self.f.has_try
     let ptr = if heap { self.call_c("pk_alloc", "str", [self.num(8)]).v } else { self.slot(val.ty) }
     scope[name] = Var(ptr, val.ty, mutable)
@@ -818,6 +870,7 @@ struct Gen {
   }
 
   fn close() {
+    self.drop_from(len(self.f.scopes), true)
     self.f.scopes.pop()
   }
 
@@ -898,6 +951,236 @@ struct Gen {
     }
   }
 
+  # -- owners
+  # A value of an own struct has one owner: a variable, or a field of another own value. Giving it away (let b = a,
+  # return a, a field, a parameter that says own) leaves the variable empty, and using it after that does not compile.
+  # Everything else borrows it for the length of a call. Whoever still has it at the closing brace drops it.
+  fn is_own(ty: str) -> bool {
+    return len(self.owns) > 0 and not is_opt(ty) and ty.split("<")[0] in self.owns
+  }
+
+  # would a value of this type hold an own one without owning it, like a list of them?
+  fn holds_own(ty: str) -> str {
+    if len(self.owns) == 0 or self.is_own(ty) or ty == "" {
+      return ""
+    }
+    for name in self.owns {
+      let key = name + " in " + ty
+      if not (key in self.holds) {
+        self.holds[key] = name in ty and ty.matches("(^|[^A-Za-z0-9_.])\(name)([^A-Za-z0-9_]|$)")
+      }
+      if self.holds[key] {
+        return name
+      }
+    }
+    return ""
+  }
+
+  fn no_holding(ty: str, line: int) {
+    let name = self.holds_own(ty)
+    if name != "" {
+      throw "\(line): \(name) has one owner, and a \(ty) is not one: only a variable or a field of an own struct can hold it"
+    }
+  }
+
+  fn owner(ptr: str) -> Owner {
+    return self.f.owners.filter(fn(o) => o.ptr == ptr)[0]
+  }
+
+  fn gone_now() -> [str: int] {
+    let gone: [str: int] = [:]
+    for o in self.f.owners {
+      gone[o.ptr] = o.gone
+    }
+    return gone
+  }
+
+  # this path goes on in another block: whoever is gone here is gone there. A block that is already written is the top
+  # of a loop, and what it started with has to be there again
+  fn meet(to: str) {
+    if len(self.f.owners) == 0 {
+      return
+    }
+    let there: [str: int] = self.f.met.get(to, [:])
+    let again = ("at " + to) in self.f.met
+    for o in self.f.owners {
+      if o.gone > 0 and there.get(o.ptr, 0) == 0 {
+        if again and o.ptr in there {
+          throw "\(o.gone): '\(o.name)' is given away here, and the next time round the loop it would be gone"
+        }
+        there[o.ptr] = o.gone
+      } else if not (o.ptr in there) {
+        there[o.ptr] = 0
+      }
+    }
+    if not again {
+      self.f.met[to] = there
+    }
+  }
+
+  # a place on the stack for something owned. The runtime knows of it from the start of the function, so that a throw
+  # that jumps over this function drops what is there
+  fn own_slot(ty: str) -> str {
+    let ptr = self.slot(ty)
+    self.f.slots_owned.append((ptr, ty))
+    self.f.slots.append("  store ptr null, ptr \(ptr)\n  call void @pk_own(ptr \(ptr), ptr \(self.drop_fn(ty)))")
+    self.cfns["pk_own"] = "declare void @pk_own(ptr, ptr)"
+    self.cfns["pk_disown"] = "declare void @pk_disown(i64)"
+    return ptr
+  }
+
+  # what a call gave back belongs to nobody yet. If nobody takes it, it goes at the end of the statement
+  fn temp(v: Val) -> Val {
+    let ptr = self.own_slot(v.ty)
+    self.store(v, ptr)
+    self.f.owners.append(Owner(ptr, "this", v.ty, len(self.f.scopes), temp: true))
+    return Val(v.v, v.ty, from: ptr)
+  }
+
+  # let name = something owned. A value with no name yet gets this one, and is not moved
+  fn keep(name: str, val: Val, mutable: bool, line: int) -> str {
+    var ptr = val.from
+    if val.from != "" and not val.from.ends_with(".") and self.owner(val.from).temp {
+      let o = self.owner(val.from)
+      o.name = name
+      o.temp = false
+      o.depth = len(self.f.scopes)
+    } else {
+      let v = self.take(val, line)
+      ptr = self.own_slot(v.ty)
+      self.store(v, ptr)
+      self.f.owners.append(Owner(ptr, name, v.ty, len(self.f.scopes)))
+    }
+    self.f.scopes[-1][name] = Var(ptr, val.ty, mutable)
+    self.seen.append(Seen(line, name, val.ty))
+    return ptr
+  }
+
+  # a parameter without own, and self: someone else's, here to use and not to keep
+  fn lend(name: str, val: Val, line: int) {
+    let ptr = self.slot(val.ty)
+    self.store(val, ptr)
+    self.f.scopes[-1][name] = Var(ptr, val.ty, false)
+    self.seen.append(Seen(line, name, val.ty))
+    self.f.owners.append(Owner(ptr, name, val.ty, len(self.f.scopes), lent: true))
+  }
+
+  # move a value out of its owner
+  fn take(v: Val, line: int) -> Val {
+    let o = self.claim(v, line)
+    self.put("store ptr null, ptr \(o.ptr)")
+    return Val(v.v, v.ty)
+  }
+
+  # from here on the value counts as given away. Its slot still has it, so a throw before it has moved drops it
+  fn claim(v: Val, line: int) -> Owner {
+    if v.from == "" {
+      throw "\(line): give this \(v.ty) a name first, so it has an owner"
+    }
+    let o = self.owner(v.from.split(".")[0])
+    if v.from.ends_with(".") {
+      throw "\(line): this \(v.ty) belongs to '\(o.name)', and a part cannot be taken out of it"
+    }
+    if o.lent {
+      throw "\(line): '\(o.name)' is only borrowed here, so it cannot be given away" + (if o.name == "self" { "" } else { "; to keep it, the parameter has to say \(o.name): own \(o.ty)" })
+    }
+    if o.gone > 0 or o.ptr in self.f.lent or (o.ptr + ".") in self.f.lent {
+      throw "\(line): '\(o.name)' is given away while the same line is still using it"
+    }
+    o.gone = line
+    self.f.given.append((o.ptr, line))
+    return o
+  }
+
+  # hand a value to a call without giving it away. Two ways to the same one in a call is one too many: either could
+  # change it, or drop a part the other is looking at
+  fn borrow(v: Val, line: int, mine: [str]) {
+    if v.from == "" {
+      throw "\(line): give this \(v.ty) a name first, so it has an owner"
+    }
+    let root = v.from.split(".")[0]
+    if self.owner(root).gone > 0 {
+      throw "\(line): '\(self.owner(root).name)' is given away while the same line is still using it"
+    }
+    for m in mine {
+      if m.split(".")[0] == root {
+        throw "\(line): this call gets '\(self.owner(root).name)' twice, and could change one under the other"
+      }
+    }
+    if (root + ".") in self.f.lent {
+      throw "\(line): a part of '\(self.owner(root).name)' is in use by the call around this one"
+    }
+    mine.append(v.from)
+    self.f.lent.append(v.from)
+  }
+
+  # drop what the scopes from this depth in still own, the last one first
+  fn drop_from(depth: int, done: bool) {
+    for o in self.f.owners.reversed() {
+      if o.depth >= depth and not o.lent and self.f.live {
+        self.drop_at(o.ptr, o.ty)
+      }
+    }
+    if done {
+      while len(self.f.owners) > 0 and self.f.owners[-1].depth >= depth {
+        self.f.owners.pop()
+      }
+    }
+  }
+
+  fn drop_at(ptr: str, ty: str) {
+    self.cfns["pk_drop"] = "declare void @pk_drop(ptr, ptr)"
+    self.put("call void @pk_drop(ptr \(ptr), ptr \(self.drop_fn(ty)))")
+  }
+
+  # what nobody took goes at the end of the statement that made it
+  fn drop_temps() {
+    let depth = len(self.f.scopes)
+    if len(self.f.owners.filter(fn(o) => o.temp and o.depth >= depth)) == 0 {
+      return
+    }
+    let stay: [Owner] = []
+    for o in self.f.owners.reversed() {
+      if o.temp and o.depth >= depth {
+        if self.f.live {
+          self.drop_at(o.ptr, o.ty)
+        }
+      } else {
+        stay.append(o)
+      }
+    }
+    self.f.owners = stay.reversed()
+  }
+
+  # just before a return: everything here goes, and the runtime forgets the slots
+  fn leave_all() {
+    self.drop_from(0, false)
+    self.f.exits.append(len(self.f.code))
+  }
+
+  # how a type ends: its own drop(), then what it owns, then the memory
+  fn drop_fn(ty: str) -> str {
+    let name = "@\"drop.\(ty)\""
+    if name in self.made {
+      return name
+    }
+    self.made[name] = true
+    let out = ["define internal void \(name)(ptr %p) {\nentry:"]
+    if "\(ty).drop" in self.fns {
+      out.append("  call void @\"pk.\(ty).drop\"(ptr %p)")
+    }
+    for i, t in self.structs[ty].types {
+      if self.is_own(t) {
+        self.cfns["pk_drop"] = "declare void @pk_drop(ptr, ptr)"
+        out.append("  %f\(i) = getelementptr i8, ptr %p, i64 \(8 * i)\n  call void @pk_drop(ptr %f\(i), ptr \(self.drop_fn(t)))")
+      }
+    }
+    self.cfns["pk_free"] = "declare void @pk_free(ptr)"
+    out.append("  call void @pk_free(ptr %p)\n  ret void\n}\n")
+    self.out.append(out.join("\n"))
+    return name
+  }
+
   fn pretend(name: str, ty: str, mutable: bool) {
     let scope = self.f.scopes[-1]
     if not (name in scope) {
@@ -949,6 +1232,9 @@ struct Gen {
         continue
       }
       items.append(t)
+      if t.a.kind == "Struct" and t.a.kids[5].text == "true" {
+        self.owns[t.key] = true
+      }
       if len(tparams_of(t.a)) > 0 {
         self.generics[t.key] = t
       } else if t.a.kind == "Struct" {
@@ -1197,6 +1483,7 @@ struct Gen {
     if ty in self.traits {
       throw "\(line): \(ty) is a trait, not a type; to take anything that has it, write <T: \(ty)> and use T"
     }
+    self.no_holding(ty, line)
     if is_opt(ty) {
       self.known(inside(ty), line)
       return
@@ -1274,6 +1561,14 @@ struct Gen {
       mine.names = sg.names
       mine.types = sg.types
       mine.binds = sg.binds
+      for i, ty in sg.types {
+        if self.is_own(ty) and not self.is_own(t.key) {
+          throw "\(t.a.line): \(ty) has one owner, so a struct that holds one has to be an own struct too: own struct \(t.key)"
+        }
+        if ty == t.key and self.is_own(ty) {
+          throw "\(t.a.line): a \(ty) cannot hold a \(ty), there would be no end to it"
+        }
+      }
     } else {
       let e = self.enums[t.key]
       for c in t.a.kids[1].kids {
@@ -1283,6 +1578,11 @@ struct Gen {
         }
         e.names.append(name)
         e.sigs.append(self.sig(c.kids[1], "", table([]), t.a.line, t.binds))
+        for ty in e.sigs[-1].types {
+          if self.is_own(ty) {
+            throw "\(t.a.line): \(ty) has one owner, and an enum is not one: only a variable or a field of an own struct can hold it"
+          }
+        }
       }
     }
     for m in t.a.kids[if t.a.kind == "Struct" { 3 } else { 2 }].kids {
@@ -1313,13 +1613,19 @@ struct Gen {
   fn sig(pairs: Ast, ret: str, defaults: Ast, line: int, binds: [str: str]) -> Sig {
     let names = none()
     let types = none()
+    let takes: [bool] = []
     for p in pairs.kids {
-      let ty = swap_names(p.kids[1].text, binds)
+      let owned = p.kids[1].text.starts_with("own ")
+      let ty = swap_names(if owned { p.kids[1].text[4..] } else { p.kids[1].text }, binds)
       self.known(ty, line)
+      if owned and not self.is_own(ty) {
+        throw "\(line): \(p.kids[0].text): own \(ty) needs an own struct, and \(ty) is not one"
+      }
+      takes.append(owned)
       names.append(p.kids[0].text)
       types.append(ty)
     }
-    return Sig(names, types, ret, defaults, binds)
+    return Sig(names, types, ret, defaults, binds, takes: takes)
   }
 
   # a function's signature, known before any body so order in the file never matters
@@ -1331,6 +1637,9 @@ struct Gen {
     }
     if key in ["print", "len", "input", "assert"] or key in plain_types() or key in self.structs or key in self.enums {
       throw "\(f.line): '\(key)' is a built-in or a struct, pick another name"
+    }
+    if self.is_own(t.own) and f.kids[0].text == "drop" and (len(f.kids[1].kids) > 0 or f.kids[2].text != "void" or len(tparams_of(f)) > 0) {
+      throw "\(f.line): drop() runs by itself, so it takes nothing and returns nothing"
     }
     if len(tparams_of(f)) > 0 {
       self.generics[key] = t
@@ -1372,17 +1681,30 @@ struct Gen {
     let params = none()
     if sg.own != "" {
       params.append("\(ll(sg.own)) %self")
-      self.declare("self", Val("%self", sg.own), false, f.line)
+      if self.is_own(sg.own) {
+        self.lend("self", Val("%self", sg.own), f.line)
+      } else {
+        self.declare("self", Val("%self", sg.own), false, f.line)
+      }
     }
     for i, p in sg.names {
       params.append("\(ll(sg.types[i])) %a\(i)")
-      self.declare(p, Val("%a\(i)", sg.types[i]), false, f.line)
+      if self.is_own(sg.types[i]) and len(promises(f).filter(fn(t) => t.kids[0].text == "ensures")) > 0 {
+        throw "\(f.line): an ensures looks at things after the function is done with them, so it cannot go with '\(p)', an own struct"
+      }
+      if self.is_own(sg.types[i]) and not sg.takes[i] {
+        self.lend(p, Val("%a\(i)", sg.types[i]), f.line)
+      } else {
+        let v = Val("%a\(i)", sg.types[i])
+        self.declare(p, if self.is_own(v.ty) { self.temp(v) } else { v }, false, f.line)
+      }
     }
     self.stmts(body.kids)
     if self.f.live {
       if sg.ret != "void" and not self.f.failed {
         throw "\(f.line): function '\(f.kids[0].text)' can reach its end without returning"
       }
+      self.leave_all()
       self.stop("ret void")
     }
     self.finish(old, "\(ll(sg.ret)) @\"pk.\(t.key)\"(" + params.join(", ") + ")")
@@ -1430,6 +1752,7 @@ struct Gen {
   fn bind_args(line: int, args: [Ast], labels: [Ast], names: [str], types: [str], tparams: [str], what: str) -> Bound {
     let b = Bound(labels: labels)
     let wants = none()
+    let lent = len(self.f.lent)
     for i, arg in args {
       let at = if labels[i].kind == "s" { names.index_of(labels[i].text) ?? -1 } else if i < len(names) { i } else { -1 }
       wants.append(if at < 0 { "" } else { types[at] })
@@ -1438,6 +1761,7 @@ struct Gen {
         continue
       }
       let v = self.expr(arg)
+      self.f.lent.append(v.from)
       if wants[i] != "" {
         self.unify(wants[i], v.ty, tparams, b.binds, line, what)
       }
@@ -1458,6 +1782,7 @@ struct Gen {
       b.args[i] = given(v, arg.line)
     }
     b.missing = tparams.filter(fn(t) => not (t in b.binds))
+    self.f.lent = self.f.lent[..lent]
     return b
   }
 
@@ -1471,7 +1796,7 @@ struct Gen {
     let types = none()
     for p in g.a.kids[1].kids {
       names.append(p.kids[0].text)
-      types.append(swap_names(p.kids[1].text, g.binds))
+      types.append(swap_names(if p.kids[1].text.starts_with("own ") { p.kids[1].text[4..] } else { p.kids[1].text }, g.binds))
     }
     let tparams = tparams_of(g.a)
     let b = self.bind_args(line, args, labels, names, types, tparams, what)
@@ -1490,7 +1815,7 @@ struct Gen {
       self.sign(Item(node("Fn", g.a.line, f), key, binds, g.own))
     }
     let vals = on
-    for v in self.arrange(line, b.args, b.labels, what, self.fns[key], "parameter") {
+    for v in self.arrange(line, b.args, b.labels, what, self.fns[key], "parameter", if len(on) > 0 { on[0] } else { Val("", "") }) {
       vals.append(v)
     }
     return self.call_fn(key, vals)
@@ -1502,7 +1827,7 @@ struct Gen {
     let types = none()
     for p in g.a.kids[1].kids {
       names.append(p.kids[0].text)
-      types.append(swap_names(p.kids[1].text, g.binds))
+      types.append(swap_names(if p.kids[1].text.starts_with("own ") { p.kids[1].text[4..] } else { p.kids[1].text }, g.binds))
     }
     let tparams = tparams_of(g.a)
     let b = self.bind_args(line, args, labels, names, types, tparams, g.key)
@@ -1563,7 +1888,9 @@ struct Gen {
     self.branch(self.op("icmp eq i64 \(self.load(v.v, "int").v), 1"), bad, fine)
     self.label(bad)
     let err = self.row(ret, [self.num(1), self.load(self.word(v.v, 1), "str")])
+    self.drop_from(0, false)
     self.leave(self.f.tries)
+    self.f.exits.append(len(self.f.code))
     self.stop("ret ptr \(err.v)")
     self.label(fine)
     return self.load(self.word(v.v, 1), parts[1])
@@ -1604,8 +1931,10 @@ struct Gen {
     let scopes = len(f.scopes)
     let loops = len(f.loops)
     let tries = f.tries
+    let lent = len(f.lent)
     try {
       self.compile(x)
+      self.drop_temps()
     } catch err {
       self.wrong(err)
       self.f = f
@@ -1616,6 +1945,7 @@ struct Gen {
         f.loops.pop()
       }
       f.tries = tries
+      f.lent = f.lent[..lent]
       f.failed = true
       self.carry_on(x)
       f.live = true
@@ -1650,11 +1980,13 @@ struct Gen {
       "Break" {
         let l = self.loop(x)
         l.broke = true
+        self.drop_from(l.depth + 1, false)
         self.leave(self.f.tries - l.tries)
         self.jump(l.done)
       }
       "Continue" {
         let l = self.loop(x)
+        self.drop_from(l.depth + 1, false)
         self.leave(self.f.tries - l.tries)
         self.jump(l.next)
       }
@@ -1748,6 +2080,15 @@ struct Gen {
     if not fits(v.ty, place.ty) {
       throw "\(x.line): cannot assign \(v.ty) to \(what) which holds \(place.ty)"
     }
+    if self.is_own(place.ty) {  # the old one goes, and only then does the new one move in
+      let new = self.take(v, x.line)
+      self.drop_at(place.v, place.ty)
+      self.store(new, place.v)
+      if target.kind == "Name" {
+        self.owner(place.v).gone = 0
+      }
+      return
+    }
     self.store(self.coerce(v, place.ty), place.v)
   }
 
@@ -1766,7 +2107,9 @@ struct Gen {
         }
         throw "\(x.line): this call returns nothing, it cannot be used as a value"
       }
+      self.drop_from(0, false)
       self.leave(self.f.tries)
+      self.f.exits.append(len(self.f.code))
       self.stop("ret void")
       return
     }
@@ -1776,8 +2119,10 @@ struct Gen {
     if not fits(v.ty, self.f.ret) {
       throw "\(x.line): returning \(v.ty) from a function that returns \(self.f.ret)"
     }
-    let out = self.coerce(v, self.f.ret)
+    let out = self.coerce(if self.is_own(v.ty) { self.take(v, x.line) } else { v }, self.f.ret)
+    self.drop_from(0, false)
     self.leave(self.f.tries)
+    self.f.exits.append(len(self.f.code))
     self.stop("ret \(ll(out.ty)) \(out.v)")
   }
 
@@ -1921,7 +2266,7 @@ struct Gen {
 
   # the inside of a loop, then a jump to wherever the next round starts
   fn round(body: Ast, next: str, done: str) -> bool {
-    let l = Loop(next, done, self.f.tries)
+    let l = Loop(next, done, self.f.tries, depth: len(self.f.scopes))
     self.f.loops.append(l)
     self.stmts(body.kids)
     self.f.loops.pop()
@@ -1940,7 +2285,10 @@ struct Gen {
     self.jump(top)
     self.label(top)
     self.kept(x.kids[2])
-    self.branch(self.cond(x.kids[0]), body, done)
+    self.open()
+    let on = self.cond(x.kids[0])
+    self.close()
+    self.branch(on, body, done)
     self.label(body)
     self.shrinks(x.kids[2], last)
     let broke = self.round(x.kids[1], top, done)
@@ -2000,7 +2348,9 @@ struct Gen {
     let done = self.fresh("endwhile")
     self.jump(top)
     self.label(top)
+    self.open()
     let v = self.expr(x.kids[1])
+    self.close()
     if not is_opt(v.ty) {
       throw "\(x.line): while let unwraps an optional each time round, \(v.ty) is never nil"
     }
@@ -2110,6 +2460,8 @@ struct Gen {
     let back = self.op("call i32 @_setjmp(ptr \(jb.v)) returns_twice")
     self.branch(self.op("icmp eq i32 \(back), 0"), body, caught)
     self.label(body)
+    let given = len(self.f.given)
+    let slots = len(self.f.slots_owned)
     self.f.tries += 1
     self.stmts(x.kids[0].kids)
     self.f.tries -= 1
@@ -2118,9 +2470,17 @@ struct Gen {
       self.leave(1)
       self.jump(done)
     }
+    for i in given..len(self.f.given) {  # the throw may have come after any of these
+      if caught in self.f.met {
+        self.f.met[caught][self.f.given[i].0] = self.f.given[i].1
+      }
+    }
     self.label(caught)
     self.open()
     self.declare(x.kids[1].text, self.call_c("pk_caught", "str", []), false, x.line)
+    for held in self.f.slots_owned[slots..].reversed() {  # what the try still had; the calls under it are cleaned up
+      self.drop_at(held.0, held.1)
+    }
     let b = self.arm(x.kids[2].kids, done)
     self.close()
     self.merge(done, a or b)
@@ -2142,13 +2502,28 @@ struct Gen {
 
   # an expression that may return nothing, like a call on its own line
   fn any(e: Ast, hint: str) -> Val {
+    let v = self.value(e, hint)
+    if len(self.owns) == 0 {
+      return v
+    }
+    self.no_holding(v.ty, e.line)
+    if v.from == "" and self.is_own(v.ty) {
+      if not (e.kind in ["Call", "Method"]) {
+        throw "\(e.line): this can be one \(v.ty) or another, and an owner has to be known: use an if or match around the whole statement"
+      }
+      return self.temp(v)
+    }
+    return v
+  }
+
+  fn value(e: Ast, hint: str) -> Val {
     let k = e.kids
     match e.kind {
       "Num" { return Val(if k[1].text == "float" { float_text(k[0].text) } else { decimal(k[0].text) }, k[1].text, k[1].text == "int") }
       "Str" { return self.text(if let cut = k[0].text.find(nul()) { k[0].text[..cut] } else { k[0].text }) }
       "Bool" { return Val(k[0].text, "bool") }
       "Nil" { return Val("null", "nil") }
-      "Given" { return Val(k[0].text, k[1].text) }
+      "Given" { return Val(k[0].text, k[1].text, from: k[2].text) }
       "Interp" { return self.interp(e) }
       "Name" {
         let name = self.real(k[0].text)
@@ -2156,6 +2531,13 @@ struct Gen {
           return self.fn_value(name, e.line)
         }
         let slot = self.lookup(k[0].text, e.line)
+        if self.is_own(slot.ty) {
+          let o = self.owner(slot.ptr)
+          if o.gone > 0 {
+            throw "\(e.line): '\(o.name)' was given away on line \(at_line(o.gone))"
+          }
+          return Val(self.load(slot.ptr, slot.ty).v, slot.ty, from: slot.ptr)
+        }
         return self.load(slot.ptr, slot.ty)
       }
       "Unary" { return self.unary(e) }
@@ -2185,7 +2567,7 @@ struct Gen {
           throw "\(e.line): module \(k[0].kids[0].text) has no function called \(k[1].text)"
         }
         let place = self.field_ptr(e)
-        return self.load(place.v, place.ty)
+        return Val(self.load(place.v, place.ty).v, place.ty, from: place.from)
       }
       "OptChain" { return self.opt_chain(e) }
       "Lambda" { return self.lambda(e, hint) }
@@ -2245,7 +2627,10 @@ struct Gen {
       return self.coalesce(e)
     }
     var a = self.expr(e.kids[1])
+    let lent = len(self.f.lent)
+    self.f.lent.append(a.from)
     var b = self.expr(e.kids[2])
+    self.f.lent = self.f.lent[..lent]
     a = self.adapt(a, b.ty, e.line)
     b = self.adapt(b, a.ty, e.line)
     if op == "in" {
@@ -2788,7 +3173,7 @@ struct Gen {
     if i == nil {
       throw "\(e.line): \(obj.ty) has no field '\(name)', it has \(sg.names.join(", "))"
     }
-    return Val(self.word(obj.v, i!), sg.types[i!])
+    return Val(self.word(obj.v, i!), sg.types[i!], from: if self.is_own(sg.types[i!]) { obj.from.split(".")[0] + "." } else { "" })
   }
 
   # p?.x or p?.m(): the field or call on the value inside, or nil when there is none
@@ -2845,6 +3230,11 @@ struct Gen {
       ret = wants[-1]
     }
     let free = free_names(e).filter(fn(n) => self.in_scope(n) != nil)
+    for n in free {
+      if self.is_own(self.in_scope(n)!.ty) {
+        throw "\(e.line): '\(n)' has one owner, so a closure cannot hold on to it (a match used as a value is one too); give the closure what it needs from it"
+      }
+    }
     let env = if len(free) == 0 { Val("null", "str") } else { self.call_c("pk_alloc", "str", [self.num(8 * len(free))]) }
     let outer: [str: Var] = [:]
     for i, n in free {
@@ -2879,6 +3269,7 @@ struct Gen {
       if ret != "void" and not self.f.failed {
         throw "\(e.line): this fn returns \(ret) but can reach its end without returning"
       }
+      self.leave_all()
       self.stop("ret void")
     }
     self.finish(old, "\(ll(ret)) \(code)(" + params.join(", ") + ")")
@@ -3078,7 +3469,13 @@ struct Gen {
   }
 
   # positional and labeled arguments in the order of the parameters, with the defaults filled in
-  fn arrange(line: int, args: [Ast], labels: [Ast], what: str, sg: Sig, noun: str) -> [Val] {
+  fn arrange(line: int, args: [Ast], labels: [Ast], what: str, sg: Sig, noun: str, on: Val = Val("", "")) -> [Val] {
+    let lent = len(self.f.lent)
+    let mine = none()
+    let moving: [Owner] = []  # they leave their slots together, once nothing here can throw any more
+    if self.is_own(on.ty) {
+      self.borrow(on, line, mine)
+    }
     let filled: [str: Val] = [:]
     let total = len(sg.names)
     for i, arg in args {
@@ -3094,17 +3491,35 @@ struct Gen {
       if name in filled {
         throw "\(line): \(what) got '\(name)' twice"
       }
-      filled[name] = self.hinted(arg, sg.types[at!])
+      let v = self.hinted(arg, sg.types[at!])
+      filled[name] = if self.is_own(v.ty) and v.ty == sg.types[at!] { self.pass(v, line, noun == "field" or sg.takes[at!], mine, moving) } else { v }
     }
     let out: [Val] = []
     for i, name in sg.names {
-      let v = if name in filled { filled[name] } else { self.default_for(line, what, sg, name, sg.types[i]) }
+      var v = if name in filled { filled[name] } else { self.default_for(line, what, sg, name, sg.types[i]) }
+      if not (name in filled) and self.is_own(v.ty) {
+        v = self.pass(v, line, noun == "field" or sg.takes[i], mine, moving)
+      }
       if not fits(v.ty, sg.types[i]) {
         throw "\(line): \(what) '\(name)' should be \(sg.types[i]), got \(v.ty)"
       }
       out.append(self.coerce(v, sg.types[i]))
     }
+    for o in moving {
+      self.put("store ptr null, ptr \(o.ptr)")
+    }
+    self.f.lent = self.f.lent[..lent]
     return out
+  }
+
+  # an own value on its way into a call: for good, or for as long as the call takes
+  fn pass(v: Val, line: int, keeps: bool, mine: [str], moving: [Owner]) -> Val {
+    if keeps {
+      moving.append(self.claim(v, line))
+      return Val(v.v, v.ty)
+    }
+    self.borrow(v, line, mine)
+    return v
   }
 
   # a default cannot see the caller's variables, and its names mean what they mean where it was written
@@ -3115,9 +3530,8 @@ struct Gen {
       if d[i].text == name {
         let scopes = self.f.scopes
         let binds = self.f.binds
-        self.f.scopes = []
+        self.f.scopes = scopes.map(fn(s) => no_names())
         self.f.binds = sg.binds
-        self.open()
         let v = self.hinted(d[i + 1], ty)
         self.f.scopes = scopes
         self.f.binds = binds
@@ -3153,8 +3567,11 @@ struct Gen {
         throw "\(e.line): \(on.ty) has no method \(name)()"
       }
       let sg = self.fns[key]
+      if name == "drop" and self.is_own(on.ty) {
+        throw "\(e.line): drop() runs by itself, when the owner of this \(on.ty) is done"
+      }
       let vals = [on]
-      for v in self.arrange(e.line, args, labels, name + "()", sg, "parameter") {
+      for v in self.arrange(e.line, args, labels, name + "()", sg, "parameter", on) {
         vals.append(v)
       }
       return self.call_fn(key, vals)

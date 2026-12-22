@@ -106,7 +106,7 @@ struct Fmt {
       return
     }
     let is_struct = it.kind == "Struct"
-    let word = if is_struct { "struct" } else { "enum" }
+    let word = if not is_struct { "enum" } else if k[5].text == "true" { "own struct" } else { "struct" }
     let loose = it.kind in ["Trait", "Impl"]  # their first method sits under the name, and signatures stay together
     var head = "\(word) \(k[0].text)\(self.tparams(if is_struct { k[4] } else { k[3] })) {"
     if loose {

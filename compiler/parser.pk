@@ -197,7 +197,7 @@ struct Parser {
         depth += 1
       } else if kind == "}" {
         depth = max(depth - 1, 0)
-      } else if kind == "nl" and depth == 0 and (self.toks[at].kind in ["fn", "struct", "enum", "import", "extern"] or self.toks[at].text in ["tool", "trait", "impl"]) {
+      } else if kind == "nl" and depth == 0 and (self.toks[at].kind in ["fn", "struct", "enum", "import", "extern"] or self.toks[at].text in ["tool", "trait", "impl", "own"]) {
         return at
       }
     }
@@ -230,7 +230,11 @@ struct Parser {
       return self.fn_(false, true, doc)
     }
     if self.sees("struct") {
-      return self.struct_()
+      return self.struct_(false)
+    }
+    if self.sees("name") and self.tok().text == "own" and self.toks[self.i + 1].kind == "struct" {
+      self.take()
+      return self.struct_(true)
     }
     if self.sees("enum") {
       return self.enum_()
@@ -406,7 +410,8 @@ struct Parser {
     return pair(s(case), seq(names))
   }
 
-  fn struct_() -> Ast {
+  # own struct: every value of it has one owner, and is freed when that goes
+  fn struct_(owned: bool) -> Ast {
     let line = self.expect("struct").line
     let name = self.type_name()
     let tparams = self.type_params()
@@ -435,7 +440,7 @@ struct Parser {
       self.skip_nl()
     }
     let end = self.expect("}").line
-    return upto(node("Struct", line, [s(name), seq(fields), table(defaults), seq(methods), tparams]), end)
+    return upto(node("Struct", line, [s(name), seq(fields), table(defaults), seq(methods), tparams, flag(owned)]), end)
   }
 
   fn fn_(is_extern: bool, tool: bool, doc: str) -> Ast {
@@ -448,7 +453,12 @@ struct Parser {
     while not self.sees(")") {
       let pname = self.expect("name").text
       self.expect(":")
-      params.append(pair(s(pname), s(self.type_())))
+      var given = ""
+      if self.sees("name") and self.tok().text == "own" and self.toks[self.i + 1].kind == "name" {
+        self.take()
+        given = "own "  # the function takes it for good, instead of borrowing it
+      }
+      params.append(pair(s(pname), s(given + self.type_())))
       if self.sees("=") {
         self.take()
         defaults.append(s(pname))

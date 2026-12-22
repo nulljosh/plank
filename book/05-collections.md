@@ -67,7 +67,7 @@ fn main() {
 [2, 4, 6] [4, 16, 36] 56
 ```
 
-`fn(x) => x % 2 == 0` is a function written in place. Chapter 8 covers them properly; for now, read `=>` as "gives".
+`fn(x) => x % 2 == 0` is a function written in place. Chapter 9 covers them properly; for now, read `=>` as "gives".
 
 ## Dicts
 
@@ -102,7 +102,7 @@ Reading a key that is not there stops the program and names the key. When a key 
 
 <!-- index: dicts > counting with -->
 
-Lists and dicts together cover a surprising amount of everyday work. This counts words and prints the most common:
+This counts words and prints the most common:
 
 ```plank
 fn main() {
@@ -143,10 +143,6 @@ fn main() {
 ```output
 4 true ["a", "b", "c", "d"]
 ```
-
-## Summary
-
-Lists keep values in order, dicts map keys to values and remember their order, and sets hold each value once. `map`, `filter` and `reduce` work on every item, and `sort(by:)` sorts by anything. Collections are shared, not copied. Next you will make types of your own.
 
 > **Try it yourself**
 >
