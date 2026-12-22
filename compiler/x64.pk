@@ -20,9 +20,10 @@ struct X64 {
   out: [int] = []
   holes: [Hole] = []
   starts: [str: int] = [:]  # each function's place
-  slots: [str: int] = [:]  # each value's place: below 0 it is from rbp, and else a register
+  slots: [str: int] = [:]  # each value's place: below 0 it is from rbp, and else a register, where 16 is xmm0
   room: [str: bool] = [:]  # an alloca: its slot is the memory
   vars: [str: bool] = [:]  # an alloca that is a register
+  same: [str: bool] = [:]  # a load from one of those that needs no copy: nothing is stored there while it is in use
   spare: [int] = []
   frame: int = 0
   acc: str = ""  # what rax holds
@@ -32,6 +33,9 @@ struct X64 {
   saved: [(int, int)] = []  # registers that belong to the caller, and where they are kept
   quick: [int] = []  # free registers that a call would lose
   calm: [str: bool] = [:]  # values that no call comes in the way of
+  real: [str: bool] = [:]  # the doubles
+  quick_real: [int] = []  # and free registers for them
+  in_xmm: bool = false  # what a line made is in xmm0, not rax
   at: [str: int] = [:]  # blocks
   jumps: [(int, str)] = []
   phis: [str: [[str]]] = [:]  # the phis each block starts with
@@ -55,6 +59,11 @@ struct X64 {
       self.out.append(rex)
     }
     self.put(op)
+    self.near(reg, off)
+  }
+
+  # the end of an instruction on a register and a place in the frame
+  fn near(reg: int, off: int) {
     if off >= -128 and off < 128 {
       self.out.append(69 + reg % 8 * 8)
       little(self.out, off, 1)
@@ -67,6 +76,47 @@ struct X64 {
   # registers to registers, by their numbers
   fn move(to: int, from: int) {
     self.put([72 + (if to > 7 { 4 } else { 0 }) + (if from > 7 { 1 } else { 0 }), 139, 192 + to % 8 * 8 + from % 8])
+  }
+
+  # a double, between an xmm register and wherever its value is: 16 to load it, 17 to store it, 88 to add it, and so on
+  fn real_op(prefix: int, op: int, reg: int, v: str) {
+    if (v.starts_with("%") and self.slots[v] >= 0 and self.slots[v] < 16) or not v.starts_with("%") or v == self.acc {
+      self.into(1, "double", v)
+      if op == 16 {
+        self.put([102, 72 + (if reg > 7 { 4 } else { 0 }), 15, 110, 193 + reg % 8 * 8])
+        return
+      }
+      self.put([102, 76, 15, 110, 249])  # by way of xmm15
+      self.put([prefix, 65, 15, op, 199 + reg % 8 * 8])
+      return
+    }
+    let at = self.slots[v]
+    self.out.append(if at >= 0 and op == 16 { 102 } else { prefix })
+    let rex = 64 + (if reg > 7 { 4 } else { 0 }) + (if at > 23 { 1 } else { 0 })
+    if rex > 64 {
+      self.out.append(rex)
+    }
+    self.out.append(15)
+    if at >= 0 {
+      self.put([if op == 16 { 40 } else { op }, 192 + reg % 8 * 8 + at % 8])
+    } else {
+      self.out.append(op)
+      self.near(reg, at)
+    }
+  }
+
+  # xmm0 to a value's place
+  fn fill_real(name: str) {
+    let to = self.slots[name]
+    if to < 0 {
+      self.real_op(242, 17, 0, name)
+    } else if to < 16 {
+      self.from_xmm(0)
+      self.move(to, 0)
+      self.acc = ""
+    } else {
+      self.put([102, 64 + (if to > 23 { 4 } else { 0 }), 15, 40, 192 + to % 8 * 8])
+    }
   }
 
   # a register and the memory another one points at
@@ -103,13 +153,17 @@ struct X64 {
     let to = self.slots[name]
     if to < 0 {
       self.framed([137], 0, to)
+    } else if to > 15 {
+      self.put([102, 72 + (if to > 23 { 4 } else { 0 }), 15, 110, 192 + to % 8 * 8])
     } else {
       self.move(to, 0)
     }
   }
 
   fn slot(name: str) {
-    if name in self.calm and len(self.quick) > 0 {
+    if name in self.calm and name in self.real and len(self.quick_real) > 0 {
+      self.slots[name] = self.quick_real.pop()
+    } else if name in self.calm and not (name in self.real) and len(self.quick) > 0 {
       self.slots[name] = self.quick.pop()
     } else if len(self.spare) > 0 {
       self.slots[name] = self.spare.pop()
@@ -140,6 +194,8 @@ struct X64 {
     if v.starts_with("%") {
       if v in self.room or self.slots[v] < 0 {
         self.framed([if v in self.room { 141 } else { 139 }], reg, self.slots[v])
+      } else if self.slots[v] > 15 {
+        self.put([102, 72 + (if self.slots[v] > 23 { 4 } else { 0 }) + (if reg > 7 { 1 } else { 0 }), 15, 126, 192 + self.slots[v] % 8 * 8 + reg % 8])
       } else {
         self.move(reg, self.slots[v])
       }
@@ -179,6 +235,11 @@ struct X64 {
 
   # rax is the value with this name
   fn keep(name: str) {
+    if self.in_xmm {
+      self.in_xmm = false
+      self.fill_real(name)
+      return
+    }
     if name in self.brief {
       self.owed = name
     } else {
@@ -258,6 +319,7 @@ struct X64 {
     self.slots = [:]
     self.room = [:]
     self.vars = [:]
+    self.same = [:]
     self.spare = []
     self.frame = 0
     self.at = [:]
@@ -268,6 +330,9 @@ struct X64 {
     self.brief = [:]
     self.saved = []
     self.quick = [11, 10, 9, 8, 7, 6]
+    self.quick_real = [23, 22, 21, 20, 19, 18]
+    self.real = [:]
+    self.in_xmm = false
     self.calm = [:]
     self.flags = -1
     while len(self.out) % 16 != 0 {
@@ -310,6 +375,8 @@ struct X64 {
       for name in lasts[(i, j)] {
         if self.slots[name] < 0 {
           self.spare.append(self.slots[name])
+        } else if self.slots[name] > 15 {
+          self.quick_real.append(self.slots[name])
         } else {
           self.quick.append(self.slots[name])
         }
@@ -328,6 +395,7 @@ struct X64 {
     let wide: [str: bool] = [:]
     let fixed: [str: bool] = [:]  # an alloca whose address goes somewhere
     var jumps = false
+    var leaf = true
     let order: [str: int] = [:]
     for i, spot in f.spots {
       order["%" + spot.name] = i
@@ -348,6 +416,9 @@ struct X64 {
           if w[2] == "alloca" {
             self.room[w[0]] = true
           }
+          if (w[3] == "double" and not (w[2] in ["fcmp", "fptosi", "bitcast", "getelementptr"])) or w[-1] == "double" or (w[2] == "select" and w[5] == "double") {
+            self.real[w[0]] = true
+          }
           if w[2] == "phi" {
             wide[w[0]] = true
             if not (spot.name in self.phis) {
@@ -357,9 +428,13 @@ struct X64 {
           }
         }
         jumps = jumps or "@_setjmp" in w
+        leaf = leaf and not ("call" in w) and not ("frem" in w)
       }
     }
-    for name in f.params {
+    for i, name in f.params {
+      if f.sig[i] == "d" {
+        self.real[name] = true
+      }
       home[name] = -1
       wide[name] = true
     }
@@ -382,15 +457,22 @@ struct X64 {
     if not jumps {
       let best = uses.keys().filter(fn(name) => (name in wide or name in self.room) and not (name in fixed) and uses[name] > 2)
       best.sort(by: fn(a, b) => uses[a] > uses[b])
-      for i, reg in [3, 12, 13, 14, 15] {
-        if i < len(best) {
+      let whole = [15, 14, 13, 12, 3]
+      let reals = if leaf { [24, 25, 26, 27, 28, 29, 30] } else { none_int() }
+      for name in best {
+        let mine = if name in self.real and leaf { reals } else { whole }
+        if len(mine) == 0 {
+          continue
+        }
+        let reg = mine.pop()
+        self.slots[name] = reg
+        if reg < 16 {
           self.frame += 8
           self.saved.append((reg, -self.frame))
-          self.slots[best[i]] = reg
-          if best[i] in self.room {
-            self.room.remove(best[i])
-            self.vars[best[i]] = true
-          }
+        }
+        if name in self.room {
+          self.room.remove(name)
+          self.vars[name] = true
         }
       }
     }
@@ -404,11 +486,24 @@ struct X64 {
       } else if name in last {
         let from = born[name]
         let to = last[name]
+        let made = f.spots[i].lines[from]
+        if made[2] == "load" and made[5] in self.vars {
+          var steady = true
+          for k in from + 1..to {
+            let w = f.spots[i].lines[k]
+            steady = steady and not (w[0] == "store" and w[4] == made[5])
+          }
+          if steady {
+            self.same[name] = true
+            self.slots[name] = self.slots[made[5]]
+            continue
+          }
+        }
         if not ((i, to) in lasts) {
           lasts[(i, to)] = []
         }
         lasts[(i, to)].append(name)
-        if to == from + 1 and uses[name] == deep[i] {
+        if to == from + 1 and uses[name] == deep[i] and not (name in self.real) {
           self.brief[name] = true
         }
         var calls = false
@@ -430,8 +525,14 @@ struct X64 {
     var over = 16
     for i, name in f.params {
       if f.sig[i] == "d" and real < 8 {
-        self.from_xmm(real)
-        self.fill(name)
+        if self.slots[name] < 0 {
+          self.real_op(242, 17, real, name)
+        } else if self.slots[name] > 15 {
+          self.put([102, 68, 15, 40, 192 + self.slots[name] % 8 * 8 + real])
+        } else {
+          self.from_xmm(real)
+          self.fill(name)
+        }
         real += 1
       } else if f.sig[i] != "d" and whole < 6 {
         let from = [7, 6, 2, 1, 8, 9][whole]
@@ -488,9 +589,10 @@ struct X64 {
       }
       "ret" {
         if len(w) > 2 {
-          self.into(0, w[1], w[2])
           if w[1] == "double" {
-            self.to_xmm(0)
+            self.real_op(242, 16, 0, w[2])
+          } else {
+            self.into(0, w[1], w[2])
           }
         }
         for keep in self.saved {
@@ -500,13 +602,18 @@ struct X64 {
       }
       "unreachable" { self.put([15, 11]) }
       "store" {
+        if w[1] == "double" and (w[4] in self.vars or w[4] in self.room) {
+          self.real_op(242, 16, 0, w[2])
+          self.fill_real(w[4])
+          return
+        }
         self.into(0, w[1], w[2])
         let op = match w[1] { "i1", "i8" { [136] } else { [137] } }
         let full = w[1] in ["i64", "ptr", "double"]
         if w[4] in self.room {
           self.framed(op, 0, self.slots[w[4]], full)
         } else if w[4] in self.slots and self.slots[w[4]] >= 0 and w[4] in self.vars {
-          self.move(self.slots[w[4]], 0)
+          self.fill(w[4])
         } else {
           let to = self.base(w[4])
           if w[1] == "i16" {
@@ -517,7 +624,7 @@ struct X64 {
       }
       "call" { self.call(w) }
       else {
-        if not (w[2] in ["alloca", "phi"]) {
+        if not (w[2] in ["alloca", "phi"]) and not (w[0] in self.same) {
           self.value(w, after)
           self.keep(w[0])
         }
@@ -562,7 +669,10 @@ struct X64 {
       "load" {
         let code = match ty { "i1", "i8" { [15, 182] } "i16" { [15, 183] } else { [139] } }
         let wide = ty in ["i64", "ptr", "double"]
-        if w[5] in self.room {
+        if ty == "double" and (w[5] in self.room or w[5] in self.vars) {
+          self.real_op(242, 16, 0, w[5])
+          self.in_xmm = true
+        } else if w[5] in self.room {
           self.clear()
           self.framed(code, 0, self.slots[w[5]], wide)
         } else if w[5] in self.vars {
@@ -570,8 +680,14 @@ struct X64 {
           self.move(0, self.slots[w[5]])
         } else {
           let from = self.base(w[5])
-          self.clear()
-          self.far(code, 0, from, wide)
+          if ty == "double" {
+            self.out.append(242)
+            self.far([15, 16], 0, from, false)
+            self.in_xmm = true
+          } else {
+            self.clear()
+            self.far(code, 0, from, wide)
+          }
         }
       }
       "call" { self.call(w[2..]) }
@@ -615,36 +731,28 @@ struct X64 {
         self.put(match op { "mul" { [72, 15, 175, 193] } "shl" { [72, 211, 224] } "ashr" { [72, 211, 248] } "sdiv" { [72, 153, 72, 247, 249] } else { [72, 153, 72, 247, 249, 72, 137, 208] } })
       }
       "fadd", "fsub", "fmul", "fdiv" {
-        self.pair(w[4], w[5])
-        self.put([242, 15, [88, 92, 89, 94][place_of(op, ["fadd", "fsub", "fmul", "fdiv"])], 193])
-        self.from_xmm(0)
+        self.real_op(242, 16, 0, w[4])
+        self.real_op(242, [88, 92, 89, 94][place_of(op, ["fadd", "fsub", "fmul", "fdiv"])], 0, w[5])
+        self.in_xmm = true
       }
       "frem" {
-        self.pair(w[4], w[5])
+        self.real_op(242, 16, 0, w[4])
+        self.real_op(242, 16, 1, w[5])
         self.out.append(232)
         self.hole("call", "@fmod")
-        self.from_xmm(0)
+        self.acc = ""
+        self.in_xmm = true
       }
       else { self.turn(op, ty, w[4], w[6]) }
     }
   }
 
-  # two doubles in xmm0 and xmm1
-  fn pair(a: str, b: str) {
-    self.into(0, "double", b)
-    self.to_xmm(1)
-    self.into(0, "double", a)
-    self.to_xmm(0)
-  }
-
   # with a number that is not one (nan), only une is true
   fn compare(how: str, a: str, b: str) {
-    if how in ["olt", "ole"] {
-      self.pair(b, a)
-    } else {
-      self.pair(a, b)
-    }
-    self.put([102, 15, 46, 193])
+    let turned = how in ["olt", "ole"]
+    self.clear()
+    self.real_op(242, 16, 0, if turned { b } else { a })
+    self.real_op(102, 46, 0, if turned { a } else { b })
     match how {
       "oeq" { self.put([15, 148, 192, 15, 155, 193, 32, 200]) }
       "une" { self.put([15, 149, 192, 15, 154, 193, 8, 200]) }
@@ -672,8 +780,8 @@ struct X64 {
         self.put(match ty { "i8" { [72, 15, 190, 192] } "i16" { [72, 15, 191, 192] } "i32" { [72, 99, 192] } else { [72, 247, 216] } })
       }
       "sitofp" {
-        self.put([242, 72, 15, 42, 192])
-        self.from_xmm(0)
+        self.put([15, 87, 192, 242, 72, 15, 42, 192])
+        self.in_xmm = true
       }
       "fptosi" {
         self.to_xmm(0)
@@ -723,8 +831,7 @@ struct X64 {
       self.word(j * 8)
     }
     for arg in real {
-      self.into(0, "double", arg.2)
-      self.to_xmm(arg.0)
+      self.real_op(242, 16, arg.0, arg.2)
     }
     for arg in whole {
       self.into(arg.0, arg.1, arg.2)
@@ -748,7 +855,7 @@ struct X64 {
     }
     self.acc = ""
     match ty {
-      "double" { self.from_xmm(0) }
+      "double" { self.in_xmm = true }
       "i1", "i8" { self.put([15, 182, 192]) }
       "i16" { self.put([15, 183, 192]) }
       else { }
