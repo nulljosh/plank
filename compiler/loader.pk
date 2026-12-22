@@ -44,6 +44,8 @@ struct Program {
   tasks: bool = false  # whether it starts any
   locks: [str: str]? = nil  # the commit each package@tag stands for, when there is a plank.lock
   locking: bool = false  # plank lock: work out the ones that are missing
+  checked: [int] = []  # plank build --proved: the lines with an xs[i] that is checked, and those with one that is not
+  free: [int] = []
   wanted: [Wanted]? = nil  # plank write: the functions in English that have no Plank yet
   written: [Wanted] = []  # and the ones that do
   english: [str: [str]] = [:]  # the names of both, by file

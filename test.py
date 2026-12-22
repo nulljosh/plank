@@ -549,6 +549,23 @@ def bare(plank):
     print("ok   --bare: a proved driver and its friends link into C with no runtime, for 4 targets")
 
 
+def bounds(plank):
+    """--proved: which index checks go, which stay, and that the program does the same thing."""
+    if not shutil.which("z3"):
+        return
+    src, exe = "tests/native/bounds.pk", tempfile.mkdtemp() + "/bounds"
+    got = subprocess.run([plank, "build", "--proved", src, "-o", exe], capture_output=True, text=True)
+    stay = [str(n) for n, l in enumerate(open(src), 1) if l.rstrip().endswith("# checked")]
+    want = f"{src}: 9 of 14 index checks are proved and gone; still checked on line {', '.join(stay)}\n"
+    ran = subprocess.run([exe], capture_output=True, text=True) if got.returncode == 0 else got
+    if got.stderr != want or ran.stdout != "ok\n":
+        sys.exit(f"FAIL --proved\nwanted {want}got {got.stderr}{ran.stdout}{ran.stderr}")
+    no = subprocess.run([plank, "build", "--proved", "--bare", src], capture_output=True, text=True)
+    if no.returncode != 2 or "--proved is for a normal binary" not in no.stderr:
+        sys.exit(f"FAIL --proved --bare\n{no.stderr}")
+    print("ok   --proved: 9 of 14 index checks go, and the 5 that are needed stay")
+
+
 def live(plank):
     if not shutil.which("node"):
         sys.exit("FAIL CI has to have node") if os.environ.get("CI") else print("skip Plank in a page: node is not installed")
@@ -634,6 +651,7 @@ if PLANK != "./plank":
     prover(PLANK)
     newer(PLANK)
     bare(PLANK)
+    bounds(PLANK)
     live(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
@@ -710,6 +728,7 @@ editor(selfc)
 prover(selfc)
 newer(selfc)
 bare(selfc)
+bounds(selfc)
 live(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet

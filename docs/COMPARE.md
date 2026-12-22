@@ -73,6 +73,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Code from a model, kept only if it is proved | no | no | no | `plank write` (25.0) |
 | A signature that limits files, network and shell | no | no | no | `uses { files }` (16.0) |
 | Constants for a whole file | by habit | `NAME = ` | `let` | `let` at the top, checked (50.0) |
+| Index checks proved away | no | no | no | `build --proved` (60.0) |
 | Characters by number | `chr`, `ord` | `chr`, `ord` | `Unicode.Scalar` | `char`, `code` (50.0) |
 | One owner per value, freed at the brace | no | no | `~Copyable` | `own struct`, checked, `drop()` (40.0) |
 | Runs with no OS and no runtime | MicroPython brings its own | mruby brings its own | Embedded Swift | `build --bare`, `u8` to `i32`, `unsafe` (30.0) |
@@ -85,4 +86,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-76 of 76. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.
+77 of 77. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.

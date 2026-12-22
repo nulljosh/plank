@@ -95,6 +95,14 @@ The check needs no pass of its own. Every own value carries `Val.from`, the stac
 
 A `let` at the top of a file is a `Let` in the tree, an item like a function. `Gen.constant` works its value out again wherever the name stands, in a scope with nothing else in it, and LLVM folds that to one number. `steady` keeps it to literals, operators and other constants, so there is no code to run before `main` and nothing for tasks to share. `program` works each one out once into a frame it throws away, which is how a mistake in one nobody uses is still told. The prover does the same in `Prover.constant`.
 
+## Proved indexes
+
+`plank build --proved` runs `prove_indexes` between loading a program and compiling it. It walks each function with the same `Prover` that `plank prove` uses, with `reach` set. Then what the prover does not understand becomes a value nothing is known about, a `Term` with no name, where `plank prove` would give up. A list is known by its length alone. Each `xs[i]` leaves a `Goal` that points at its node, and when every goal of a node is proved the node's `sure` is set and `index_ptr` writes no check. A proved `invariant` works the same way.
+
+What makes it safe is what it forgets. Lists are shared, so `forget` drops every length whenever any list may have grown or shrunk, and `Reach` decides what may do that: anything it does not know to be harmless. A clause it leans on is either proved or still checked while the program runs. `drop` runs where nothing shows it, so a program with a `drop` that changes a list is left alone. To test it, keep the checks it takes out, make them abort, and run random programs with shared lists, pops, throws and helpers.
+
+An `ensures`, and a `match` used as a value, are a closure called where it is written. `in_place` compiles that without the closure: each `return` stores its value and jumps to the end of it.
+
 ## Sized ints and --bare
 
 A `u8` is an i64 like an `int`, always holding a number that fits; `cut` brings it back to size after each step. So lists, dicts, printing and closures needed next to nothing. `Val.plain` marks a number as it stands in the source, and `adapt` gives it the size the place wants. Only `to_c` and `from_c`, on the way to C and back, and `peek` and `poke` use the real width. What comes from C is widened here, since not every ABI promises clean upper bits.

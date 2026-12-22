@@ -131,6 +131,15 @@ Both clauses are also checked as the program runs, so a wrong one stops it: `thi
 
 > **Note** `plank prove` needs Z3 (`brew install z3`), and it reads functions on whole numbers and bools. For the rest it says `skip` and why, and there is `plank check`. The idea comes from Rattle, a language where the proof comes first.
 
+A proof can also make a program faster. Every `xs[i]` is checked as the program runs, in case `i` is past the end. `plank build --proved` leaves out the checks it can prove are never needed, and says which ones stay:
+
+```
+$ plank build --proved scores.pk
+scores.pk: 5 of 6 index checks are proved and gone; still checked on line 12
+```
+
+If a line you care about is on that list, tell it what you know: a `requires { len(a) == len(b) }` on the function, or an `invariant { j < i }` on the loop.
+
 ## What a function may touch
 
 <!-- index: uses; limits; effects -->

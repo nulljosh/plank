@@ -24,6 +24,7 @@ struct Goal {
   line: int
   what: str
   guess: bool
+  at: Ast? = nil  # the xs[i] it is about, with --proved
 }
 
 struct Ret {
@@ -120,6 +121,12 @@ struct Prover {
   known: [str] = []  # what a guess is made from, in words
   endless: bool = false
   n: int = 0
+  # --proved follows how long the lists are, and lets what it does not understand be anything instead of giving up.
+  # Then a term with no name is a value nothing is known about, and one of a list is how long that is
+  world: Reach? = nil
+  clause: bool = false  # in a contract or an invariant, which are checked as they are
+  moves: int = 0  # how often a list may have changed how long it is
+  doubts: [Ast] = []
 
   fn at(line: int) -> str {
     let (file, l) = locate(line, self.files)
@@ -155,7 +162,7 @@ struct Prover {
   }
 
   fn need(cond: str, line: int, what: str) {
-    if not self.assuming {
+    if not self.assuming and self.world == nil {
       self.goals.append(Goal(self.path, cond, line, what, len(self.known) > 0))
     }
     self.given(cond)
@@ -182,7 +189,7 @@ struct Prover {
       for name in scope {
         let was = a.scopes[i][name]
         if was.v != scope[name].v {
-          self.scopes[i][name] = self.name("(ite \(a.path) \(was.v) \(scope[name].v))", was.ty)
+          self.scopes[i][name] = if was.v == "" or scope[name].v == "" { Term("", was.ty) } else { self.name("(ite \(a.path) \(was.v) \(scope[name].v))", was.ty) }
         }
       }
     }
@@ -214,6 +221,9 @@ struct Prover {
 
   fn stmt(x: Ast) {
     let k = x.kids
+    if self.world != nil and self.follow(x) {
+      return
+    }
     match x.kind {
       "Let" {
         if k[1].kind == "s" and not readable(k[1].text) {
@@ -231,7 +241,7 @@ struct Prover {
         scope[k[0].kids[0].text] = Term(v.v, scope[k[0].kids[0].text].ty)
       }
       "If" {
-        self.choose(self.expr(k[0]).v, k[1], k[2])
+        self.choose(self.as_a(self.expr(k[0]), "bool").v, k[1], k[2])
       }
       "Match" { self.match_(x) }
       "Return" {
@@ -290,8 +300,8 @@ struct Prover {
     var from = ""
     var to = ""
     if ranged {
-      from = self.expr(k[1]).v
-      to = self.expr(k[2]).v
+      from = self.as_a(self.expr(k[1]), "int").v
+      to = self.as_a(self.expr(k[2]), "int").v
       self.scopes[-1][k[0].text] = Term(from, "int")
     }
     self.keeps(kept, "this invariant does not hold when the loop starts")
@@ -299,9 +309,10 @@ struct Prover {
     assigned(body, changed)
     for name in changed {
       if let i = self.find(name) {
-        self.scopes[i][name] = self.anything(self.scopes[i][name].ty)
+        self.scopes[i][name] = self.unknown(self.scopes[i][name].ty)
       }
     }
+    self.stir(x)
     if ranged {
       let i = self.anything("int").v
       self.scopes[-1][k[0].text] = Term(i, "int")
@@ -312,10 +323,10 @@ struct Prover {
     self.keeps(kept, "")
     self.assuming = was
     self.guess("the loop on \(self.at(x.line)) is what its invariant says")
-    let c = self.name(if ranged { "(< \(self.scopes[-1][k[0].text].v) \(to))" } else { self.expr(k[0]).v }, "bool").v
+    let c = self.name(if ranged { "(< \(self.scopes[-1][k[0].text].v) \(to))" } else { self.as_a(self.expr(k[0]), "bool").v }, "bool").v
     let out = self.fork()
     self.given(c)
-    let sizes = kept.filter(fn(t) => t.kids[0].text == "decreases")
+    let sizes = kept.filter(fn(t) => t.kids[0].text == "decreases" and self.world == nil)
     var before = ""
     if len(sizes) > 0 {
       before = self.expr(sizes[0].kids[2]).v
@@ -353,7 +364,9 @@ struct Prover {
 
   fn keeps(clauses: [Ast], what: str) {
     for t in clauses {
-      if t.kids[0].text == "invariant" {
+      if t.kids[0].text == "invariant" and self.world != nil {
+        self.told(t.kids[2], true)
+      } else if t.kids[0].text == "invariant" {
         let c = self.expr(t.kids[2]).v
         self.need(c, int(t.kids[1].text), what)
       }
@@ -379,6 +392,13 @@ struct Prover {
     }
     let hits = none()
     for p in all[i].kids[0].kids {
+      if self.world != nil and (p.kind == "<" or on.v == "" or not (p.kind in ["Num", "Bool", "Unary"])) {
+        if p.kind != "<" {
+          self.expr(p)
+        }
+        hits.append(self.anything("bool").v)
+        continue
+      }
       if not (p.kind in ["Num", "Bool", "Unary"]) {
         throw "it matches on more than a number or a bool on \(self.at(p.line))"
       }
@@ -387,7 +407,17 @@ struct Prover {
     let c = self.name("(or \(hits.join(" ")))", "bool").v
     let start = self.fork()
     self.given(c)
+    let named: [str: Term] = [:]
+    for p in all[i].kids[0].kids {
+      if p.kind == "<" {  # .circle(r)
+        for n in p.kids[1].kids {
+          named[n.text] = Term("", "?")
+        }
+      }
+    }
+    self.scopes.append(named)
     self.block(all[i].kids[1])
+    self.scopes.pop()
     let a = self.fork()
     self.go(start)
     self.given("(not \(c))")
@@ -406,6 +436,11 @@ struct Prover {
 
   fn any(e: Ast) -> Term {
     let k = e.kids
+    if self.world != nil {
+      if let v = self.follow_value(e) {
+        return v
+      }
+    }
     match e.kind {
       "Num" {
         if k[1].text != "int" {
@@ -429,6 +464,9 @@ struct Prover {
       }
       "Unary" {
         let v = self.expr(k[1])
+        if v.v == "" {
+          return self.unknown(if k[0].text == "not" { "bool" } else { v.ty })
+        }
         if k[0].text == "-" and constant(v.v) != nil and v.v[0] != "(" and v.v != "0" {
           return Term("(- \(v.v))", v.ty)
         }
@@ -436,7 +474,7 @@ struct Prover {
       }
       "Binary" { return self.binary(e) }
       "IfExpr" {
-        let c = self.name(self.expr(k[0]).v, "bool").v
+        let c = self.name(self.as_a(self.expr(k[0]), "bool").v, "bool").v
         let start = self.fork()
         self.given(c)
         let a = self.expr(k[1])
@@ -445,6 +483,9 @@ struct Prover {
         self.given("(not \(c))")
         let b = self.expr(k[2])
         self.meet(one, self.fork())
+        if a.v == "" or b.v == "" {
+          return Term("", if a.ty == b.ty { a.ty } else { "?" })
+        }
         return self.name("(ite \(c) \(a.v) \(b.v))", wider(a, b))
       }
       "Call" { return self.call(e) }
@@ -470,10 +511,10 @@ struct Prover {
   fn binary(e: Ast) -> Term {
     let op = e.kids[0].text
     if op in ["and", "or"] {  # the right side runs, and can go wrong, only when the left does not settle it
-      let a = self.name(self.expr(e.kids[1]).v, "bool").v
+      let a = self.name(self.as_a(self.expr(e.kids[1]), "bool").v, "bool").v
       let start = self.fork()
       self.given(if op == "and" { a } else { "(not \(a))" })
-      let b = self.expr(e.kids[2]).v
+      let b = self.as_a(self.expr(e.kids[2]), "bool").v
       let ran = self.fork()
       self.go(start)
       self.given(if op == "and" { "(not \(a))" } else { a })
@@ -482,6 +523,12 @@ struct Prover {
     }
     let a = self.expr(e.kids[1])
     let b = self.expr(e.kids[2])
+    if a.v == "" or b.v == "" or is_list(a.ty) or is_list(b.ty) {
+      if op in ["==", "!=", "<", ">", "<=", ">=", "in"] {
+        return self.anything("bool")
+      }
+      return if is_list(a.ty) and is_list(b.ty) { self.unknown(a.ty) } else { Term("", if a.ty == b.ty { a.ty } else { "?" }) }
+    }
     if op == "==" {
       return Term("(= \(a.v) \(b.v))", "bool")
     }
@@ -500,6 +547,386 @@ struct Prover {
       return if op == "/" { self.cut(whole, wider(a, b)) } else { self.name("(- \(a.v) (* \(b.v) \(whole)))", wider(a, b)) }
     }
     throw "it uses \(op) on \(self.at(e.line))"
+  }
+
+  # -- following lists, for --proved
+  # any value of a type: as little as can be known about it
+  fn unknown(ty: str) -> Term {
+    if is_list(ty) {
+      let v = self.anything("int").v
+      self.out.append("(assert (<= 0 \(v) 1125899906842624))")  # no computer has room for more
+      return Term(v, ty)
+    }
+    return if readable(ty) { self.anything(ty) } else { Term("", ty) }
+  }
+
+  # a value going into a place of type ty
+  fn as_a(v: Term, ty: str) -> Term {
+    if self.world == nil or (v.ty == ty and (v.v != "" or not readable(ty))) {
+      return v
+    }
+    if v.v != "" and ((is_list(ty) and is_list(v.ty)) or (readable(ty) and readable(v.ty))) {
+      return Term(v.v, ty)
+    }
+    return self.unknown(ty)
+  }
+
+  # any list may be shorter or longer now, whatever name it goes by
+  fn forget() {
+    self.moves += 1
+    for scope in self.scopes {
+      for name in scope.keys() {
+        if is_list(scope[name].ty) {
+          scope[name] = self.unknown(scope[name].ty)
+        }
+      }
+    }
+  }
+
+  # what a loop or a try may do to lists, before nothing is known about which round it is
+  fn stir(x: Ast) {
+    if let w = self.world {
+      if not w.still(x, self.binds) {
+        self.forget()
+      }
+    }
+  }
+
+  # a clause that is checked while the program runs, so it holds from here on
+  fn told(cond: Ast, asked: bool = false) {
+    let before = self.fork()
+    let was = self.clause
+    self.clause = true
+    try {
+      let c = self.as_a(self.expr(cond), "bool").v
+      if asked and not self.assuming and cannot_fail(cond) {
+        self.goals.append(Goal(self.path, c, cond.line, "", false, at: cond))
+      }
+      self.given(c)
+    } catch err {
+      self.go(before)
+    }
+    self.clause = was
+  }
+
+  fn element(e: Ast) -> Term {
+    let xs = self.expr(e.kids[0])
+    let moves = self.moves
+    let i = self.expr(e.kids[1])
+    if not is_list(xs.ty) or i.ty != "int" or i.v == "" or moves != self.moves {
+      self.doubts.append(e)
+      return if is_list(xs.ty) { self.unknown(elem_of(xs.ty)) } else { Term("", "?") }
+    }
+    if not self.clause {
+      self.goals.append(Goal(self.path, "(and (<= 0 \(i.v)) (< \(i.v) \(xs.v)))", e.line, "", false, at: e))
+    }
+    self.given("(and (<= (- \(xs.v)) \(i.v)) (< \(i.v) \(xs.v)))")
+    return self.unknown(elem_of(xs.ty))
+  }
+
+  # a statement plank prove does not take. False: it does
+  fn follow(x: Ast) -> bool {
+    let k = x.kids
+    match x.kind {
+      "Let" {
+        let v = self.expr(k[2])
+        self.scopes[-1][k[0].text] = if k[1].kind == "s" { self.as_a(v, k[1].text) } else { v }
+      }
+      "LetTuple" {
+        self.expr(k[1])
+        for n in k[0].kids {
+          self.scopes[-1][n.text] = Term("", "?")
+        }
+      }
+      "Assign" {
+        let v = self.expr(k[1])
+        if k[0].kind == "Name" {
+          let scope = self.scopes[self.find(k[0].kids[0].text)!]
+          scope[k[0].kids[0].text] = self.as_a(v, scope[k[0].kids[0].text].ty)
+        } else if k[0].kind == "Index" {
+          self.element(k[0])
+        } else {
+          self.any(k[0].kids[0])
+        }
+      }
+      "Return" {
+        if k[0].kind != "r" {
+          self.any(k[0])
+        }
+        self.rets.append(Ret(self.path, Term("", "?")))
+        self.live = false
+      }
+      "Throw" {
+        self.any(k[0])
+        self.live = false
+      }
+      "IfLet" {
+        self.any(k[1])
+        let c = self.anything("bool").v
+        let start = self.fork()
+        self.given(c)
+        self.with_name(k[0].text, Term("", "?"), k[2])
+        let a = self.fork()
+        self.go(start)
+        self.given("(not \(c))")
+        self.block(k[3])
+        self.meet(a, self.fork())
+      }
+      "Try" {
+        let start = self.fork()
+        self.block(k[0])
+        let a = self.fork()
+        self.go(start)
+        self.shaken(k[0])
+        self.given(self.anything("bool").v)
+        self.with_name(k[1].text, Term("", "str"), k[2])
+        self.meet(a, self.fork())
+      }
+      "WhileLet", "ForIn" { self.each(x) }
+      else { return false }
+    }
+    return true
+  }
+
+  fn with_name(name: str, v: Term, body: Ast) {
+    self.scopes.append([name: v])
+    self.block(body)
+    self.scopes.pop()
+  }
+
+  # after some of a, or none of it, ran
+  fn shaken(a: Ast) {
+    let changed: [str: bool] = [:]
+    assigned(a, changed)
+    for name in changed {
+      if let i = self.find(name) {
+        self.scopes[i][name] = self.unknown(self.scopes[i][name].ty)
+      }
+    }
+    self.stir(a)
+  }
+
+  # for x in xs, for i, x in xs and while let
+  fn each(x: Ast) {
+    let k = x.kids
+    let walks = x.kind == "ForIn"
+    var over = Term("", "?")
+    if walks {
+      over = self.expr(k[1])
+    }
+    let moves = self.moves
+    self.shaken(x)
+    let same = moves == self.moves
+    if not walks {
+      self.any(k[1])
+    }
+    let names: [str: Term] = [:]
+    var on = self.anything("bool").v
+    if walks and is_list(over.ty) {
+      let one = self.unknown(elem_of(over.ty))
+      if k[3].kind == "s" {
+        let i = self.anything("int")
+        on = "(and (<= 0 \(i.v)) \(if same { "(< \(i.v) \(over.v))" } else { on }))"
+        names[k[0].text] = i
+        names[k[3].text] = one
+      } else {
+        names[k[0].text] = one
+      }
+    } else {
+      names[k[0].text] = Term("", "?")
+      if walks and k[3].kind == "s" {
+        names[k[3].text] = Term("", "?")
+      }
+    }
+    let out = self.fork()
+    self.given(on)
+    let around = Around(len(self.scopes))
+    self.loops.append(around)
+    self.scopes.append(names)
+    self.block(k[2])
+    self.loops.pop()
+    self.go(out)
+    for b in around.breaks {
+      self.given(self.anything("bool").v)
+      self.meet(self.fork(), b)
+    }
+  }
+
+  # a value plank prove does not take. nil: it does
+  fn follow_value(e: Ast) -> Term? {
+    let k = e.kids
+    match e.kind {
+      "Num" { return if k[1].text == "int" { nil } else { Term("", "float") } }
+      "Str" { return Term("", "str") }
+      "Nil" { return Term("", "?") }
+      "Interp" {
+        for part in k[0].kids {
+          self.any(part)
+        }
+        return Term("", "str")
+      }
+      "List" {
+        for x in k[0].kids {
+          self.expr(x)
+        }
+        return Term(str(len(k[0].kids)), "[?]")
+      }
+      "Tuple", "Dict" {
+        for part in k {
+          for x in part.kids {
+            self.expr(x)
+          }
+        }
+        return Term("", "?")
+      }
+      "Index" { return self.element(e) }
+      "Slice" {
+        let v = self.expr(k[0])
+        for x in k[1..] {
+          if x.kind != "r" {
+            self.expr(x)
+          }
+        }
+        return if is_list(v.ty) { self.unknown(v.ty) } else { Term("", v.ty) }
+      }
+      "Unwrap", "ResultTry" {
+        self.expr(k[0])
+        return Term("", "?")
+      }
+      "Field" {
+        if k[0].kind == "Name" and self.find(k[0].kids[0].text) == nil {
+          return if (k[0].kids[0].text + "." + k[1].text) in self.fns { nil } else { Term("", "?") }
+        }
+        self.expr(k[0])
+        return Term("", "?")
+      }
+      "Binary" {
+        if k[0].text != "??" {
+          return nil
+        }
+        self.expr(k[1])
+        let c = self.anything("bool").v
+        let start = self.fork()
+        self.given(c)
+        self.expr(k[2])
+        let ran = self.fork()
+        self.go(start)
+        self.given("(not \(c))")
+        self.meet(ran, self.fork())
+        return Term("", "?")
+      }
+      "CallValue" {  # match as a value
+        if not on_the_spot(e) {
+          throw "it calls a closure"
+        }
+        let moves = self.moves
+        let rets = self.rets
+        let loops = self.loops
+        let start = self.fork()
+        self.rets = []
+        self.loops = []
+        self.block(k[0].kids[2])
+        let mine = self.rets
+        self.rets = rets
+        self.loops = loops
+        self.go(start)
+        if moves != self.moves {
+          self.forget()
+        }
+        self.path = if len(mine) == 0 { "false" } else { self.name("(or \(mine.map(fn(m) => m.path).join(" ")))", "bool").v }
+        return Term("", "?")
+      }
+      "Call" { return self.follow_call(e) }
+      "Method" { return self.follow_method(e) }
+      else { return nil }
+    }
+  }
+
+  fn follow_call(e: Ast) -> Term? {
+    let name = e.kids[0].text
+    let args = e.kids[1].kids
+    let w = self.world!
+    if self.find(name) != nil {
+      throw "it calls a closure"
+    }
+    let key = self.binds.get(name, name)
+    if key in self.fns {
+      return self.follow_fn(key, e, args)
+    }
+    let got = args.map(fn(a) => self.expr(a))
+    if name == "len" and len(got) == 1 {
+      return if is_list(got[0].ty) { Term(got[0].v, "int") } else { Term(self.unknown("[?]").v, "int") }
+    }
+    if name == "assert" {
+      self.given(self.as_a(got[0], "bool").v)
+      return Term("", "void")
+    }
+    if name in ["int", "float", "str"] or width(name) > 0 {
+      return if name == "int" and got[0].v != "" and whole(got[0].ty) { Term(got[0].v, "int") } else { self.unknown(name) }
+    }
+    if name in ["abs", "min", "max"] and len(got.filter(fn(t) => t.v == "" or not whole(t.ty))) == 0 {
+      return nil  # nothing in it can change a list, so walking it twice is fine
+    }
+    if not (name in harmless()) {
+      self.forget()
+    }
+    return Term("", if name in ["print", "warn"] { "void" } else { "?" })
+  }
+
+  fn follow_fn(key: str, e: Ast, args: [Ast]) -> Term? {
+    let f = self.fns[key].a
+    if beyond(f) == nil and len(vows(f)) > 0 and len(args) == len(f.kids[1].kids) {
+      return nil
+    }
+    for a in args {
+      self.expr(a)
+    }
+    if not self.world!.calm(key) {
+      self.forget()
+    }
+    return if len(f.kids[5].kids) > 0 { Term("", if f.kids[2].text == "void" { "void" } else { "?" }) } else { self.unknown(f.kids[2].text) }
+  }
+
+  fn follow_method(e: Ast) -> Term? {
+    let k = e.kids
+    let name = k[1].text
+    let w = self.world!
+    if k[0].kind == "Name" and self.find(k[0].kids[0].text) == nil {
+      let key = k[0].kids[0].text + "." + name
+      if key in self.fns {
+        return self.follow_fn(key, e, k[2].kids)
+      }
+      for a in k[2].kids {
+        self.expr(a)
+      }
+      self.forget()
+      return Term("", "?")
+    }
+    let on = self.expr(k[0])
+    let moves = self.moves
+    for a in k[2].kids {
+      self.expr(a)
+    }
+    let mine = is_list(on.ty) and not (name in w.methods)
+    if mine and moves == self.moves and name in ["append", "insert", "pop", "remove_at"] {
+      let grows = name in ["append", "insert"]
+      if not grows {
+        self.given("(> \(on.v) 0)")
+      }
+      self.forget()
+      if k[0].kind == "Name" {
+        let scope = self.scopes[self.find(k[0].kids[0].text)!]
+        scope[k[0].kids[0].text] = self.name("(\(if grows { "+" } else { "-" }) \(on.v) 1)", on.ty)
+      }
+      return if grows { Term("", "void") } else { self.unknown(elem_of(on.ty)) }
+    }
+    if not w.gentle(name) {
+      self.forget()
+    }
+    if mine and name == "reversed" {
+      return Term(on.v, on.ty)
+    }
+    return Term("", "?")
   }
 
   # -- calls
@@ -655,7 +1082,7 @@ struct Prover {
       }
     }
     for p in f.kids[1].kids {
-      got[p.kids[0].text] = Term(got[p.kids[0].text].v, p.kids[1].text)
+      got[p.kids[0].text] = Term(self.as_a(got[p.kids[0].text], p.kids[1].text).v, p.kids[1].text)
     }
     return got
   }
@@ -691,6 +1118,7 @@ struct Prover {
     let binds = self.binds
     let ensuring = self.ensuring
     let assuming = self.assuming
+    let clause = self.clause
     self.scopes = [params]
     self.binds = item.binds
     self.ensuring = false
@@ -704,9 +1132,10 @@ struct Prover {
       got = self.walk(f.kids[3], f.kids[2].text)
       self.inside.pop()
     } else {
+      self.clause = true
       for t in terms {
         if t.kids[0].text == "requires" {
-          self.need(self.expr(t.kids[2]).v, line, "it breaks what \(key)() requires")
+          self.need(self.as_a(self.expr(t.kids[2]), "bool").v, line, "it breaks what \(key)() requires")
         }
       }
       if not (key in self.leans) {
@@ -722,10 +1151,11 @@ struct Prover {
       self.ensuring = true
       for t in terms {
         if t.kids[0].text == "ensures" {
-          self.given(self.expr(t.kids[2]).v)
+          self.given(self.as_a(self.expr(t.kids[2]), "bool").v)
         }
       }
     }
+    self.clause = clause
     self.scopes = scopes
     self.binds = binds
     self.ensuring = ensuring
@@ -777,6 +1207,122 @@ struct Prover {
       v = self.name("(ite \(m.path) \(m.v.v) \(v.v))", v.ty)
     }
     return v
+  }
+}
+
+# can a clause be left out once it is known to be true? Only if working it out does nothing else and cannot throw
+fn cannot_fail(e: Ast) -> bool {
+  match e.kind {
+    "Name", "Num", "Bool" { return true }
+    "Unary" { return cannot_fail(e.kids[1]) }
+    "Binary" { return not (e.kids[0].text in ["/", "%"]) and cannot_fail(e.kids[1]) and cannot_fail(e.kids[2]) }
+    "Call" { return e.kids[0].text == "len" and len(e.kids[1].kids) == 1 and e.kids[1].kids[0].kind == "Name" }
+    else { return false }
+  }
+}
+
+# built-ins that leave every list as long as it was
+fn harmless() -> [str] {
+  return ["print", "warn", "len", "str", "int", "float", "u8", "u16", "u32", "i8", "i16", "i32", "abs", "min", "max", "assert", "sqrt", "floor", "ceil", "round", "fixed", "char", "code", "time", "clock", "random", "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"]
+}
+
+# methods of lists, strings and dicts that do too
+fn gentle_methods() -> [str] {
+  return ["first", "last", "reverse", "reversed", "enumerate", "sum", "min", "max", "contains", "index_of", "join", "split", "trim", "upper", "lower", "starts_with", "ends_with", "replace", "chars", "keys", "values", "get", "matches", "captures", "find"]
+}
+
+# everything a program can call, to tell what may change how long a list is
+struct Reach {
+  fns: [str: Item]
+  methods: [str: [Item]] = [:]
+
+  fn gentle(name: str) -> bool {
+    return if name in self.methods { len(self.methods[name].filter(fn(m) => not self.still_in(m, [:]))) == 0 } else { name in gentle_methods() }
+  }
+
+  # does calling this function leave every list as long as it was?
+  fn calm(key: str) -> bool {
+    return self.still_in(self.fns[key], [:])
+  }
+
+  fn still(a: Ast, binds: [str: str]) -> bool {
+    return self.quiet(a, binds, [:])
+  }
+
+  # seen: the ones being looked at already. If only a circle is left, nothing on it changed anything
+  fn still_in(it: Item, seen: [str: bool]) -> bool {
+    let f = it.a
+    let id = "\(it.key) \(f.line)"
+    if id in seen {
+      return true
+    }
+    seen[id] = true
+    if f.kind != "Fn" {
+      return self.quiet(f, it.binds, seen)
+    }
+    if f.kids[6].text == "true" {
+      return len(f.kids[1].kids.filter(fn(p) => not readable(p.kids[1].text) and p.kids[1].text != "str" and p.kids[1].text != "float")) == 0
+    }
+    let own: [str: bool] = [:]
+    declared_in(f.kids[3], own)
+    for p in f.kids[1].kids {
+      own[p.kids[0].text] = true
+    }
+    for name in own {  # it may be a closure that goes by the name of something harmless
+      if name in harmless() or it.binds.get(name, name) in self.fns {
+        return false
+      }
+    }
+    return self.quiet(f, it.binds, seen)
+  }
+
+  fn quiet(a: Ast, binds: [str: str], seen: [str: bool]) -> bool {
+    if on_the_spot(a) {
+      return self.quiet(a.kids[0].kids[2], binds, seen)
+    }
+    match a.kind {
+      "Lambda", "CallValue", "OptChain" { return false }
+      "Name" {
+        let key = binds.get(a.kids[0].text, a.kids[0].text)
+        if key in self.fns and self.fns[key].a.kind == "Fn" {
+          return false
+        }
+      }
+      "Call" {
+        let name = a.kids[0].text
+        let key = binds.get(name, name)
+        if key in self.fns {
+          if not self.still_in(self.fns[key], seen) {
+            return false
+          }
+        } else if not (name in harmless()) {
+          return false
+        }
+      }
+      "Method" {
+        let name = a.kids[1].text
+        let known = self.methods.get(name) ?? []
+        let key = if a.kids[0].kind == "Name" { a.kids[0].kids[0].text + "." + name } else { "" }
+        if key in self.fns and not self.still_in(self.fns[key], seen) {
+          return false
+        }
+        for m in known {
+          if not self.still_in(m, seen) {
+            return false
+          }
+        }
+        if len(known) == 0 and not (key in self.fns) and not (name in gentle_methods()) {
+          return false
+        }
+      }
+      else { }
+    }
+    for k in a.kids {
+      if not self.quiet(k, binds, seen) {
+        return false
+      }
+    }
+    return true
   }
 }
 
@@ -1197,4 +1743,122 @@ fn prove_files(paths: [str]) {
     }
   }
   exit(if missing > 0 { 1 } else { 0 })
+}
+
+# plank build --proved: find the xs[i] that are inside their list whatever happens, so they need no check. A contract or
+# an invariant that says something about a list is checked as ever, and what it says can be used
+fn prove_indexes(prog: Program) {
+  let fns: [str: Item] = [:]
+  let world = Reach(fns)
+  let todo: [Item] = []
+  for it in prog.items {
+    if it.a.kind in ["Fn", "Let"] {
+      fns[it.key] = it
+      todo.append(it)
+      continue
+    }
+    let k = it.a.kids
+    let plain = it.a.kind != "Trait" and (it.a.kind == "Impl" or len(tparams_of(it.a)) == 0)
+    for m in if it.a.kind == "Struct" { k[3].kids } else if it.a.kind in ["Enum", "Trait", "Impl"] { k[2].kids } else { noasts() } {
+      if m.kind == "Fn" {
+        let one = Item(m, it.key + "." + m.kids[0].text, it.binds, "self")
+        if not (m.kids[0].text in world.methods) {
+          world.methods[m.kids[0].text] = []
+        }
+        world.methods[m.kids[0].text].append(one)
+        if plain {
+          todo.append(one)
+        }
+      }
+    }
+  }
+  if not world.gentle("drop") and "drop" in world.methods {  # it runs at a closing brace, where nothing shows it
+    return
+  }
+  for it in todo {
+    if it.a.kind == "Fn" and contains_kind(it.a.kids[3], "Index") {
+      prove_in(it, fns, world, prog.files)
+    }
+  }
+}
+
+fn prove_in(it: Item, fns: [str: Item], world: Reach, files: [str]) {
+  let f = it.a
+  if len(f.kids[5].kids) > 0 or f.kids[6].text == "true" {
+    return
+  }
+  let p = Prover(fns, files, binds: it.binds, key: it.key, world: world)
+  let scope: [str: Term] = [:]
+  if it.own != "" {
+    scope["self"] = Term("", "?")
+  }
+  for a in f.kids[1].kids {
+    scope[a.kids[0].text] = p.unknown(a.kids[1].text)
+  }
+  p.scopes = [scope]
+  try {
+    for t in vows(f) {
+      if t.kids[0].text == "requires" {
+        p.told(t.kids[2])
+      }
+    }
+    p.block(f.kids[3])
+  } catch why {
+    p.goals = []
+  }
+  if len(p.goals) == 0 {
+    return
+  }
+  var ask = prelude().replace(":timeout \(seconds() * 1000)", ":timeout 1000") + p.out.join("\n")
+  for i, g in p.goals {
+    ask += "\n(push)\n(assert \(g.path))\n(assert (not \(g.cond)))\n(echo \"goal \(i)\")\n(check-sat)\n(pop)"
+  }
+  let said = ask_z3(ask + "\n")
+  for l in said {
+    if l.starts_with("(error") {
+      fail("Z3 could not read what plank build --proved wrote for \(it.key), this is a Plank bug, please report it:\n" + l)
+    }
+  }
+  for g in p.goals {
+    g.at!.sure = true
+  }
+  for i, g in p.goals {  # one place can be reached in more than one way, and has to be right in all of them
+    if verdict_after(said, "goal \(i)") != "unsat" {
+      g.at!.sure = false
+    }
+  }
+  for e in p.doubts {
+    e.sure = false
+  }
+}
+
+# say how many of a program's xs[i] are never checked, and where the others are
+fn build_proved(path: str, src: str, exe: str, static: bool, bare: bool) {
+  if bare or exe.ends_with(".wasm") {
+    warn("plank: --proved is for a normal binary, not with --bare or .wasm")
+    exit(2)
+  }
+  if not has_z3() {
+    warn("plank: --proved needs Z3, the prover: brew install z3, or apt install z3")
+    exit(2)
+  }
+  emit(path, src)  # first of all it has to compile
+  let seen: [Program] = []
+  build(path, src, exe, static, first: [fn(prog: Program) => look_into(prog, seen)])
+  let prog = seen[0]
+  let left = none()
+  for n in prog.checked {
+    let (file, line) = locate(n, prog.files)
+    if file == path and not ("\(line)" in left) {
+      left.append("\(line)")
+    }
+  }
+  let mine = prog.free.filter(fn(n) => locate(n, prog.files).0 == path)
+  let all = len(mine) + len(prog.checked.filter(fn(n) => locate(n, prog.files).0 == path))
+  warn("\(path): \(len(mine)) of \(all) index checks are proved and gone" + (if len(left) > 0 { "; still checked on line \(left.join(", "))" } else { "" }))
+}
+
+fn look_into(prog: Program, seen: [Program]) {
+  seen.append(prog)
+  prove_indexes(prog)
 }

@@ -99,6 +99,15 @@ struct Frame {
   lent: [str] = []  # what the calls being written are borrowing
   met: [str: [str: int]] = [:]  # for each block, who is gone by the time it starts
   given: [(str, int)] = []  # everything given away so far, for a catch
+  spots: [Landing] = []
+}
+
+# a closure being compiled in place: where its return goes instead of out of the function
+struct Landing {
+  done: str
+  tries: int
+  slot: str = ""
+  used: bool = false
 }
 
 # what the arguments of a generic call say its type parameters are. The arguments come back already computed
@@ -126,6 +135,16 @@ fn float_text(t: str) -> str {
     return t.replace("e", ".0e")
   }
   return t + ".0"
+}
+
+# something of a type, for a place no program gets to
+fn nothing(ty: str) -> str {
+  match ll(ty) {
+    "ptr" { return "null" }
+    "double" { return "0.0" }
+    "i1" { return "false" }
+    else { return "0" }
+  }
 }
 
 fn int_op(op: str) -> str {
@@ -220,8 +239,18 @@ fn free_names(lam: Ast) -> [str] {
   return used.keys()
 }
 
+# a closure called where it is written, which is what a match used as a value and the body of a function with an
+# ensures are. It never outlives the line, so it is compiled in place
+fn on_the_spot(a: Ast) -> bool {
+  return a.kind == "CallValue" and a.kids[0].kind == "Lambda" and len(a.kids[0].kids[0].kids) == 0 and len(a.kids[1].kids) == 0
+}
+
 # names any closure inside a body refers to. Conservative: a name is enough
 fn captures(a: Ast, out: [str: bool]) {
+  if on_the_spot(a) {
+    captures(a.kids[0].kids[2], out)
+    return
+  }
   if a.kind == "Lambda" {
     for n in free_names(a) {
       out[n] = true
@@ -489,6 +518,8 @@ struct Gen {
   errors: [str] = []
   broken: [str: bool] = [:]
   seen: [Seen] = []
+  checked: [int] = []
+  free: [int] = []
   out: [str] = []
   f: Frame = Frame()
   count: int = 0
@@ -1263,6 +1294,8 @@ struct Gen {
     self.modules = prog.modules
     self.errors = prog.errors
     self.broken = prog.broken
+    self.checked = prog.checked
+    self.free = prog.free
     let items: [Item] = []
     let impls: [Item] = []
     for t in prog.items {
@@ -1963,10 +1996,7 @@ struct Gen {
     self.branch(self.op("icmp eq i64 \(self.load(v.v, "int").v), 1"), bad, fine)
     self.label(bad)
     let err = self.row(ret, [self.num(1), self.load(self.word(v.v, 1), "str")])
-    self.drop_from(0, false)
-    self.leave(self.f.tries)
-    self.f.exits.append(len(self.f.code))
-    self.stop("ret ptr \(err.v)")
+    self.hand_over(Val(err.v, ret))
     self.label(fine)
     return self.load(self.word(v.v, 1), parts[1])
   }
@@ -2185,10 +2215,7 @@ struct Gen {
         }
         throw "\(x.line): this call returns nothing, it cannot be used as a value"
       }
-      self.drop_from(0, false)
-      self.leave(self.f.tries)
-      self.f.exits.append(len(self.f.code))
-      self.stop("ret void")
+      self.hand_over(v)
       return
     }
     if self.f.ret == "void" {
@@ -2198,10 +2225,7 @@ struct Gen {
       throw "\(x.line): returning \(v.ty) from a function that returns \(self.f.ret)"
     }
     let out = self.coerce(if self.is_own(v.ty) { self.take(v, x.line) } else { v }, self.f.ret)
-    self.drop_from(0, false)
-    self.leave(self.f.tries)
-    self.f.exits.append(len(self.f.code))
-    self.stop("ret \(ll(out.ty)) \(out.v)")
+    self.hand_over(out)
   }
 
   fn cond(e: Ast) -> str {
@@ -2378,7 +2402,7 @@ struct Gen {
   # invariant { cond }: checked before each round and once more at the end
   fn kept(clauses: Ast) {
     for t in clauses.kids {
-      if t.kids[0].text == "invariant" {
+      if t.kids[0].text == "invariant" and not t.kids[2].sure {
         let line = int(t.kids[1].text)
         self.stmt(check(line, t.kids[2], [word("this invariant does not hold", line)]))
       }
@@ -2655,7 +2679,12 @@ struct Gen {
       }
       "OptChain" { return self.opt_chain(e) }
       "Lambda" { return self.lambda(e, hint) }
-      "CallValue" { return self.call_value(self.expr(k[0]), k[1].kids, e.line, "this") }
+      "CallValue" {
+        if on_the_spot(e) and len(self.owns) == 0 {
+          return self.in_place(k[0])
+        }
+        return self.call_value(self.expr(k[0]), k[1].kids, e.line, "this")
+      }
       "Method" { return self.method(e) }
       "Call" { return self.call_expr(e) }
       else { throw "\(e.line): cannot compile \(e.kind)" }
@@ -3161,6 +3190,11 @@ struct Gen {
     if i.ty != "int" {
       throw "\(e.line): list index must be int, got \(i.ty)"
     }
+    if e.sure {  # plank build --proved
+      self.free.append(e.line)
+      return Val(self.item_ptr(all, i, elem_of(all.ty)), elem_of(all.ty))
+    }
+    self.checked.append(e.line)
     let n = self.list_len(all)
     let back = self.op("add i64 \(i.v), \(n.v)")
     let at = self.op("select i1 \(self.op("icmp slt i64 \(i.v), 0")), i64 \(back), i64 \(i.v)")
@@ -3374,6 +3408,67 @@ struct Gen {
     }
     let copy = if self.tasks { self.copy_vars(code, free.map(fn(n) => outer[n].ty)) } else { "null" }
     return self.row(fn_type(types, ret), [Val(code, "str"), env, Val(copy, "str")])
+  }
+
+  # fn() -> int { ... }() without the closure: its return stores the value and jumps to the end of it
+  fn in_place(e: Ast) -> Val {
+    let want = if e.kids[1].kind == "s" { self.real(e.kids[1].text) } else { "_" }
+    if want != "_" {
+      self.known(want, e.line)
+    }
+    let (ret, loops, failed) = (self.f.ret, self.f.loops, self.f.failed)
+    let spot = Landing(self.fresh("given"), self.f.tries)
+    self.f.ret = want
+    self.f.loops = []
+    self.f.failed = false
+    self.f.spots.append(spot)
+    self.stmts(e.kids[2].kids)
+    self.f.spots.pop()
+    let got = if self.f.ret == "_" { "void" } else { self.f.ret }
+    let guess = self.f.failed and self.f.ret == "_"
+    let wrong = self.f.failed
+    self.f.ret = ret
+    self.f.loops = loops
+    self.f.failed = failed or wrong
+    if guess {
+      throw ""  # what it returns is anyone's guess
+    }
+    if self.f.live {
+      if got != "void" and not wrong {
+        throw "\(e.line): this fn returns \(got) but can reach its end without returning"
+      }
+      spot.used = true
+      self.jump(spot.done)
+    }
+    self.label(spot.done)
+    if not spot.used {  # every way through it throws
+      self.stop("unreachable")
+      self.label(self.fresh("never"))
+    }
+    if got == "void" {
+      return Val("", got)
+    }
+    return if spot.slot == "" { Val(nothing(got), got) } else { self.load(spot.slot, got) }
+  }
+
+  # the end of a return, once the value is ready: out of the function, or out of the closure being compiled in place
+  fn hand_over(out: Val) {
+    if let spot = self.f.spots.last() {
+      if out.ty != "void" {
+        if spot.slot == "" {
+          spot.slot = self.slot(out.ty)
+        }
+        self.store(out, spot.slot)
+      }
+      self.leave(self.f.tries - spot.tries)
+      spot.used = true
+      self.jump(spot.done)
+      return
+    }
+    self.drop_from(0, false)
+    self.leave(self.f.tries)
+    self.f.exits.append(len(self.f.code))
+    self.stop(if out.ty == "void" { "ret void" } else { "ret \(ll(out.ty)) \(out.v)" })
   }
 
   # a top-level function used as a value: a constant closure around a small wrapper that drops the empty environment
