@@ -4,6 +4,8 @@ import "codegen.pk"
 
 import "wasm.pk"
 
+import "x64.pk"
+
 extern fn system(cmd: str) -> int
 
 extern fn strlen(text: str) -> int
@@ -76,12 +78,15 @@ fn report(prog: Program) -> str {
 
 # a WebAssembly module, for a page that has the runtime (site/live). No clang in it
 fn build_wasm(path: str, src: str, out: str) {
-  let ir = emit(path, src)
+  write_bytes(path, out, to_wasm(emit(path, src)))
+}
+
+fn write_bytes(path: str, out: str, bytes: [int]) {
   let file = fopen(out, "wb")
   if file == 0 {
     throw "\(path):0: cannot write \(out)"
   }
-  for byte in to_wasm(ir) {
+  for byte in bytes {
     fputc(byte, file)
   }
   fclose(file)
@@ -106,7 +111,14 @@ fn build_bare(path: str, src: str, out: str, target: str) {
 fn build(path: str, src: str, out: str, static: bool, gaps: bool = false, first: [fn(Program)] = [], more: str = "") {
   let ir = emit(path, src, gaps, first: first)
   let dir = run("mktemp -d").trim()
-  write_file(dir + "/prog.ll", ir)
+  let system = run("uname -sm").trim()
+  var prog = dir + "/prog.ll"
+  if env("PLANK_OWN") != nil and system in ["Darwin x86_64", "Linux x86_64"] {
+    prog = dir + "/prog.o"
+    write_bytes(path, prog, to_x64(ir, system == "Darwin x86_64"))
+  } else {
+    write_file(prog, ir)
+  }
   write_file(dir + "/runtime.c", runtime_c())
   let libs = more + " " + (env("PLANK_LIBS") ?? "")
   let mac = static and run("uname").trim() == "Darwin"
@@ -115,9 +127,9 @@ fn build(path: str, src: str, out: str, static: bool, gaps: bool = false, first:
   }
   let how = if static and not mac { "-static" } else { "" }
   let alone = if "@pk_finish()" in ir { "" } else { "-DPK_ALONE" }  # no tasks, so nothing to keep apart
-  let said = run("clang -O2 -w -pthread \(alone) \(how) \(quote(dir + "/prog.ll")) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
+  let said = run("clang -O2 -w -pthread \(alone) \(how) \(quote(prog)) \(quote(dir + "/runtime.c")) -o \(quote(out)) -lm \(libs) 2>&1")
   let bad = status() != 0
-  remove_file(dir + "/prog.ll")
+  remove_file(prog)
   remove_file(dir + "/runtime.c")
   remove_file(dir)
   if bad {
