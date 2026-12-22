@@ -2,7 +2,8 @@
 # name in place of each argument, and writes down what every value is and what has to be true where. Z3 then looks for
 # arguments that break one of those; when there are none, that is the proof.
 #
-# Ints and bools only. An int here is 64 bits and wraps, exactly as it does when the program runs. A function with a
+# Ints of every size and bools only. An int here is 64 bits and wraps, exactly as it does when the program runs, and a
+# u8 wraps at 256. A function with a
 # contract is known by its contract alone, so each is proved once; one without is walked into. A loop is known by its
 # invariant alone: true at the start, and kept by a round that starts with it true, it is true at the end.
 import "build.pk"
@@ -54,12 +55,22 @@ fn seconds() -> int {
   return 10
 }
 
+# 2 to the n, spelled out
+fn powers() -> str {
+  var said = power(63)
+  for n in 0..63 {
+    said = "(ite (= n \(n)) \(power(n)) \(said))"
+  }
+  return said
+}
+
 # what the arithmetic means. Division rounds toward zero, and the smallest int over -1 wraps back to itself
 fn prelude() -> str {
   return [
     "(set-option :timeout \(seconds() * 1000))",
     "(define-fun fits ((x Int)) Bool (<= (- 9223372036854775808) x 9223372036854775807))",
     "(define-fun wrap ((x Int)) Int (ite (fits x) x (- (mod (+ x 9223372036854775808) 18446744073709551616) 9223372036854775808)))",
+    "(define-fun power ((n Int)) Int \(powers()))",
     "(define-fun over ((a Int) (b Int)) Int (ite (>= a 0) (div a b) (- (div (- a) b))))",
     "",
   ].join("\n")
@@ -121,15 +132,18 @@ struct Prover {
     if self.n > 20000 {
       throw "it is too big to walk through"
     }
-    self.out.append("(define-fun v\(self.n) () \(if ty == "int" { "Int" } else { "Bool" }) \(v))")
+    self.out.append("(define-fun v\(self.n) () \(if ty == "bool" { "Bool" } else { "Int" }) \(v))")
     return Term("v\(self.n)", ty)
   }
 
   fn anything(ty: str) -> Term {
     self.n += 1
-    self.out.append("(declare-const v\(self.n) \(if ty == "int" { "Int" } else { "Bool" }))")
+    self.out.append("(declare-const v\(self.n) \(if ty == "bool" { "Bool" } else { "Int" }))")
     if ty == "int" {
       self.out.append("(assert (fits v\(self.n)))")
+    } else if ty != "bool" {
+      let (low, high) = ends_of(ty)
+      self.out.append("(assert (<= \(z3_int(low)) v\(self.n) \(high)))")
     }
     return Term("v\(self.n)", ty)
   }
@@ -202,17 +216,19 @@ struct Prover {
     let k = x.kids
     match x.kind {
       "Let" {
-        if k[1].kind == "s" and not (k[1].text in ["int", "bool"]) {
+        if k[1].kind == "s" and not readable(k[1].text) {
           throw "it uses a \(k[1].text) on \(self.at(x.line))"
         }
-        self.scopes[-1][k[0].text] = self.expr(k[2])
+        let v = self.expr(k[2])
+        self.scopes[-1][k[0].text] = if k[1].kind == "s" { Term(v.v, k[1].text) } else { v }
       }
       "Assign" {
         if k[0].kind != "Name" {
           throw "it changes more than a plain variable on \(self.at(x.line))"
         }
         let v = self.expr(k[1])
-        self.scopes[self.find(k[0].kids[0].text)!][k[0].kids[0].text] = v
+        let scope = self.scopes[self.find(k[0].kids[0].text)!]
+        scope[k[0].kids[0].text] = Term(v.v, scope[k[0].kids[0].text].ty)
       }
       "If" {
         self.choose(self.expr(k[0]).v, k[1], k[2])
@@ -227,6 +243,7 @@ struct Prover {
         self.live = false
       }
       "ExprStmt" { self.any(k[0]) }
+      "Unsafe" { self.block(k[0]) }
       "While", "For" { self.loop(x) }
       "Break", "Continue" {
         let around = self.loops[-1]
@@ -394,7 +411,8 @@ struct Prover {
         if k[1].text != "int" {
           throw "it uses a float on \(self.at(e.line))"
         }
-        return Term(if len(k[0].text) > 18 { "(wrap \(k[0].text))" } else { k[0].text }, "int")
+        let n = decimal(k[0].text)
+        return Term(if n[0] == "-" { "(- \(n[1..]))" } else if len(n) > 18 { "(wrap \(n))" } else { n }, "int")
       }
       "Bool" { return Term(k[0].text, "bool") }
       "Name" {
@@ -404,8 +422,11 @@ struct Prover {
         throw "it uses \(k[0].text) as a value on \(self.at(e.line))"
       }
       "Unary" {
-        let v = self.expr(k[1]).v
-        return if k[0].text == "not" { Term("(not \(v))", "bool") } else { self.name("(wrap (- \(v)))", "int") }
+        let v = self.expr(k[1])
+        if k[0].text == "-" and constant(v.v) != nil and v.v[0] != "(" and v.v != "0" {
+          return Term("(- \(v.v))", v.ty)
+        }
+        return if k[0].text == "not" { Term("(not \(v.v))", "bool") } else { self.cut("(- \(v.v))", v.ty) }
       }
       "Binary" { return self.binary(e) }
       "IfExpr" {
@@ -418,7 +439,7 @@ struct Prover {
         self.given("(not \(c))")
         let b = self.expr(k[2])
         self.meet(one, self.fork())
-        return self.name("(ite \(c) \(a.v) \(b.v))", a.ty)
+        return self.name("(ite \(c) \(a.v) \(b.v))", wider(a, b))
       }
       "Call" { return self.call(e) }
       "Method" {
@@ -465,12 +486,12 @@ struct Prover {
       return Term("(\(op) \(a.v) \(b.v))", "bool")
     }
     if op in ["+", "-", "*"] {
-      return self.name("(wrap (\(op) \(a.v) \(b.v)))", "int")
+      return self.cut("(\(op) \(a.v) \(b.v))", wider(a, b))
     }
     if op in ["/", "%"] {
       self.need("(not (= \(b.v) 0))", e.line, "it divides by zero")
       let whole = "(over \(a.v) \(b.v))"
-      return self.name(if op == "/" { "(wrap \(whole))" } else { "(- \(a.v) (* \(b.v) \(whole)))" }, "int")
+      return if op == "/" { self.cut(whole, wider(a, b)) } else { self.name("(- \(a.v) (* \(b.v) \(whole)))", wider(a, b)) }
     }
     throw "it uses \(op) on \(self.at(e.line))"
   }
@@ -504,13 +525,100 @@ struct Prover {
       return Term("", "void")
     }
     if name in ["abs", "min", "max"] {
-      let v = args.map(fn(a) => self.expr(a).v)
+      let terms = args.map(fn(a) => self.expr(a))
+      let v = terms.map(fn(t) => t.v)
       if name == "abs" {
-        return self.name("(ite (< \(v[0]) 0) (wrap (- \(v[0]))) \(v[0]))", "int")
+        return self.cut("(ite (< \(v[0]) 0) (- \(v[0])) \(v[0]))", terms[0].ty)
       }
-      return self.name("(ite (\(if name == "min" { "<" } else { ">" }) \(v[0]) \(v[1])) \(v[0]) \(v[1]))", "int")
+      return self.name("(ite (\(if name == "min" { "<" } else { ">" }) \(v[0]) \(v[1])) \(v[0]) \(v[1]))", wider(terms[0], terms[1]))
+    }
+    if name == "int" or width(name) > 0 {
+      let v = self.expr(args[0])
+      let n = if v.ty == "bool" { "(ite \(v.v) 1 0)" } else { v.v }
+      return if name == "int" { self.name(n, name) } else { self.cut(n, name) }
+    }
+    if name.starts_with("bit_") or name.starts_with("shift_") {
+      return self.bits(name, args.map(fn(a) => self.expr(a)), e.line)
+    }
+    if name.starts_with("peek_") or name.starts_with("poke_") {
+      for a in args {
+        self.expr(a)
+      }
+      if name.starts_with("poke_") {
+        return Term("", "void")
+      }
+      self.guess("what \(name)() reads is its size")
+      return self.anything(name[5..])
     }
     throw "it calls \(name)() on \(self.at(e.line))"
+  }
+
+  # an int as a ty can hold it
+  fn cut(v: str, ty: str) -> Term {
+    if width(ty) == 0 {
+      return self.name("(wrap \(v))", ty)
+    }
+    let (low, high) = ends_of(ty)
+    let size = high - low + 1
+    return self.name(if low == 0 { "(mod \(v) \(size))" } else { "(- (mod (+ \(v) \(-low)) \(size)) \(-low))" }, ty)
+  }
+
+  # the bits of numbers, said as arithmetic. With a number that is known now it is exact; of two that are not, only a few
+  # things are known, enough for bit_or(low, shift_left(high, 8))
+  fn bits(name: str, args: [Term], line: int) -> Term {
+    let a = args[0]
+    if name == "bit_not" {
+      return self.cut("(- (- 1) \(a.v))", a.ty)
+    }
+    let b = args[1]
+    let n = constant(b.v)
+    if name.starts_with("shift") {
+      var by = ""
+      if n != nil and n! >= 0 and n! < 64 {
+        by = power(n!)
+      } else {
+        self.need("(<= 0 \(b.v) 63)", line, "it shifts by less than 0 or more than 63")
+        by = "(power \(b.v))"
+      }
+      return if name == "shift_left" { self.cut("(* \(a.v) \(by))", a.ty) } else { self.name("(div \(a.v) \(by))", a.ty) }
+    }
+    let ty = wider(a, b)
+    var both = ""
+    if n != nil {
+      both = masked(a.v, n!)
+    } else if constant(a.v) != nil {
+      both = masked(b.v, constant(a.v)!)
+    } else {
+      both = self.anything("int").v
+      self.guess("\(name)() of two numbers is a little")
+      self.out.append("(assert (=> (and (>= \(a.v) 0) (>= \(b.v) 0)) (and (<= 0 \(both) \(a.v)) (<= \(both) \(b.v)))))")
+      self.out.append("(assert (=> (= \(a.v) \(b.v)) (= \(both) \(a.v))))")
+      for k in [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 28, 32] {
+        for pair in [(a.v, b.v), (b.v, a.v)] {
+          self.out.append("(assert (=> (and (<= 0 \(pair.0)) (< \(pair.0) \(power(k))) (= (mod \(pair.1) \(power(k))) 0)) (= \(both) 0)))")
+        }
+      }
+    }
+    match name {
+      "bit_and" { return self.name(both, ty) }
+      "bit_or" { return self.name("(- (+ \(a.v) \(b.v)) \(both))", ty) }
+      else { return self.name("(- (+ \(a.v) \(b.v)) (* 2 \(both)))", ty) }
+    }
+  }
+
+  # C, which nothing is known about but what it gives back
+  fn call_extern(key: str, f: Ast, args: [Ast], line: int) -> Term {
+    for a in args {
+      self.shown(a)
+    }
+    if f.kids[2].text == "void" {
+      return Term("", "void")
+    }
+    if not readable(f.kids[2].text) {
+      throw "it calls \(key)() on \(self.at(line)), and it returns a \(f.kids[2].text)"
+    }
+    self.guess("\(key)() is that it is C")
+    return self.anything(f.kids[2].text)
   }
 
   # something only printed: text is fine, and what goes into it still has to work out
@@ -540,12 +648,18 @@ struct Prover {
         got[kv[2 * i].text] = self.expr(kv[2 * i + 1])
       }
     }
+    for p in f.kids[1].kids {
+      got[p.kids[0].text] = Term(got[p.kids[0].text].v, p.kids[1].text)
+    }
     return got
   }
 
   fn call_fn(key: str, args: [Ast], labels: [Ast], line: int) -> Term {
     let item = self.fns[key]
     let f = item.a
+    if f.kids[6].text == "true" {
+      return self.call_extern(key, f, args, line)
+    }
     if let why = beyond(f) {
       throw "it calls \(key)() on \(self.at(line)), and \(why)"
     }
@@ -628,10 +742,10 @@ struct Prover {
     self.live = true
     if len(mine) == 0 {  # every way through throws, so nothing after this happens
       self.path = "false"
-      return Term(if ret == "int" { "0" } else { "false" }, ret)
+      return Term(if ret == "bool" { "false" } else { "0" }, ret)
     }
     self.path = self.name("(or \(mine.map(fn(m) => m.path).join(" ")))", "bool").v
-    var v = mine[-1].v
+    var v = if mine[-1].v.ty == "void" { mine[-1].v } else { Term(mine[-1].v.v, ret) }
     if v.ty == "void" {
       return v
     }
@@ -641,6 +755,61 @@ struct Prover {
     }
     return v
   }
+}
+
+# a type this can reason about
+fn readable(ty: str) -> bool {
+  return whole(ty) or ty == "bool"
+}
+
+# a plain 5 is whatever int is next to it
+fn wider(a: Term, b: Term) -> str {
+  return if width(b.ty) > 0 { b.ty } else { a.ty }
+}
+
+# a number as Z3 writes it
+fn z3_int(n: int) -> str {
+  return if n < 0 { "(- \(str(n)[1..]))" } else { str(n) }
+}
+
+# the number a term is, if it is one that is known now
+fn constant(v: str) -> int? {
+  if let m = v.captures("^(\\(- )?([0-9]{1,18})\\)?$") {
+    return if m[1] == "" { int(m[2]) } else { -int(m[2]) }
+  }
+  return nil
+}
+
+# 2 to the n, for n up to 63
+fn power(n: int) -> str {
+  var all = 1
+  for i in 0..min(n, 62) {
+    all *= 2
+  }
+  return if n == 63 { "9223372036854775808" } else { str(all) }
+}
+
+# bit_and(v, mask): each run of ones in the mask cuts a piece out of v. mod and div round down, so this holds below 0 too
+fn masked(v: str, mask: int) -> str {
+  if mask < 0 {
+    return "(- \(v) \(masked(v, -1 - mask)))"
+  }
+  let parts = ["0"]
+  var at = 0
+  var left = mask
+  while left > 0 {
+    var size = 0
+    while left % 2 == 1 {
+      size += 1
+      left /= 2
+    }
+    if size > 0 {
+      parts.append("(* (mod (div \(v) \(power(at))) \(power(size))) \(power(at)))")
+    }
+    at += size + 1
+    left /= 2
+  }
+  return "(+ 0 \(parts.join(" ")))"
 }
 
 # all a function says about itself but its uses
@@ -702,11 +871,11 @@ fn beyond(f: Ast) -> str? {
     return "it is generic"
   }
   for p in f.kids[1].kids {
-    if not (p.kids[1].text in ["int", "bool"]) {
+    if not readable(p.kids[1].text) {
       return "it takes a \(p.kids[1].text)"
     }
   }
-  if not (f.kids[2].text in ["int", "bool", "void"]) {
+  if f.kids[2].text != "void" and not readable(f.kids[2].text) {
     return "it returns a \(f.kids[2].text)"
   }
   return nil
@@ -735,7 +904,7 @@ fn breaking(p: Prover, g: Goal, params: [Term]) -> str {
   for size in sizes {
     ask += "(push)\n"
     for t in params {
-      if t.ty == "int" and size != "" {
+      if t.ty != "bool" and size != "" {
         ask += "(assert (<= (- \(size)) \(t.v) \(size)))\n"
       }
     }
@@ -792,7 +961,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
       p.path = back.path
       let seen = copied([scope])
       if back.v.ty != "void" {
-        seen[0]["result"] = back.v
+        seen[0]["result"] = Term(back.v.v, f.kids[2].text)
       }
       p.scopes = seen
       for t in vows(f) {
@@ -831,7 +1000,8 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
       }
       continue
     }
-    let broken = "\(key)(\(breaking(p, g, params)))\n\(place)\(g.what)"
+    let with = breaking(p, g, params)
+    let broken = (if with == "?" { "\(key)(), with arguments Z3 had no time to name" } else { "\(key)(\(with))" }) + "\n\(place)\(g.what)"
     if not g.guess {
       return Verdict("FAIL", broken)
     }

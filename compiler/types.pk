@@ -127,13 +127,47 @@ fn size_of(ty: str) -> int {
   return if ty == "bool" { 1 } else { 8 }
 }
 
-# the LLVM type; i32 is there for C. Anything that is not a number is a pointer
+# the types with no parts, by name
+fn plain_types() -> [str] {
+  return ["int", "float", "bool", "str", "u8", "u16", "u32", "i8", "i16", "i32"]
+}
+
+# how many bits a sized int has: 8 for u8 and i8. 0 for any other type
+fn width(ty: str) -> int {
+  match ty {
+    "u8", "i8" { return 8 }
+    "u16", "i16" { return 16 }
+    "u32", "i32" { return 32 }
+    else { return 0 }
+  }
+}
+
+# int or a sized one. All of them are an i64 while the program works on them, and a sized one is cut to size after
+# each step, so it is always a number its type can hold
+fn whole(ty: str) -> bool {
+  return ty == "int" or width(ty) > 0
+}
+
+# the smallest and the largest number a sized type holds
+fn ends_of(ty: str) -> (int, int) {
+  var all = 1
+  for i in 0..width(ty) {
+    all *= 2
+  }
+  return if ty[0] == "u" { (0, all - 1) } else { (-all / 2, all / 2 - 1) }
+}
+
+# the LLVM type; c_int is C's own, "c u8" one that comes from C, and "to u8" one that goes there. Anything that is not a number is a pointer
 fn ll(ty: str) -> str {
   match ty {
-    "int" { return "i64" }
+    "int", "u8", "u16", "u32", "i8", "i16", "i32" { return "i64" }
     "float" { return "double" }
     "bool" { return "i1" }
-    "void", "i32" { return ty }
+    "void" { return ty }
+    "c_int" { return "i32" }
+    "c u8", "c u16", "c u32", "c i8", "c i16", "c i32" { return "i\(width(ty[2..]))" }
+    "to u8", "to u16", "to u32" { return "i\(width(ty[3..])) zeroext" }
+    "to i8", "to i16", "to i32" { return "i\(width(ty[3..])) signext" }
     else { return "ptr" }
   }
 }

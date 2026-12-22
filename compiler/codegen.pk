@@ -15,6 +15,7 @@ import "loader.pk"
 struct Val {
   v: str
   ty: str
+  plain: bool = false  # an int as it stands in the source, which can still be any size
 }
 
 struct Var {
@@ -75,6 +76,7 @@ struct Frame {
   captured: [str: bool] = [:]
   has_try: bool = false
   tries: int = 0
+  unsafe: bool = false
   binds: [str: str] = [:]
   failed: bool = false
 }
@@ -298,6 +300,9 @@ fn touches(name: str) -> (str, str) {
       return (name[4..], "files")
     }
     "@pk_run" { return ("run", "shell") }
+    "@pk_peek_u8", "@pk_peek_u16", "@pk_peek_u32", "@pk_peek_i8", "@pk_peek_i16", "@pk_peek_i32", "@pk_poke_u8", "@pk_poke_u16", "@pk_poke_u32", "@pk_poke_i8", "@pk_poke_i16", "@pk_poke_i32" {
+      return (name[4..], "memory")
+    }
     "@pk_http" { return ("http", "network") }
     "@pk_input" { return ("input", "input") }
     "@pk_read_stdin" { return ("read_stdin", "input") }
@@ -307,16 +312,17 @@ fn touches(name: str) -> (str, str) {
 
 # the body with its contract around it. requires is checked on the way in. With an ensures the body becomes a closure
 # that is called on the spot, so every return in it lands in `result`, and the conditions still see the parameters
-fn contracted(key: str, f: Ast) -> Ast {
-  let terms = promises(f)
+fn contracted(key: str, f: Ast, bare: bool) -> Ast {
+  # an ensures takes a closure to check, so with --bare it is there for plank prove
+  let terms = promises(f).filter(fn(t) => not bare or t.kids[0].text == "requires")
   let sizes = f.kids[9].kids.filter(fn(t) => t.kids[0].text == "decreases")
   if len(terms) == 0 and len(sizes) == 0 {
     return f.kids[3]
   }
-  let plain = ["int", "float", "bool", "str"]
+  let plain = plain_types()
   let got = noasts()
   for p in f.kids[1].kids {
-    if p.kids[1].text in plain {
+    if p.kids[1].text in plain and not bare {
       got.append(word((if len(got) > 0 { ", " } else { "" }) + p.kids[0].text + " = ", f.line))
       got.append(node("Name", f.line, [s(p.kids[0].text)]))
     }
@@ -425,6 +431,8 @@ struct Gen {
   globals: [str] = []
   cfns: [str: str] = [:]
   made: [str: bool] = [:]
+  bare: bool = false  # for a machine with nothing on it: no runtime to call, and no main
+  now: int = 0  # the line being compiled, for what bare cannot have
   tasks: bool = false  # whether the program starts any, so its closures have to say how to copy themselves
   errors: [str] = []
   broken: [str: bool] = [:]
@@ -491,14 +499,25 @@ struct Gen {
     self.label(no)
   }
 
+  # when cond does not hold, stop with a message that is known now
+  fn must(cond: str, line: int, why: str) {
+    let bad = self.fresh("failed")
+    let fine = self.fresh("fine")
+    self.branch(cond, fine, bad)
+    self.label(bad)
+    self.panic(line, self.text(why))
+    self.label(fine)
+  }
+
   fn phi(ty: str, a: Val, a_end: str, b: Val, b_end: str) -> Val {
     return Val(self.op("phi \(ll(ty)) [ \(a.v), %\(a_end) ], [ \(b.v), %\(b_end) ]"), ty)
   }
 
   # write the current function out and go back to the one before
-  fn finish(old: Frame, head: str) {
+  fn finish(old: Frame, head: str, reach: str = "internal ") {
     self.f.slots.append(self.f.code.join("\n"))
-    self.out.append("define internal \(head) {\nentry:\n" + self.f.slots.join("\n") + "\n}\n")
+    let how = if self.bare { " noimplicitfloat noredzone nounwind" } else { "" }  # a kernel may not touch the float registers
+    self.out.append("define \(reach)\(head)\(how) {\nentry:\n" + self.f.slots.join("\n") + "\n}\n")
     self.f = old
   }
 
@@ -522,6 +541,18 @@ struct Gen {
 
   # call a C function from libc, libm or the runtime, declared on first use
   fn call_c(name: str, ret: str, args: [Val]) -> Val {
+    self.runtime()
+    return self.call_out(name, ret, args)
+  }
+
+  # what is about to be written calls the runtime or the C library, and with --bare there is neither
+  fn runtime() {
+    if self.bare {
+      throw "\(self.now): this needs Plank's runtime, and --bare has none: no structs, lists, dicts, tuples, closures, try, print, files, or text made as it runs"
+    }
+  }
+
+  fn call_out(name: str, ret: str, args: [Val]) -> Val {
     if not (name in self.cfns) {
       self.cfns[name] = "declare \(ll(ret)) @\(name)(" + args.map(fn(a) => ll(a.ty)).join(", ") + ")"
     }
@@ -548,7 +579,7 @@ struct Gen {
   fn panic(line: int, msg: Val) {
     let a = self.at([], line)
     a.append(msg)
-    self.call_c("pk_panic", "void", a)
+    self.call_out(if self.bare { "plank_panic" } else { "pk_panic" }, "void", a)
     self.stop("unreachable")
   }
 
@@ -673,6 +704,7 @@ struct Gen {
   fn bits(v: Val) -> Val {
     match v.ty {
       "int" { return v }
+      "u8", "u16", "u32", "i8", "i16", "i32" { return Val(v.v, "int") }
       "float" { return Val(self.op("bitcast double \(v.v) to i64"), "int") }
       "bool" { return Val(self.op("zext i1 \(v.v) to i64"), "int") }
       else { return Val(self.op("ptrtoint ptr \(v.v) to i64"), "int") }
@@ -682,6 +714,7 @@ struct Gen {
   fn unbits(v: Val, ty: str) -> Val {
     match ty {
       "int" { return v }
+      "u8", "u16", "u32", "i8", "i16", "i32" { return Val(v.v, ty) }
       "float" { return Val(self.op("bitcast i64 \(v.v) to double"), ty) }
       "bool" { return Val(self.op("trunc i64 \(v.v) to i1"), ty) }
       else { return Val(self.op("inttoptr i64 \(v.v) to ptr"), ty) }
@@ -689,7 +722,8 @@ struct Gen {
   }
 
   # a dict's key as 8 bytes; -0.0 is 0.0
-  fn key(v: Val, want: str, line: int) -> Val {
+  fn key(got: Val, want: str, line: int) -> Val {
+    let v = self.adapt(got, want, line)
     if not fits(v.ty, want) {
       throw "\(line): this dict's keys are \(want), got \(v.ty)"
     }
@@ -699,7 +733,7 @@ struct Gen {
 
   # how the runtime tells keys apart: a number for the plain types, or else a row of functions made for this one
   fn key_kind(ty: str) -> Val {
-    let plain = ["int", "str", "float", "bool"].index_of(ty)
+    let plain = ["int", "str", "float", "bool"].index_of(if whole(ty) { "int" } else { ty })
     if plain != nil {
       return self.num(plain!)
     }
@@ -714,14 +748,14 @@ struct Gen {
 
   # nothing in it can be changed, so a dict need not keep a key of its own
   fn frozen(ty: str) -> bool {
-    if ty in ["int", "float", "bool", "str"] {
+    if ty in plain_types() {
       return true
     }
     if is_opt(ty) {
       return self.frozen(inside(ty))
     }
     if ty in self.enums {
-      return len(self.enums[ty].sigs.filter(fn(sg) => len(sg.types.filter(fn(t) => not (t in ["int", "float", "bool", "str"]))) > 0)) == 0
+      return len(self.enums[ty].sigs.filter(fn(sg) => len(sg.types.filter(fn(t) => not (t in plain_types()))) > 0)) == 0
     }
     let parts = tuple_parts(ty)
     return len(parts) > 0 and len(parts.filter(fn(t) => not self.frozen(t))) == 0
@@ -852,6 +886,11 @@ struct Gen {
         }
       }
       "While" { self.inside_of([], k[1].kids, true) }
+      "Unsafe" {
+        self.f.unsafe = true
+        self.inside_of([], k[0].kids, false)
+        self.f.unsafe = false
+      }
       "WhileLet" { self.inside_of([k[0].text], k[2].kids, true) }
       "For" { self.inside_of([k[0].text], k[3].kids, true) }
       "ForIn" { self.inside_of(if k[3].kind == "s" { [k[0].text, k[3].text] } else { [k[0].text] }, k[2].kids, true) }
@@ -892,7 +931,9 @@ struct Gen {
     let impls: [Item] = []
     for t in prog.items {
       if t.a.kind == "Fn" {
-        items.append(t)
+        if not self.bare or t.key != "main" {
+          items.append(t)
+        }
         continue
       }
       if t.a.kind == "Impl" {
@@ -936,7 +977,8 @@ struct Gen {
       }
     }
     let main = self.fns.get("main")
-    if main == nil or len(main!.names) > 0 or main!.ret != "void" {
+    if self.bare {
+    } else if main == nil or len(main!.names) > 0 or main!.ret != "void" {
       self.wrong("1: need a `fn main()` with no parameters and no return type")
     }
     var i = 0
@@ -955,6 +997,14 @@ struct Gen {
     self.hold_to_uses(items)
     if len(self.errors) > 0 {
       return ""
+    }
+    if self.bare {
+      for t in items {  # what this file has, C can call
+        if t.a.kind == "Fn" and t.a.line < stride() and t.key in self.fns and self.fns[t.key].c_name == "" {
+          self.export(t)
+        }
+      }
+      return self.globals.join("\n") + "\n\n" + self.cfns.values().join("\n") + "\n\n" + self.out.join("\n")
     }
     var finish = ""
     if self.tasks {
@@ -1055,7 +1105,7 @@ struct Gen {
         throw "\(a.line): \(name) is generic; write impl \(said) for \(name)<\(want.join(", "))>"
       }
       generic = true
-    } else if ty in ["int", "float", "bool", "str"] or ty in self.structs or ty in self.enums {
+    } else if ty in plain_types() or ty in self.structs or ty in self.enums {
       if len(tps) > 0 {
         throw "\(a.line): \(name) is not generic, it takes no <>"
       }
@@ -1141,7 +1191,7 @@ struct Gen {
 
   # a type someone wrote: make it if it is a generic one used for the first time, complain if there is no such thing
   fn known(ty: str, line: int) {
-    if ty in ["int", "float", "bool", "str", "void"] or ty in self.structs or ty in self.enums {
+    if ty == "void" or ty in plain_types() or ty in self.structs or ty in self.enums {
       return
     }
     if ty in self.traits {
@@ -1279,7 +1329,7 @@ struct Gen {
     if key in self.fns or (key in self.generics and self.generics[key].a.kind == "Fn") {
       throw "\(f.line): function '\(key)' defined twice"
     }
-    if key in ["print", "int", "float", "str", "len", "input", "assert"] or key in self.structs or key in self.enums {
+    if key in ["print", "len", "input", "assert"] or key in plain_types() or key in self.structs or key in self.enums {
       throw "\(f.line): '\(key)' is a built-in or a struct, pick another name"
     }
     if len(tparams_of(f)) > 0 {
@@ -1306,8 +1356,8 @@ struct Gen {
   }
 
   fn c_type(f: Ast, ty: str) {
-    if not (ty in ["int", "float", "bool", "str", "void"]) {
-      throw "\(f.line): extern fn \(f.kids[0].text) can only pass int, float, bool and str, not \(ty)"
+    if ty != "void" and not (ty in plain_types()) {
+      throw "\(f.line): extern fn \(f.kids[0].text) can only pass numbers, bool and str, not \(ty)"
     }
   }
 
@@ -1315,7 +1365,7 @@ struct Gen {
     let f = t.a
     let sg = self.fns[t.key]
     let old = self.f
-    let body = contracted(t.key, f)
+    let body = contracted(t.key, f, self.bare)
     self.f = Frame(ret: sg.ret, has_try: has_kind(body, "Try"), binds: t.binds)
     captures(body, self.f.captured)
     self.open()
@@ -1574,6 +1624,7 @@ struct Gen {
 
   fn compile(x: Ast) {
     let k = x.kids
+    self.now = x.line
     match x.kind {
       "Let" { self.let_stmt(x) }
       "LetTuple" { self.let_tuple(x) }
@@ -1588,6 +1639,14 @@ struct Gen {
       "For" { self.for_stmt(x) }
       "ForIn" { self.for_in(x) }
       "Try" { self.try_stmt(x) }
+      "Unsafe" {
+        let was = self.f.unsafe
+        self.f.unsafe = true
+        self.open()
+        self.stmts(k[0].kids)
+        self.close()
+        self.f.unsafe = was
+      }
       "Break" {
         let l = self.loop(x)
         l.broke = true
@@ -1600,6 +1659,10 @@ struct Gen {
         self.jump(l.next)
       }
       "Throw" {
+        if self.bare and k[0].kind == "Interp" {  # nowhere to put text together, so only how it starts
+          self.panic(x.line, self.text(k[0].kids[0].kids[0].kids[0].text.trim()))
+          return
+        }
         let v = self.expr(k[0])
         if v.ty != "str" {
           throw "\(x.line): throw takes a str message, got \(v.ty)"
@@ -1681,7 +1744,7 @@ struct Gen {
       place = Val(slot.ptr, slot.ty)
       what = "'\(name)'"
     }
-    let v = first ?? self.expr(x.kids[1])
+    let v = self.adapt(first ?? self.expr(x.kids[1]), place.ty, x.line)
     if not fits(v.ty, place.ty) {
       throw "\(x.line): cannot assign \(v.ty) to \(what) which holds \(place.ty)"
     }
@@ -1692,7 +1755,7 @@ struct Gen {
   fn give(x: Ast) {
     let bare = x.kids[0].kind == "r"
     let ret = self.f.ret
-    let v = if bare { Val("", "void") } else { self.any(x.kids[0], if ret == "_" or ret == "void" { "" } else { ret }) }
+    let v = if bare { Val("", "void") } else { self.adapt(self.any(x.kids[0], if ret == "_" or ret == "void" { "" } else { ret }), ret, x.line) }
     if ret == "_" {
       self.f.ret = v.ty
     }
@@ -2042,6 +2105,7 @@ struct Gen {
     let caught = self.fresh("catch")
     let done = self.fresh("endtry")
     let jb = self.call_c("pk_try_push", "str", [])
+    self.runtime()
     self.cfns["_setjmp"] = "declare i32 @_setjmp(ptr) returns_twice"
     let back = self.op("call i32 @_setjmp(ptr \(jb.v)) returns_twice")
     self.branch(self.op("icmp eq i32 \(back), 0"), body, caught)
@@ -2069,7 +2133,7 @@ struct Gen {
 
   # hint is the type the place wants, so a closure there can leave its own types off
   fn hinted(e: Ast, hint: str) -> Val {
-    let v = self.any(e, hint)
+    let v = self.adapt(self.any(e, hint), hint, e.line)
     if v.ty == "void" {
       throw "\(e.line): this call returns nothing, it cannot be used as a value"
     }
@@ -2080,7 +2144,7 @@ struct Gen {
   fn any(e: Ast, hint: str) -> Val {
     let k = e.kids
     match e.kind {
-      "Num" { return Val(if k[1].text == "float" { float_text(k[0].text) } else { k[0].text }, k[1].text) }
+      "Num" { return Val(if k[1].text == "float" { float_text(k[0].text) } else { decimal(k[0].text) }, k[1].text, k[1].text == "int") }
       "Str" { return self.text(if let cut = k[0].text.find(nul()) { k[0].text[..cut] } else { k[0].text }) }
       "Bool" { return Val(k[0].text, "bool") }
       "Nil" { return Val("null", "nil") }
@@ -2098,11 +2162,11 @@ struct Gen {
       "Binary" { return self.binary(e) }
       "Unwrap" { return self.unwrap(e) }
       "ResultTry" { return self.result_try(e) }
-      "IfExpr" { return self.if_expr(e) }
+      "IfExpr" { return self.if_expr(e, hint) }
       "IfLetExpr" { return self.if_let_expr(e) }
-      "List" { return self.list_expr(e) }
-      "Dict" { return self.dict_expr(e) }
-      "Tuple" { return self.tuple_expr(e) }
+      "List" { return self.list_expr(e, hint) }
+      "Dict" { return self.dict_expr(e, hint) }
+      "Tuple" { return self.tuple_expr(e, hint) }
       "Index" { return self.index_expr(e) }
       "Slice" { return self.slice_expr(e) }
       "Field" {
@@ -2156,8 +2220,11 @@ struct Gen {
       }
       return self.flip(v.v)
     }
-    if v.ty == "int" {
-      return Val(self.op("sub i64 0, \(v.v)"), "int")
+    if v.plain and v.v[0] != "-" and len(v.v) < 19 {
+      return Val("-" + v.v, "int", true)
+    }
+    if whole(v.ty) {
+      return self.cut(self.op("sub i64 0, \(v.v)"), v.ty)
     }
     if v.ty == "float" {
       return Val(self.op("fneg double \(v.v)"), "float")
@@ -2177,8 +2244,10 @@ struct Gen {
     if op == "??" {
       return self.coalesce(e)
     }
-    let a = self.expr(e.kids[1])
-    let b = self.expr(e.kids[2])
+    var a = self.expr(e.kids[1])
+    var b = self.expr(e.kids[2])
+    a = self.adapt(a, b.ty, e.line)
+    b = self.adapt(b, a.ty, e.line)
     if op == "in" {
       return self.contains(a, b, e.line)
     }
@@ -2189,15 +2258,15 @@ struct Gen {
       }
     }
     if ty != b.ty {
-      var fix = if ty == "str" or b.ty == "str" { "str()" } else { "int() or float()" }
+      var fix = if ty == "str" or b.ty == "str" { "str()" } else if width(ty) > 0 or width(b.ty) > 0 { "\(if width(ty) > 0 { ty } else { b.ty })() or int()" } else { "int() or float()" }
       if is_opt(ty) or is_opt(b.ty) {
         fix = "if let, ?? or ! to get the value out of the optional first"
       }
       throw "\(e.line): \(ty) \(op) \(b.ty): types must match, use \(fix)"
     }
-    if op in ["<", ">", "<=", ">="] and ty in ["int", "float", "str", "bool"] {
+    if op in ["<", ">", "<=", ">="] and ty in plain_types() {
       if ty == "str" {
-        let diff = self.call_c("strcmp", "i32", [a, b])
+        let diff = self.call_c("strcmp", "c_int", [a, b])
         return Val(self.op("\(cmp_op(op, "int")) i32 \(diff.v), 0"), "bool")
       }
       if ty == "bool" {
@@ -2211,19 +2280,48 @@ struct Gen {
     if ty == "float" {
       return Val(self.op("\(float_op(op)) double \(a.v), \(b.v)"), ty)
     }
-    if ty != "int" {
+    if not whole(ty) {
       throw "\(e.line): \(op) is not defined for \(ty)"
     }
     if op == "/" or op == "%" {
-      self.guard(self.op("icmp eq i64 \(b.v), 0"), "pk_div_panic", self.at([], e.line))
+      if self.bare {
+        self.must(self.op("icmp ne i64 \(b.v), 0"), e.line, "division by zero")
+      } else {
+        self.guard(self.op("icmp eq i64 \(b.v), 0"), "pk_div_panic", self.at([], e.line))
+      }
       if e.kids[2].kind != "Num" {  # the smallest int over -1 does not fit, and x86 stops the program; wrap like the rest
         let minus = self.op("icmp eq i64 \(b.v), -1")
         let by = self.op("select i1 \(minus), i64 1, i64 \(b.v)")
         let got = self.op("\(int_op(op)) i64 \(a.v), \(by)")
-        return Val(self.op("select i1 \(minus), i64 \(if op == "/" { self.op("sub i64 0, \(a.v)") } else { "0" }), i64 \(got)"), ty)
+        return self.cut(self.op("select i1 \(minus), i64 \(if op == "/" { self.op("sub i64 0, \(a.v)") } else { "0" }), i64 \(got)"), ty)
       }
     }
-    return Val(self.op("\(int_op(op)) i64 \(a.v), \(b.v)"), ty)
+    return self.cut(self.op("\(int_op(op)) i64 \(a.v), \(b.v)"), ty)
+  }
+
+  # an i64 as a number ty can hold: what does not fit wraps, as it does for an int
+  fn cut(v: str, ty: str) -> Val {
+    let bits = width(ty)
+    if bits == 0 {
+      return Val(v, ty)
+    }
+    if ty[0] == "u" {
+      return Val(self.op("and i64 \(v), \(ends_of(ty).1)"), ty)
+    }
+    return Val(self.op("ashr i64 \(self.op("shl i64 \(v), \(64 - bits)")), \(64 - bits)"), ty)
+  }
+
+  # a plain 5 is whatever int the place wants, as long as it fits
+  fn adapt(v: Val, want: str, line: int) -> Val {
+    let ty = if is_opt(want) { inside(want) } else { want }
+    if not v.plain or v.ty != "int" or width(ty) == 0 {
+      return v
+    }
+    let (low, high) = ends_of(ty)
+    if len(v.v) > 12 or int(v.v) < low or int(v.v) > high {
+      throw "\(line): \(v.v) does not fit in a \(ty), which holds \(low) to \(high)"
+    }
+    return Val(v.v, ty)
   }
 
   # == as a bool, whatever the two sides are; nil when their types can not be compared, so the caller can say so
@@ -2263,8 +2361,8 @@ struct Gen {
   fn same(a: Val, b: Val) -> str {
     match a.ty {
       "float" { return self.op("fcmp oeq double \(a.v), \(b.v)") }
-      "str" { return self.op("icmp eq i32 \(self.call_c("strcmp", "i32", [a, b]).v), 0") }
-      "int", "bool" { return self.op("icmp eq \(ll(a.ty)) \(a.v), \(b.v)") }
+      "str" { return self.op("icmp eq i32 \(self.call_c("strcmp", "c_int", [a, b]).v), 0") }
+      "int", "bool", "u8", "u16", "u32", "i8", "i16", "i32" { return self.op("icmp eq \(ll(a.ty)) \(a.v), \(b.v)") }
       else { }
     }
     if len(fn_parts(a.ty)) > 0 {
@@ -2339,7 +2437,8 @@ struct Gen {
     return if ty in self.structs { self.structs[ty].types } else { tuple_parts(ty) }
   }
 
-  fn contains(item: Val, all: Val, line: int) -> Val {
+  fn contains(one: Val, all: Val, line: int) -> Val {
+    let item = self.adapt(one, if is_list(all.ty) and all.ty != "[]" { elem_of(all.ty) } else if is_dict(all.ty) and all.ty != "[:]" { kv_of(all.ty)[0] } else { "" }, line)
     if all.ty == "[]" or all.ty == "[:]" {
       return Val("false", "bool")
     }
@@ -2411,7 +2510,7 @@ struct Gen {
     let done = self.fresh("endsome")
     self.branch(self.is_nil(a), none, some)
     self.label(none)
-    let b = self.expr(e.kids[2])
+    let b = self.hinted(e.kids[2], inside(a.ty))
     let ty = if b.ty == a.ty { a.ty } else { inside(a.ty) }
     if not fits(b.ty, ty) {
       throw "\(e.line): ?? fallback should be \(inside(a.ty)), got \(b.ty)"
@@ -2437,13 +2536,13 @@ struct Gen {
     return self.load(v.v, inside(v.ty))
   }
 
-  fn if_expr(e: Ast) -> Val {
+  fn if_expr(e: Ast, hint: str) -> Val {
     let yes = self.fresh("yes")
     let no = self.fresh("no")
     self.branch(self.cond(e.kids[0]), yes, no)
     self.label(yes)
-    let a = self.expr(e.kids[1])
-    return self.sides(e, a, self.f.block, no, e.kids[2])
+    let a = self.hinted(e.kids[1], hint)
+    return self.sides(e, a, self.f.block, no, e.kids[2], hint)
   }
 
   fn if_let_expr(e: Ast) -> Val {
@@ -2459,18 +2558,18 @@ struct Gen {
     self.declare(e.kids[0].text, self.load(v.v, inside(v.ty)), false, e.line)
     let a = self.expr(e.kids[2])
     self.close()
-    return self.sides(e, a, self.f.block, no, e.kids[3])
+    return self.sides(e, a, self.f.block, no, e.kids[3], "")
   }
 
   # the second side of an if, then both into one value. Each side is made to fit in its own block, and the first
   # side's type is only settled once the second is known, so each gets a little block of its own at the end
-  fn sides(e: Ast, a: Val, a_end: str, no: str, other: Ast) -> Val {
+  fn sides(e: Ast, a: Val, a_end: str, no: str, other: Ast, hint: str) -> Val {
     let a_fit = self.fresh("fit")
     let b_fit = self.fresh("fit")
     let done = self.fresh("endif")
     self.jump(a_fit)
     self.label(no)
-    let b = self.expr(other)
+    let b = self.hinted(other, hint)
     self.jump(b_fit)
     var ty = a.ty
     if a.ty != b.ty {
@@ -2496,16 +2595,20 @@ struct Gen {
     return self.phi(ty, x, a_fit, y, b_fit)
   }
 
-  fn list_expr(e: Ast) -> Val {
-    let items = e.kids[0].kids.map(fn(x) => self.expr(x))
+  fn list_expr(e: Ast, hint: str) -> Val {
+    let each = if is_list(hint) { elem_of(hint) } else { "" }
+    let items = e.kids[0].kids.map(fn(x) => self.hinted(x, each))
     if len(items) == 0 {
       return self.call_c("pk_list_new", "[]", [self.num(0), self.num(8)])
     }
     var ty = items[0].ty
     for v in items {
-      if ty in ["[]", "[:]", "nil"] {
-        ty = v.ty  # an empty [] takes the type of its neighbours
+      if ty in ["[]", "[:]", "nil"] or width(v.ty) > 0 {
+        ty = v.ty  # an empty [] takes the type of its neighbours, and so does a plain 5
       }
+    }
+    for i, v in items {
+      items[i] = self.adapt(v, ty, e.line)
     }
     for v in items {
       if not fits(v.ty, ty) {
@@ -2519,7 +2622,8 @@ struct Gen {
     return lst
   }
 
-  fn dict_expr(e: Ast) -> Val {
+  fn dict_expr(e: Ast, hint: str) -> Val {
+    let each = if is_dict(hint) { kv_of(hint) } else { ["", ""] }
     let ks = e.kids[0].kids
     if len(ks) == 0 {
       return self.call_c("pk_dict_new", "[:]", [self.num(0)])
@@ -2527,8 +2631,8 @@ struct Gen {
     let keys: [Val] = []
     let vals: [Val] = []
     for i, k in ks {
-      keys.append(self.expr(k))
-      vals.append(self.expr(e.kids[1].kids[i]))
+      keys.append(self.hinted(k, each[0]))
+      vals.append(self.hinted(e.kids[1].kids[i], each[1]))
     }
     let kt = keys[0].ty
     let vt = vals[0].ty
@@ -2548,8 +2652,12 @@ struct Gen {
     return d
   }
 
-  fn tuple_expr(e: Ast) -> Val {
-    let items = e.kids[0].kids.map(fn(x) => self.expr(x))
+  fn tuple_expr(e: Ast, hint: str) -> Val {
+    let each = tuple_parts(hint)
+    let items: [Val] = []
+    for i, x in e.kids[0].kids {
+      items.append(self.hinted(x, if len(each) == len(e.kids[0].kids) { each[i] } else { "" }))
+    }
     for v in items {
       if v.ty in ["nil", "[]", "[:]"] {
         throw "\(e.line): a tuple part cannot be a bare \(v.ty); give it a type first, like let x: int? = nil"
@@ -2746,7 +2854,7 @@ struct Gen {
     }
     let code = self.fresh("@lambda.")
     let old = self.f
-    self.f = Frame(ret: ret, has_try: has_kind(e.kids[2], "Try"), binds: old.binds)
+    self.f = Frame(ret: ret, has_try: has_kind(e.kids[2], "Try"), binds: old.binds, unsafe: old.unsafe)
     for n in old.captured {
       self.f.captured[n] = true
     }
@@ -2814,11 +2922,68 @@ struct Gen {
     if sg.c_name == "" {
       return self.call("@\"pk.\(key)\"", sg.ret, vals)
     }
-    let args = vals.map(fn(v) => if v.ty == "bool" { Val(self.op("zext i1 \(v.v) to i32"), "i32") } else { v })
-    if sg.ret == "bool" {
-      return Val(self.op("trunc i32 \(self.call_c(sg.c_name, "i32", args).v) to i1"), "bool")
+    let args = vals.map(fn(v) => self.to_c(v))
+    if sg.ret == "bool" or width(sg.ret) > 0 {
+      return self.from_c(self.call_out(sg.c_name, if sg.ret == "bool" { "c_int" } else { "c " + sg.ret }, args).v, sg.ret)
     }
-    return self.call_c(sg.c_name, sg.ret, args)
+    return self.call_out(sg.c_name, sg.ret, args)
+  }
+
+  # a value as C has it: a bool is an int there, and a sized int has its own size
+  fn to_c(v: Val) -> Val {
+    if v.ty == "bool" {
+      return Val(self.op("zext i1 \(v.v) to i32"), "c_int")
+    }
+    return if width(v.ty) > 0 { Val(self.op("trunc i64 \(v.v) to i\(width(v.ty))"), "to " + v.ty) } else { v }
+  }
+
+  # C may leave anything in the bits past the size of what it hands over, so they are filled in here
+  fn from_c(v: str, ty: str) -> Val {
+    if ty == "bool" {
+      return Val(self.op("icmp ne i32 \(v), 0"), ty)
+    }
+    return if width(ty) > 0 { Val(self.op("\(if ty[0] == "u" { "zext" } else { "sext" }) i\(width(ty)) \(v) to i64"), ty) } else { Val(v, ty) }
+  }
+
+  # a function of this file as C calls it, by its own name
+  fn export(t: Item) {
+    let sg = self.fns[t.key]
+    let old = self.f
+    self.f = Frame()
+    let args: [Val] = []
+    let params = none()
+    for i, ty in sg.types {
+      params.append("\(if ty == "bool" { "i32" } else if width(ty) > 0 { ll("c " + ty) } else { ll(ty) }) %a\(i)")
+      args.append(self.from_c("%a\(i)", ty))
+    }
+    let got = self.call("@\"pk.\(t.key)\"", sg.ret, args)
+    let sign = if width(sg.ret) == 0 { "" } else if sg.ret[0] == "u" { "zeroext " } else { "signext " }
+    if sg.ret == "void" {
+      self.stop("ret void")
+    } else {
+      let v = self.to_c(got)
+      self.stop("ret \(ll(v.ty).split()[0]) \(v.v)")
+    }
+    let ret = if sg.ret == "bool" { "i32" } else if width(sg.ret) > 0 { ll("c " + sg.ret) } else { ll(sg.ret) }
+    self.finish(old, "\(sign)\(ret) @\"\(t.key)\"(" + params.join(", ") + ")", "")
+  }
+
+  # raw memory: one read or write of exactly this size, at an address, that nothing leaves out or moves
+  fn memory(line: int, name: str, args: [Val]) -> Val {
+    let ty = name[5..]
+    let read = name.starts_with("peek")
+    if not self.f.unsafe {
+      throw "\(line): \(name)() \(if read { "reads" } else { "writes" }) raw memory, and nothing checks the address, so it has to be inside unsafe { }"
+    }
+    if not read and len(args) == 2 {
+      args[1] = self.adapt(args[1], ty, line)
+    }
+    self.typed(line, name, args, if read { "int" } else { "int, " + ty })
+    let bits = "i\(width(ty))"
+    let head = "@pk_\(name)"
+    self.cfns["pk_" + name] = if read { "define internal i64 \(head)(i64 %at) alwaysinline {\n  %p = inttoptr i64 %at to ptr\n  %v = load volatile \(bits), ptr %p\n  %n = \(if ty[0] == "u" { "zext" } else { "sext" }) \(bits) %v to i64\n  ret i64 %n\n}" } else { "define internal void \(head)(i64 %at, i64 %n) alwaysinline {\n  %p = inttoptr i64 %at to ptr\n  %v = trunc i64 %n to \(bits)\n  store volatile \(bits) %v, ptr %p\n  ret void\n}" }
+
+    return self.call(head, if read { ty } else { "void" }, args)
   }
 
   fn invoke(clo: Val, vals: [Val]) -> Val {
@@ -2900,14 +3065,14 @@ struct Gen {
         throw "\(e.line): module \(parts[0]) has nothing called \(parts[1])"
       }
     }
-    if len(simple(name)) == 0 and not (name in ["print", "str", "len", "int", "float", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "pow", "assert", "input", "random", "http", "clock", "parse_time", "zip", "json_parse", "spawn"]) {
+    if len(simple(name)) == 0 and not (name in ["print", "str", "len", "int", "float", "abs", "min", "max", "u8", "u16", "u32", "i8", "i16", "i32", "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right", "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32", "sqrt", "floor", "ceil", "round", "pow", "assert", "input", "random", "http", "clock", "parse_time", "zip", "json_parse", "spawn"]) {
       throw "\(e.line): unknown function '\(name)'"
     }
     let vals: [Val] = []
     for a in args {
       let v = self.expr(a)
       # show a list as it is now, not after later arguments run
-      vals.append(if name == "print" and not (v.ty in ["int", "float", "bool"]) { self.to_str(v) } else { v })
+      vals.append(if name == "print" and not (whole(v.ty) or v.ty in ["float", "bool"]) { self.to_str(v) } else { v })
     }
     return self.builtin(e.line, name, vals)
   }
@@ -2933,7 +3098,7 @@ struct Gen {
     }
     let out: [Val] = []
     for i, name in sg.names {
-      let v = if name in filled { filled[name] } else { self.default_for(line, what, sg, name) }
+      let v = if name in filled { filled[name] } else { self.default_for(line, what, sg, name, sg.types[i]) }
       if not fits(v.ty, sg.types[i]) {
         throw "\(line): \(what) '\(name)' should be \(sg.types[i]), got \(v.ty)"
       }
@@ -2943,7 +3108,7 @@ struct Gen {
   }
 
   # a default cannot see the caller's variables, and its names mean what they mean where it was written
-  fn default_for(line: int, what: str, sg: Sig, name: str) -> Val {
+  fn default_for(line: int, what: str, sg: Sig, name: str, ty: str) -> Val {
     let d = sg.defaults.kids
     var i = 0
     while i < len(d) {
@@ -2953,7 +3118,7 @@ struct Gen {
         self.f.scopes = []
         self.f.binds = sg.binds
         self.open()
-        let v = self.expr(d[i + 1])
+        let v = self.hinted(d[i + 1], ty)
         self.f.scopes = scopes
         self.f.binds = binds
         return v
@@ -3016,6 +3181,14 @@ struct Gen {
       throw "\(e.line): \(name)() does not take labels"
     }
     let vals = args.map(fn(a) => self.expr(a))
+    if a_list or is_dict(on.ty) {  # xs.append(5), d.get(5, 0): what is held says which int it is
+      let parts = if a_list { [elem_of(on.ty)] } else { kv_of(on.ty) }
+      for i, v in vals {
+        if not a_list or not (name in ["remove_at", "insert"] and i == 0) {
+          vals[i] = self.adapt(v, parts[min(i, len(parts) - 1)], e.line)
+        }
+      }
+    }
     if on.ty == "str" {
       return self.str_method(e.line, name, on, vals)
     }
@@ -3204,7 +3377,7 @@ struct Gen {
         return self.load(acc, elem)
       }
       "min", "max" {
-        if not (elem in ["int", "float", "str"]) {
+        if not (whole(elem) or elem in ["float", "str"]) {
           throw "\(line): \(name)() needs a list of int, float or str, got [\(elem)]"
         }
         let order = self.list_fn(line, "sorted", on, noasts(), noasts())
@@ -3302,7 +3475,7 @@ struct Gen {
         throw "\(line): \(name)(by:) wants a \(by), got \(clo.ty)"
       }
       env = Val(clo.v, "str")
-    } else if not (elem in ["int", "float", "str"]) {
+    } else if not (whole(elem) or elem in ["float", "str"]) {
       throw "\(line): \(name)() on \(elem) needs by: fn(a, b) -> bool to say the order"
     }
     self.call_c("pk_list_sort", "void", [lst, size, Val(self.less_by(elem, by), "str"), env])
@@ -3324,7 +3497,7 @@ struct Gen {
     if by != "" {
       first = self.invoke(Val("%env", by), [a, b])
     } else if elem == "str" {
-      first.v = self.op("icmp slt i32 \(self.call_c("strcmp", "i32", [a, b]).v), 0")
+      first.v = self.op("icmp slt i32 \(self.call_c("strcmp", "c_int", [a, b]).v), 0")
     } else {
       first.v = self.op("\(cmp_op("<", elem)) \(ll(elem)) \(a.v), \(b.v)")
     }
@@ -3344,6 +3517,7 @@ struct Gen {
         return Val(self.op("select i1 \(v.v), ptr \(yes), ptr \(no)"), "str")
       }
       "int", "float" { return self.call_c("pk_str_" + v.ty, "str", [v]) }
+      "u8", "u16", "u32", "i8", "i16", "i32" { return self.call_c("pk_str_int", "str", [Val(v.v, "int")]) }
       else { }
     }
     if len(fn_parts(v.ty)) > 0 or self.shares(v.ty) {
@@ -3428,7 +3602,7 @@ struct Gen {
   # -- hashing and copying: like eq.<type>, a function for each type that needs one, made once
   fn hash_of(v: Val) -> Val {
     match v.ty {
-      "int", "bool" { return self.bits(v) }
+      "int", "bool", "u8", "u16", "u32", "i8", "i16", "i32" { return self.bits(v) }
       "float" { return self.key(v, "float", 0) }
       "str" { return self.call_c("pk_hash_text", "int", [v]) }
       else { return self.call(self.hash_fn(v.ty), "int", [v]) }
@@ -3487,7 +3661,7 @@ struct Gen {
 
   # a copy that shares nothing with v that anyone could change
   fn copy_of(v: Val) -> Val {
-    if v.ty in ["int", "float", "bool"] {
+    if whole(v.ty) or v.ty in ["float", "bool"] {
       return v
     }
     if v.ty == "str" {
@@ -3526,7 +3700,7 @@ struct Gen {
       if is_list(ty) {
         let elem = elem_of(ty)
         out = self.call_c("pk_copy_list", ty, [a, self.num(size_of(elem))])
-        if not (elem in ["int", "float", "bool"]) {
+        if not (whole(elem) or elem in ["float", "bool"]) {
           let w = self.each(out)
           let item = self.copy_of(w.item)
           self.store(item, self.item_ptr(out, self.load(w.i, "int"), elem))
@@ -3576,7 +3750,7 @@ struct Gen {
     self.branch(self.op("icmp slt i64 \(at.v), \(self.call_c("pk_dict_len", "int", [d]).v)"), body, done)
     self.label(body)
     for j, place in ["pk_dict_key_at", "pk_dict_val_at"] {
-      if not (kv[j] in ["int", "float", "bool"]) {
+      if not (whole(kv[j]) or kv[j] in ["float", "bool"]) {
         let cell = self.call_c(place, "str", [d, at])
         self.store(self.copy_of(self.load(cell.v, kv[j])), cell.v)
       }
@@ -3736,6 +3910,8 @@ struct Gen {
       "print" { return self.print_call(args) }
       "assert" { return self.assert_call(line, args) }
       "abs", "min", "max" { return self.pick(line, name, args) }
+      "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right" { return self.bitwise(line, name, args) }
+      "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32" { return self.memory(line, name, args) }
       "str" {
         self.arity(line, name, args, 1)
         return self.to_str(args[0])
@@ -3759,7 +3935,7 @@ struct Gen {
         }
         return self.call_c("pk_len", "int", args)
       }
-      "int", "float" {
+      "int", "float", "u8", "u16", "u32", "i8", "i16", "i32" {
         self.arity(line, name, args, 1)
         return self.convert(line, args[0], name)
       }
@@ -3884,10 +4060,11 @@ struct Gen {
     let spec = none()
     let bits = none()
     for a in args {
-      spec.append(if a.ty == "int" { "%lld" } else if a.ty == "float" { "%.15g" } else { "%s" })
+      spec.append(if whole(a.ty) { "%lld" } else if a.ty == "float" { "%.15g" } else { "%s" })
       let v = if a.ty == "bool" { self.to_str(a) } else { a }
       bits.append(", \(ll(v.ty)) \(v.v)")
     }
+    self.runtime()
     self.cfns["printf"] = "declare i32 @printf(ptr, ...)"
     self.op("call i32 (ptr, ...) @printf(ptr \(self.cstr(spec.join(" ") + "\n"))\(bits.join("")))")
     return Val("", "void")
@@ -3901,18 +4078,19 @@ struct Gen {
     let fine = self.fresh("fine")
     self.branch(args[0].v, fine, bad)
     self.label(bad)
-    let text = if len(args) == 2 { args[1] } else { self.text("") }
-    self.panic(line, self.concat(self.text("assertion failed: "), text))
+    let text = if len(args) == 2 { args[1] } else { self.text(if self.bare { "assertion failed" } else { "" }) }
+    self.panic(line, if self.bare { text } else { self.concat(self.text("assertion failed: "), text) })
     self.label(fine)
     return Val("", "void")
   }
 
   # abs, min and max: a comparison and a select
   fn pick(line: int, name: str, args: [Val]) -> Val {
+    self.alike(line, name, args)
     let want = if name == "abs" { 1 } else { 2 }
     self.arity(line, name, args, want)
     let ty = args[0].ty
-    if (ty != "int" and ty != "float") or args[want - 1].ty != ty {
+    if (not whole(ty) and ty != "float") or args[want - 1].ty != ty {
       let needs = if want == 2 { "numbers of one type" } else { "an int or a float" }
       throw "\(line): \(name)() needs \(needs), got \(args.map(fn(a) => a.ty).join(", "))"
     }
@@ -3923,16 +4101,57 @@ struct Gen {
       }
       let minus = self.op("sub i64 0, \(a)")
       let below = self.op("icmp slt i64 \(a), 0")
-      return Val(self.op("select i1 \(below), i64 \(minus), i64 \(a)"), ty)
+      return self.cut(self.op("select i1 \(below), i64 \(minus), i64 \(a)"), ty)
     }
     let b = args[1].v
     let first = self.op("\(cmp_op(if name == "min" { "<" } else { ">" }, ty)) \(ll(ty)) \(a), \(b)")
     return Val(self.op("select i1 \(first), \(ll(ty)) \(a), \(ll(ty)) \(b)"), ty)
   }
 
+  # max(a, 5): the plain one is as big as the other
+  fn alike(line: int, name: str, args: [Val]) {
+    if len(args) == 2 and not name.starts_with("shift") {
+      args[0] = self.adapt(args[0], args[1].ty, line)
+      args[1] = self.adapt(args[1], args[0].ty, line)
+    }
+  }
+
+  # the bits of an int, as two's complement has them
+  fn bitwise(line: int, name: str, args: [Val]) -> Val {
+    self.alike(line, name, args)
+    self.arity(line, name, args, if name == "bit_not" { 1 } else { 2 })
+    let ty = args[0].ty
+    let shift = name.starts_with("shift")
+    if not whole(ty) or (len(args) == 2 and args[1].ty != (if shift { "int" } else { ty })) {
+      throw "\(line): \(name)() needs \(if shift { "an int of any size, and an int to shift by" } else if len(args) == 1 { "an int of any size" } else { "two ints of one type" }), got \(args.map(fn(a) => a.ty).join(", "))"
+    }
+    let a = args[0].v
+    match name {
+      "bit_not" { return self.cut(self.op("xor i64 \(a), -1"), ty) }
+      "bit_and" { return Val(self.op("and i64 \(a), \(args[1].v)"), ty) }
+      "bit_or" { return Val(self.op("or i64 \(a), \(args[1].v)"), ty) }
+      "bit_xor" { return Val(self.op("xor i64 \(a), \(args[1].v)"), ty) }
+      else { }
+    }
+    let by = args[1].v
+    if not by.matches("^[0-9]+$") or len(by) > 2 or int(by) > 63 {
+      self.must(self.op("icmp ult i64 \(by), 64"), line, "\(name)() by less than 0 or more than 63")
+    }
+    return self.cut(self.op("\(if name == "shift_left" { "shl" } else { "ashr" }) i64 \(a), \(by)"), ty)
+  }
+
   fn convert(line: int, v: Val, to: str) -> Val {
     if v.ty == to {
       return v
+    }
+    if width(to) > 0 {
+      if v.ty == "str" {
+        throw "\(line): \(to)() takes a number; read the text with int() first"
+      }
+      return self.cut(self.convert(line, v, "int").v, to)
+    }
+    if width(v.ty) > 0 {
+      return self.convert(line, Val(v.v, "int"), to)
     }
     if v.ty == "str" {
       return self.call_c("pk_parse_" + to, to, self.at([v], line))

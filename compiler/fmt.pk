@@ -314,6 +314,7 @@ struct Fmt {
         self.lines.append(pad(indent) + "}")
       }
       "Match" { self.match_(x, indent, false) }
+      "Unsafe" { self.body(k[0], indent, "unsafe", x.line) }
       else { throw "\(x.line): plank fmt does not know how to print \(x.kind)" }
     }
   }

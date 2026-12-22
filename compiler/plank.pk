@@ -246,12 +246,17 @@ fn main() {
     exit(2)
   }
   let static = "--static" in given
-  let words = given.filter(fn(w) => w != "--static")
+  let bare = "--bare" in given and cmd == "build"
+  let words = given.filter(fn(w) => w != "--static" and not (w == "--bare" and bare))
   var out: str? = nil
+  var target = ""
   let passed = none()
   var i = 1
   while i < len(words) {
-    if words[i] != "-o" {
+    if words[i] == "--target" and bare and i + 1 < len(words) {
+      i += 1
+      target = words[i]
+    } else if words[i] != "-o" {
       passed.append(words[i])
     } else if i + 1 < len(words) {
       i += 1
@@ -268,6 +273,12 @@ fn main() {
       print(emit(path, source(path)))
     } else if cmd == "build" {
       let exe = out ?? without_ending(path)
+      if bare {
+        let object = out ?? without_ending(path) + ".o"
+        build_bare(path, source(path), object, target)
+        print(object)
+        return
+      }
       if exe.ends_with(".wasm") {
         build_wasm(path, source(path), exe)
       } else {

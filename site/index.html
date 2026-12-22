@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>30.0</dt><dd>Plank runs with nothing underneath. <code>--bare</code> makes a driver or a piece of a kernel, with <code>u8</code> to <code>i32</code>, bits and raw memory, and it can be proved.</dd></div>
       <div><dt>25.0</dt><dd><code>plank write</code> keeps only what is proved. A model writes the code and the proof from your English, and the prover decides.</dd></div>
       <div><dt>20.0</dt><dd>Plank runs in a page. Every program here and in the book has a Run button, and <code>plank build x.pk -o x.wasm</code> makes one of your own.</dd></div>
       <div><dt>18.0</dt><dd>Loops prove too. <code>invariant</code> says what stays true, <code>decreases</code> says why it ends.</dd></div>
@@ -210,7 +211,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>72 of 72 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>73 of 73 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

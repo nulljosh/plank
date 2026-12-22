@@ -11,7 +11,7 @@ fn check_tries() -> int {
 
 # the built-ins that touch files, the network or the terminal
 fn outside() -> [str] {
-  return ["input", "read_stdin", "write_file", "append_file", "mkdir", "remove_file", "run", "http", "sleep", "exit"]
+  return ["input", "read_stdin", "write_file", "append_file", "mkdir", "remove_file", "run", "http", "sleep", "exit", "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32"]
 }
 
 # the name of a function that makes a random ty no bigger than n, with its source and that of any it needs added to out;
@@ -24,6 +24,8 @@ fn maker(ty: str, out: [str: [str]]) -> str? {
   let kv = kv_of(ty)
   if ty == "int" {
     body = "return random(-n, n)"
+  } else if width(ty) > 0 {
+    body = "return \(ty)(random(-n, n))"
   } else if ty == "float" {
     body = "return if random(0, 3) == 0 { float(random(-n, n)) } else { (random() - 0.5) * 2.0 * float(n) }"
   } else if ty == "bool" {

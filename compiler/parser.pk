@@ -56,7 +56,7 @@ fn pair(a: Ast, b: Ast) -> Ast {
 
 # what uses { } can name
 fn effects() -> [str] {
-  return ["files", "network", "shell", "input", "c"]
+  return ["files", "network", "shell", "input", "memory", "c"]
 }
 
 # the requires and ensures of a function, without its uses and decreases
@@ -270,7 +270,7 @@ struct Parser {
     if self.sees(".") and name in self.aliases {  # a type from a module: shapes.Square
       self.take()
       name += "." + self.type_name()
-    } else if not upper(name) and not (name in ["int", "float", "bool", "str"]) {
+    } else if not upper(name) and not (name in plain_types()) {
       throw "\(named.line): type names start with a capital letter: \(name)"
     }
     let tparams = self.type_params()
@@ -641,7 +641,7 @@ struct Parser {
       }
       return self.optional(full)
     }
-    if not (t.text in ["int", "float", "bool", "str"]) and not upper(t.text) {
+    if not (t.text in plain_types()) and not upper(t.text) {
       throw "\(t.line): unknown type '\(t.text)'"
     }
     var name = t.text
@@ -752,6 +752,10 @@ struct Parser {
       self.expect("catch")
       let name = self.expect("name").text
       return node("Try", t.line, [body, s(name), self.block()])
+    }
+    if self.sees("name") and t.text == "unsafe" and self.toks[self.i + 1].kind == "{" {  # an ordinary name anywhere else
+      self.take()
+      return node("Unsafe", t.line, [self.block()])
     }
     if self.sees("throw") {
       self.take()

@@ -1,0 +1,73 @@
+# The serial port of a Raspberry Pi (a PL011), written for a machine with nothing on it:
+#   plank build --bare --target aarch64-none-elf uart.pk
+# makes an object file with these functions in it for a kernel to link, and plank prove shows that they keep their
+# contracts. main is only here to try them, on memory that stands in for the registers.
+extern fn calloc(count: int, size: int) -> int
+
+extern fn free(at: int)
+
+# what goes in the two baud registers, whole and 64ths together: the clock over 16 times the speed, rounded
+fn divisor(clock: int, baud: int) -> int
+  requires { baud >= 110 and baud <= 4000000 and clock >= baud * 16 and clock <= 1000000000 }
+  ensures { result >= 64 }
+  ensures { abs(result * baud - clock * 4) * 2 <= baud }
+{
+  return (clock * 4 + baud / 2) / baud
+}
+
+# is there room for a byte? The flag register says so with a 0 in bit 5
+fn full(flags: u32) -> bool
+  ensures { result == (flags / 32 % 2 == 1) }
+{
+  return bit_and(flags, 0x20) != 0
+}
+
+# send one byte, or give up after a million looks: a port that is not there must not hang the kernel
+fn uart_put(base: int, byte: u8) -> bool
+  requires { base != 0 }
+  uses { memory }
+{
+  var looks = 0
+  unsafe {
+    while full(peek_u32(base + 0x18))
+      invariant { looks >= 0 and looks <= 1000000 }
+      decreases { 1000000 - looks }
+    {
+      if looks == 1000000 {
+        return false
+      }
+      looks += 1
+    }
+    poke_u32(base, u32(byte))
+  }
+  return true
+}
+
+fn uart_start(base: int, clock: int, baud: int)
+  requires { base != 0 }
+  requires { baud >= 110 and baud <= 4000000 and clock >= baud * 16 and clock <= 1000000000 }
+  uses { memory }
+{
+  let both = divisor(clock, baud)
+  unsafe {
+    poke_u32(base + 0x30, 0)  # off while it changes
+    poke_u32(base + 0x24, u32(shift_right(both, 6)))
+    poke_u32(base + 0x28, u32(bit_and(both, 0x3F)))
+    poke_u32(base + 0x2C, 0x70)  # 8 bits, and the queues on
+    poke_u32(base + 0x30, 0x301)  # on, sending and receiving
+  }
+}
+
+fn main() {
+  let base = calloc(64, 1)
+  uart_start(base, 48000000, 115200)
+  assert(uart_put(base, 0x41))
+  unsafe {
+    assert(peek_u32(base + 0x24) == 26 and peek_u32(base + 0x28) == 3, "115200 from 48 MHz is 26 and 3/64")
+    assert(peek_u32(base) == 65 and peek_u8(base + 0x31) == 3)
+    poke_u8(base + 0x18, 0x20)
+  }
+  assert(not uart_put(base, 0x42), "a port that is always full")
+  free(base)
+  print("ok")
+}

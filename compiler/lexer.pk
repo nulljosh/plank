@@ -39,6 +39,18 @@ fn at(cs: [str], i: int) -> str {
   return ""
 }
 
+# an int from the source in tens. Sixteen hex digits are all 64 bits, so 0xFFFFFFFFFFFFFFFF is -1
+fn decimal(t: str) -> str {
+  if not t.starts_with("0x") {
+    return t
+  }
+  var n = 0
+  for c in t[2..].lower() {
+    n = n * 16 + "0123456789abcdef".find(c)!
+  }
+  return str(n)
+}
+
 fn is_digit(c: str) -> bool {
   return c >= "0" and c <= "9"
 }
@@ -199,6 +211,13 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
     let held = docs
     bare = false
     docs = none()
+    if c == "0" and at(cs, pos + 1) == "x" {
+      if let hex = text(cs, pos, min(pos + 19, len(cs))).captures("^(0x[0-9A-Fa-f]{1,16})([^A-Za-z0-9_]|$)") {
+        toks.append(Tok("int", hex[1], line))  # as it was written, for plank fmt; decimal() makes a number of it
+        pos += len(hex[1])
+        continue
+      }
+    }
     if is_digit(c) {
       var e = pos
       while is_digit(at(cs, e)) {

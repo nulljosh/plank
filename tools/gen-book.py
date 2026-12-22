@@ -30,7 +30,7 @@ APPENDICES = [("docs/SPEC.md", "A", "The language reference"), ("docs/ARCHITECTU
 # chapter openers: details of the hero print (site/art/sawyers.webp), as zoom, x and y in percent
 ART = [(230, 47, 22), (300, 22, 66), (250, 100, 62), (330, 60, 34), (280, 14, 96), (300, 78, 22), (320, 36, 88), (260, 92, 92), (340, 4, 72), (300, 60, 92)]
 
-KW = r"\b(fn|tool|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|extern|self|requires(?= \{)|ensures(?= \{)|uses(?= \{)|invariant(?= \{)|decreases(?= \{))\b"
+KW = r"\b(fn|tool|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|extern|self|unsafe(?= \{)|requires(?= \{)|ensures(?= \{)|uses(?= \{)|invariant(?= \{)|decreases(?= \{))\b"
 TY = r"\b(int|float|bool|str|Result|Json|Set)\b|\b[A-Z]\w*\b"
 
 

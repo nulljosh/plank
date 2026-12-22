@@ -724,10 +724,10 @@ struct Wasm {
         self.push(ty, w[4])
         self.op(154)
       }
-      "add", "sub", "mul", "sdiv", "srem", "and", "or", "xor" {
+      "add", "sub", "mul", "sdiv", "srem", "and", "or", "xor", "shl", "ashr" {
         self.push(ty, w[4])
         self.push(ty, w[5])
-        let i = place_of(op, ["add", "sub", "mul", "sdiv", "", "srem", "", "and", "or", "xor"])
+        let i = place_of(op, ["add", "sub", "mul", "sdiv", "", "srem", "", "and", "or", "xor", "shl", "ashr"])
         self.op(if ty == "i64" { 124 + i } else { 106 + i })
       }
       "fadd", "fsub", "fmul", "fdiv" {
@@ -972,6 +972,9 @@ fn section(out: [int], id: int, body: [int]) {
 
 # the bytes of the module
 fn to_wasm(ir: str) -> [int] {
+  if "@pk_peek_" in ir or "@pk_poke_" in ir {
+    throw "0: a page has no raw memory, so nothing in unsafe { } can read or write it there"
+  }
   let w = Wasm(codes: byte_codes(), b: Body())
   let funcs = w.read(ir)
   let known = libc()

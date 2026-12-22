@@ -82,6 +82,14 @@ A trait is gone by the time code is written: its methods have become ordinary me
 
 In the tree a `uses` is a clause like `requires`, with a list of names where the condition goes; `promises` gives the clauses without it.
 
+## Sized ints and --bare
+
+A `u8` is an i64 like an `int`, always holding a number that fits; `cut` brings it back to size after each step. So lists, dicts, printing and closures needed next to nothing. `Val.plain` marks a number as it stands in the source, and `adapt` gives it the size the place wants. Only `to_c` and `from_c`, on the way to C and back, and `peek` and `poke` use the real width. What comes from C is widened here, since not every ABI promises clean upper bits.
+
+`Gen(bare: true)` is the same generator with the runtime taken away: `call_c` throws, so anything that needs the runtime is an error on its own line, and `call_out` is what an `extern fn` goes through. `export` wraps each function for C. Every function gets `noimplicitfloat` and `noredzone`, which is what a kernel needs. An `ensures` needs a closure to check, so it is left to `plank prove`.
+
+In the prover the bits are arithmetic: a mask that is known is a sum of `mod` and `div` pieces, which is exact, below 0 too. Two unknown numbers get only a few facts. What `peek` or C gives back is a new unknown.
+
 ## Plank in a page
 
 `compiler/wasm.pk` turns the IR into a WebAssembly module, with no LLVM: the first piece of a backend of Plank's own. It reads only what `codegen.pk` writes, about 30 instructions, so a new one there needs a line here.

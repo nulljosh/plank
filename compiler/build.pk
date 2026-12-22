@@ -36,12 +36,12 @@ fn explain(err: str, files: [str]) -> str {
 }
 
 # with gaps, a function in English that has no Plank yet throws when it is called, and is not a mistake
-fn emit(path: str, src: str, gaps: bool = false) -> str {
+fn emit(path: str, src: str, gaps: bool = false, bare: bool = false) -> str {
   let prog = Program([path], wanted: gaps_if(gaps))
   var ir = ""
   try {
     load(prog, src)
-    ir = Gen(prog.files).program(prog)
+    ir = Gen(prog.files, bare: bare).program(prog)
   } catch err {
     prog.errors.append(err)
   }
@@ -81,6 +81,21 @@ fn build_wasm(path: str, src: str, out: str) {
     fputc(byte, file)
   }
   fclose(file)
+}
+
+# an object file for a machine with nothing on it, or for a C program: this file's functions, and no runtime. What it
+# still needs is what it names itself with extern fn, and plank_panic(file, line, message), which must not return
+fn build_bare(path: str, src: str, out: str, target: str) {
+  let ir = emit(path, src, bare: true)
+  let dir = run("mktemp -d").trim()
+  write_file(dir + "/prog.ll", ir)
+  let said = run("clang -O2 -w \(if target == "" { "" } else { "-target " + quote(target) }) -c \(quote(dir + "/prog.ll")) -o \(quote(out)) 2>&1")
+  let bad = status() != 0
+  remove_file(dir + "/prog.ll")
+  remove_file(dir)
+  if bad {
+    throw "\(path):0: clang could not build this\(if target == "" { "" } else { " for " + target }):\n" + said.trim()
+  }
 }
 
 # clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do
