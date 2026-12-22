@@ -1,6 +1,6 @@
 # Plank handoff (2026-12-21)
 
-The loop ran to 10 and is done. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. 9.0.0: `plank lock` and the benchmark page (`bench/run.py`, then `tools/gen-bench.py`). 10.0.0: functions in English and `plank write`. 12.0.0: traits (`trait`, `impl`, `<T: Shape>`). 14.0.0: `plank prove`. 16.0.0: `uses { files }`. All are in ARCHITECTURE.md.
+The loop ran to 10 and is done. 5.0.0: the `plank` you install is written in Plank and needs only clang. 6.0.0: one run shows every mistake. 7.0.0: `plank lsp` and a VS Code extension. 8.0.0: tasks, channels, and dict keys of any type. 9.0.0: `plank lock` and the benchmark page (`bench/run.py`, then `tools/gen-bench.py`). 10.0.0: functions in English and `plank write`. 12.0.0: traits (`trait`, `impl`, `<T: Shape>`). 14.0.0: `plank prove`. 16.0.0: `uses { files }`. 18.0.0: `invariant` and `decreases`. All are in ARCHITECTURE.md.
 
 ## How it fits together
 
@@ -19,4 +19,4 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Next
 
-Nothing has to happen. 18 in `ROADMAP.md` (`invariant` and `decreases`) is the next number. `plank prove` stops at loops until 18, and at methods, lists and strings; `compiler/prove.pk` is where they go. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.
+Nothing has to happen. 20 in `ROADMAP.md` (WebAssembly) is the next number. `plank prove` stops at methods, lists and strings; `compiler/prove.pk` is where they go. The roadmap now runs to 100 and 1000 and tags each line with the Claude model for it. `plank write` was tried on a real model through `PLANK_WRITER="claude -p --model claude-haiku-5-5"`; its own call to the Anthropic API has not been, for want of credit. The VS Code extension is a file on the release; the Marketplace needs an account of Joshua's. The live Anthropic tool turn in `examples/toolfn.pk` still waits on API credit.

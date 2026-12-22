@@ -123,7 +123,7 @@ tool fn add(a: int, b: int) -> int {
   .red { "stop" }
   .green, .yellow { "go" }
 }</pre></div>
-    <div class="tile full"><h3>Functions keep their word.</h3><p>Say what a function needs and what it promises. <code>plank check</code> tries random inputs and shows you one that breaks it. <code>plank prove</code> shows there is none.</p>
+    <div class="tile full"><h3>Functions keep their word.</h3><p>Say what a function needs and what it promises. <code>plank check</code> tries random inputs and shows you one that breaks it. <code>plank prove</code> shows there is none, loops included.</p>
 <pre data-code>fn newest(xs: [int]) -> int
   requires { len(xs) > 0 }
   ensures { result in xs }
@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>18.0</dt><dd>Loops prove too. <code>invariant</code> says what stays true, <code>decreases</code> says why it ends.</dd></div>
       <div><dt>16.0</dt><dd>A function can say what it may touch, with <code>uses { files }</code>, and the compiler holds it to that.</dd></div>
       <div><dt>14.0</dt><dd><code>plank prove</code> shows a contract holds for every number there is, or hands you one that breaks it.</dd></div>
       <div><dt>12.0</dt><dd>Traits: say what a type can do with <code>trait</code> and <code>impl</code>, and ask for it with <code>&lt;T: Shape&gt;</code>.</dd></div>
@@ -207,7 +208,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>69 of 69 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>70 of 70 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

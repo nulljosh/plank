@@ -208,18 +208,9 @@ struct Fmt {
     let brace = k[3].line
     let bare = k[3].kind == "r"  # in a trait: only the signature
     self.emit(indent, word + head + (if len(terms) > 0 or bare { "" } else { " {" }), f.line)
-    var prev = f.line
-    for t in terms {
-      let line = int(t.kids[1].text)
-      prev = self.leading(line, indent + 2, prev, false)
-      self.emit(indent + 2, self.clause(t, indent + 2), line)
-    }
+    self.under(terms, if bare { 0 } else { brace }, indent, f.line)
     if bare {
       return
-    }
-    if len(terms) > 0 {
-      self.leading(brace, indent + 2, prev, false)
-      self.emit(indent, "{", brace)
     }
     self.block(k[3], indent + 2, brace)
     self.lines.append(pad(indent) + "}")
@@ -263,6 +254,32 @@ struct Fmt {
     self.lines.append(pad(indent) + "}")
   }
 
+  # a loop: like any other body, unless it has clauses, which get a line each
+  fn loop(body: Ast, kept: Ast, indent: int, head: str, line: int) {
+    if len(kept.kids) == 0 {
+      self.body(body, indent, head, line)
+      return
+    }
+    self.emit(indent, head, line)
+    self.under(kept.kids, body.line, indent, line)
+    self.block(body, indent + 2, body.line)
+    self.lines.append(pad(indent) + "}")
+  }
+
+  # the clauses between a head and its {, and the {
+  fn under(terms: [Ast], brace: int, indent: int, line: int) {
+    var prev = line
+    for t in terms {
+      let at = int(t.kids[1].text)
+      prev = self.leading(at, indent + 2, prev, false)
+      self.emit(indent + 2, self.clause(t, indent + 2), at)
+    }
+    if len(terms) > 0 and brace > 0 {
+      self.leading(brace, indent + 2, prev, false)
+      self.emit(indent, "{", brace)
+    }
+  }
+
   fn stmt(x: Ast, indent: int) {
     let k = x.kids
     match x.kind {
@@ -282,9 +299,9 @@ struct Fmt {
       "Break" { self.emit(indent, "break", x.line) }
       "Continue" { self.emit(indent, "continue", x.line) }
       "If", "IfLet" { self.if_(x, indent) }
-      "While" { self.body(k[1], indent, "while " + self.expr(k[0], indent), x.line) }
+      "While" { self.loop(k[1], k[2], indent, "while " + self.expr(k[0], indent), x.line) }
       "WhileLet" { self.body(k[2], indent, "while let \(k[0].text) = \(self.expr(k[1], indent))", x.line) }
-      "For" { self.body(k[3], indent, "for \(k[0].text) in \(self.expr(k[1], indent))..\(self.expr(k[2], indent))", x.line) }
+      "For" { self.loop(k[3], k[4], indent, "for \(k[0].text) in \(self.expr(k[1], indent))..\(self.expr(k[2], indent))", x.line) }
       "ForIn" {
         let second = if k[3].kind == "s" { ", " + k[3].text } else { "" }
         self.body(k[2], indent, "for \(k[0].text)\(second) in \(self.expr(k[1], indent))", x.line)

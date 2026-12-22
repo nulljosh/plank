@@ -1,0 +1,87 @@
+# invariant and decreases on loops, checked as they run. LATE in test.py has the ones that do not hold
+struct Shelf {
+  books: [str] = []
+
+  fn clear() -> int
+    ensures { result == old(len(self.books)) }
+  {
+    var gone = 0
+    while len(self.books) > 0
+      invariant { gone >= 0 }
+      decreases { len(self.books) }
+    {
+      self.books.pop()
+      gone += 1
+    }
+    return gone
+  }
+}
+
+fn find(xs: [int], x: int) -> int? {
+  var low = 0
+  var high = len(xs)
+  while low < high
+    # x is not to the left of low, nor at high or after it
+    invariant { 0 <= low and low <= high and high <= len(xs) }
+    decreases { high - low }
+  {
+    let mid = low + (high - low) / 2
+    if xs[mid] == x { return mid }
+    if xs[mid] < x {
+      low = mid + 1
+      continue
+    }
+    high = mid
+  }
+  return nil
+}
+
+fn ackermann(m: int, n: int) -> int
+  decreases { m }
+{
+  if m == 0 { return n + 1 }
+  return ackermann(m - 1, if n == 0 { 1 } else { ackermann(m, n - 1) })
+}
+
+# neither word is taken
+fn invariant(decreases: int) -> int {
+  let invariant = decreases
+  return invariant
+}
+
+fn main() {
+  assert(Shelf(["a", "b"]).clear() == 2)
+  let xs = [1, 3, 5, 8, 13]
+  assert(find(xs, 8) == 3 and find(xs, 4) == nil and find([], 1) == nil)
+  assert(ackermann(2, 3) == 9 and invariant(4) == 4)
+  var seen: [int] = []
+  for i in 0..4
+    invariant { len(seen) == i }
+  {
+    for j in 0..i
+      invariant { j <= i }
+    {
+      if j == 2 { break }
+    }
+    if i == 1 {
+      seen.append(0)
+      continue
+    }
+    seen.append(i)
+  }
+  assert(seen == [0, 0, 2, 3])
+  # a loop inside a loop starts counting again
+  var a = 3
+  while a > 0
+    decreases { a }
+  {
+    var b = 3
+    while b > 0
+      decreases { b }
+    {
+      b -= 1
+    }
+    a -= 1
+  }
+  print("ok")
+}

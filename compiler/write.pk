@@ -17,7 +17,7 @@ fn write_tries() -> int {
 fn lessons() -> str {
   let rules = [
     "You write one function in Plank, a small compiled language with static types that reads like Swift.",
-    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires, ensures or uses.",
+    "Reply with that one function in a ``` block and nothing else: no explanation, no main, no imports, no requires, ensures, uses or decreases.",
     "Keep its name, parameters and return type exactly as given. A helper has to be a closure inside it.",
     "",
     "What Plank looks like:",

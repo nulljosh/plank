@@ -2,9 +2,12 @@
 # name in place of each argument, and writes down what every value is and what has to be true where. Z3 then looks for
 # arguments that break one of those; when there are none, that is the proof.
 #
-# Ints and bools only, and no loops. An int here is 64 bits and wraps, exactly as it does when the program runs. A
-# function with a contract is known by its contract alone, so each is proved once; one without is walked into.
+# Ints and bools only. An int here is 64 bits and wraps, exactly as it does when the program runs. A function with a
+# contract is known by its contract alone, so each is proved once; one without is walked into. A loop is known by its
+# invariant alone: true at the start, and kept by a round that starts with it true, it is true at the end.
 import "build.pk"
+
+import "check.pk"
 
 # a value: the name or term Z3 knows it by, and int, bool or void
 struct Term {
@@ -12,8 +15,8 @@ struct Term {
   ty: str
 }
 
-# something that has to be true whenever path is. guess: it leans on what another function promises, so arguments that
-# seem to break it may not
+# something that has to be true whenever path is. guess: it leans on what another function promises or on what a loop
+# keeps, so arguments that seem to break it may not
 struct Goal {
   path: str
   cond: str
@@ -37,6 +40,14 @@ struct Verdict {
   kind: str  # ok, FAIL, open or skip
   said: str = ""
   leans: [str] = []
+  endless: bool = false  # nothing shows that it finishes
+}
+
+# a loop being walked: how many scopes there were outside it, and every way out of it or on to its next round
+struct Around {
+  depth: int
+  breaks: [Fork] = []
+  nexts: [Fork] = []
 }
 
 fn seconds() -> int {
@@ -92,6 +103,11 @@ struct Prover {
   ensuring: bool = false  # old() means something
   leans: [str] = []
   inside: [str] = []  # the functions being walked into
+  key: str = ""  # the function being proved, and what its decreases was when it started
+  measure: str = ""
+  loops: [Around] = []
+  known: [str] = []  # what a guess is made from, in words
+  endless: bool = false
   n: int = 0
 
   fn at(line: int) -> str {
@@ -126,7 +142,7 @@ struct Prover {
 
   fn need(cond: str, line: int, what: str) {
     if not self.assuming {
-      self.goals.append(Goal(self.path, cond, line, what, len(self.leans) > 0))
+      self.goals.append(Goal(self.path, cond, line, what, len(self.known) > 0))
     }
     self.given(cond)
   }
@@ -211,7 +227,19 @@ struct Prover {
         self.live = false
       }
       "ExprStmt" { self.any(k[0]) }
-      "While", "WhileLet", "For", "ForIn" { throw "it has a loop on \(self.at(x.line))" }
+      "While", "For" { self.loop(x) }
+      "Break", "Continue" {
+        let around = self.loops[-1]
+        let here = self.fork()
+        here.scopes = here.scopes[..around.depth]
+        if x.kind == "Break" {
+          around.breaks.append(here)
+        } else {
+          around.nexts.append(here)
+        }
+        self.live = false
+      }
+      "WhileLet", "ForIn" { throw "it has a loop over a list or an optional on \(self.at(x.line))" }
       else { throw "it uses \(plain_name(x.kind)) on \(self.at(x.line))" }
     }
   }
@@ -231,6 +259,94 @@ struct Prover {
     self.given("(not \(c))")
     self.block(other)
     self.meet(a, self.fork())
+  }
+
+  # one round, from a start nothing is known about but the invariant, stands for all of them
+  fn loop(x: Ast) {
+    let k = x.kids
+    let ranged = x.kind == "For"
+    let kept = k[if ranged { 4 } else { 2 }].kids
+    let body = k[if ranged { 3 } else { 1 }]
+    let depth = len(self.scopes)
+    let index: [str: Term] = [:]
+    self.scopes.append(index)  # for the name in for i in a..b
+    var from = ""
+    var to = ""
+    if ranged {
+      from = self.expr(k[1]).v
+      to = self.expr(k[2]).v
+      self.scopes[-1][k[0].text] = Term(from, "int")
+    }
+    self.keeps(kept, "this invariant does not hold when the loop starts")
+    let changed: [str: bool] = [:]
+    assigned(body, changed)
+    for name in changed {
+      if let i = self.find(name) {
+        self.scopes[i][name] = self.anything(self.scopes[i][name].ty)
+      }
+    }
+    if ranged {
+      let i = self.anything("int").v
+      self.scopes[-1][k[0].text] = Term(i, "int")
+      self.given("(and (<= \(from) \(i)) (or (<= \(i) \(to)) (= \(i) \(from))))")
+    }
+    let was = self.assuming
+    self.assuming = true
+    self.keeps(kept, "")
+    self.assuming = was
+    self.guess("the loop on \(self.at(x.line)) is what its invariant says")
+    let c = self.name(if ranged { "(< \(self.scopes[-1][k[0].text].v) \(to))" } else { self.expr(k[0]).v }, "bool").v
+    let out = self.fork()
+    self.given(c)
+    let sizes = kept.filter(fn(t) => t.kids[0].text == "decreases")
+    var before = ""
+    if len(sizes) > 0 {
+      before = self.expr(sizes[0].kids[2]).v
+      self.need("(>= \(before) 0)", int(sizes[0].kids[1].text), "this decreases can go below 0")
+    } else if not ranged {
+      self.endless = true
+    }
+    let around = Around(depth + 1)
+    self.loops.append(around)
+    self.block(body)
+    self.loops.pop()
+    if self.live {
+      around.nexts.append(self.fork())
+    }
+    for next in around.nexts {
+      self.go(next)
+      if ranged {
+        self.scopes[-1][k[0].text] = self.name("(+ \(self.scopes[-1][k[0].text].v) 1)", "int")
+      }
+      self.keeps(kept, "a round of the loop does not keep this invariant")
+      if len(sizes) > 0 {
+        self.need("(< \(self.expr(sizes[0].kids[2]).v) \(before))", int(sizes[0].kids[1].text), "a round of the loop does not make this decreases smaller")
+      }
+    }
+    self.go(out)
+    self.given("(not \(c))")
+    if c == "true" or (k[0].kind == "Bool" and k[0].kids[0].text == "true") {
+      self.live = false
+    }
+    for b in around.breaks {
+      self.meet(self.fork(), b)
+    }
+    self.scopes.pop()
+  }
+
+  fn keeps(clauses: [Ast], what: str) {
+    for t in clauses {
+      if t.kids[0].text == "invariant" {
+        let c = self.expr(t.kids[2]).v
+        self.need(c, int(t.kids[1].text), what)
+      }
+    }
+  }
+
+  fn guess(what: str) {
+    if not (what in self.known) {
+      self.known.append(what)
+    }
   }
 
   fn match_(x: Ast) {
@@ -441,7 +557,7 @@ struct Prover {
     self.scopes = [params]
     self.binds = item.binds
     self.ensuring = false
-    let terms = promises(f)
+    let terms = vows(f)
     var got = Term("", "void")
     if len(terms) == 0 {
       if key in self.inside {
@@ -459,9 +575,11 @@ struct Prover {
       if not (key in self.leans) {
         self.leans.append(key)
       }
+      self.guess("\(key)() is what it ensures")
+      self.goes_down(key, terms, line)
       if f.kids[2].text != "void" {
         got = self.anything(f.kids[2].text)
-        params["result"] = got
+        self.scopes[0]["result"] = got  # not params: an `and` in requires leaves copies behind
       }
       self.assuming = true
       self.ensuring = true
@@ -478,10 +596,26 @@ struct Prover {
     return got
   }
 
+  # a call that can come back here has to be for less than this one was, or it might go on forever
+  fn goes_down(key: str, terms: [Ast], line: int) {
+    if self.assuming or not (key == self.key or self.key in calls_from(key, self.fns)) {
+      return
+    }
+    let sizes = terms.filter(fn(t) => t.kids[0].text == "decreases")
+    if self.measure == "" or len(sizes) == 0 {
+      self.endless = true
+      return
+    }
+    let next = self.expr(sizes[0].kids[2]).v
+    self.need("(and (>= \(self.measure) 0) (< \(next) \(self.measure)))", line, "calling \(key)() here does not make its decreases smaller, or it is below 0")
+  }
+
   # run a body here and give back what it returns, whichever return that was
   fn walk(body: Ast, ret: str) -> Term {
     let rets = self.rets
+    let loops = self.loops
     let scopes = copied(self.scopes)
+    self.loops = []
     self.rets = []
     self.block(body)
     if self.live {
@@ -489,6 +623,7 @@ struct Prover {
     }
     let mine = self.rets
     self.rets = rets
+    self.loops = loops
     self.scopes = scopes
     self.live = true
     if len(mine) == 0 {  # every way through throws, so nothing after this happens
@@ -506,6 +641,41 @@ struct Prover {
     }
     return v
   }
+}
+
+# all a function says about itself but its uses
+fn vows(f: Ast) -> [Ast] {
+  return f.kids[9].kids.filter(fn(t) => t.kids[0].text != "uses")
+}
+
+# every variable a body gives a new value
+fn assigned(a: Ast, out: [str: bool]) {
+  if a.kind == "Assign" and a.kids[0].kind == "Name" {
+    out[a.kids[0].kids[0].text] = true
+  }
+  for k in a.kids {
+    assigned(k, out)
+  }
+}
+
+# every function a call to key can end up in. Goes by name, so it may name too many
+fn calls_from(key: str, fns: [str: Item]) -> [str: bool] {
+  let out: [str: bool] = [:]
+  let todo = [key]
+  while len(todo) > 0 {
+    let it = fns[todo.pop()]
+    let found = noasts()
+    mentions(it.a, found)
+    for x in found {
+      let name = if x.kind == "Method" and x.kids[0].kind == "Name" { x.kids[0].kids[0].text + "." + x.kids[1].text } else { x.kids[0].text }
+      let k = it.binds.get(name, name)
+      if k in fns and not (k in out) {
+        out[k] = true
+        todo.append(k)
+      }
+    }
+  }
+  return out
 }
 
 fn plain_name(kind: str) -> str {
@@ -590,7 +760,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
   if let why = beyond(f) {
     return Verdict("skip", why)
   }
-  let p = Prover(fns, files, binds: item.binds)
+  let p = Prover(fns, files, binds: item.binds, key: key)
   let params: [Term] = []
   let scope: [str: Term] = [:]
   for a in f.kids[1].kids {
@@ -601,9 +771,14 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
   var start = ""
   try {
     p.assuming = true
-    for t in promises(f) {
+    for t in vows(f) {
       if t.kids[0].text == "requires" {
         p.given(p.expr(t.kids[2]).v)
+      }
+    }
+    for t in f.kids[9].kids {
+      if t.kids[0].text == "decreases" {
+        p.measure = p.name(p.expr(t.kids[2]).v, "int").v
       }
     }
     p.assuming = false
@@ -620,7 +795,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
         seen[0]["result"] = back.v
       }
       p.scopes = seen
-      for t in promises(f) {
+      for t in vows(f) {
         if t.kids[0].text == "ensures" {
           p.need(p.expr(t.kids[2]).v, int(t.kids[1].text), "\(key)() ensures this")
         }
@@ -661,19 +836,19 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
       return Verdict("FAIL", broken)
     }
     if unsure == "" or not ("may" in unsure) {
-      unsure = "\(broken), or may: all that is known of \(p.leans.join("(), "))() is what it ensures"
+      unsure = "\(broken), or may: all that is known of \(p.known.join(", and of "))"
     }
   }
-  return if unsure == "" { Verdict("ok", leans: p.leans) } else { Verdict("open", unsure, p.leans) }
+  return if unsure == "" { Verdict("ok", leans: p.leans, endless: p.endless) } else { Verdict("open", unsure, p.leans) }
 }
 
-# does key lean on itself, by way of any of the others?
-fn circles(key: str, done: [str: Verdict]) -> bool {
-  let todo = done[key].leans.map(fn(k) => k)
+# does key, or anything it leans on, have a loop or a call that nothing shows an end to?
+fn can_go_on(key: str, done: [str: Verdict]) -> bool {
+  let todo = [key]
   let seen: [str: bool] = [:]
   while len(todo) > 0 {
     let k = todo.pop()
-    if k == key {
+    if done[k].endless {
       return true
     }
     if not (k in seen) {
@@ -706,12 +881,12 @@ fn prove_file(path: str, out: [str]) -> int {
     let k = it.a.kids
     if it.a.kind == "Fn" {
       fns[it.key] = it
-      if here and len(promises(it.a)) > 0 {
+      if here and len(vows(it.a)) > 0 {
         mine.append(it.key)
       }
     } else if here {
       for m in (if it.a.kind == "Struct" { k[3] } else { k[2] }).kids {
-        if len(promises(m)) > 0 {
+        if len(vows(m)) > 0 {
           skipped.append("skip \(k[0].text).\(m.kids[0].text): it is a method")
         }
       }
@@ -743,7 +918,7 @@ fn prove_file(path: str, out: [str]) -> int {
   for key in mine {
     let v = done[key]
     if v.kind == "ok" {
-      out.append("ok   \(key): proved for every input\(if circles(key, done) { " it finishes on" } else { "" })")
+      out.append("ok   \(key): proved for every input\(if can_go_on(key, done) { " it finishes on" } else { "" })")
       continue
     }
     missing += 1

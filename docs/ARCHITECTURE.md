@@ -72,6 +72,8 @@ A trait is gone by the time code is written: its methods have become ordinary me
 - Each goal is one question: can the path be true and the goal false? No is a proof. Yes comes with arguments, and `breaking` asks again with small bounds to find ones that are easy to read.
 - Ints are Z3's whole numbers put through `wrap`, which is exact for 64 bits. Its 64-bit vectors would say the same, but it cannot settle `a / b * b + a % b == a` with them in any useful time.
 - Calling a function with a contract asks for its `requires`, then makes up a fresh value and assumes its `ensures`. So a function that calls itself needs a contract, and a proof can lean on one that is not there; `prove_file` follows who leans on whom, and takes `ok` back from anything that rests on less.
+- `loop` stands one round for all of them. The invariants have to hold on the way in. Then every variable the body assigns gets a fresh value, the invariants are assumed of those, and the body runs once; each way to the next round has to keep them and shrink the `decreases`. After the loop, all that is left is the invariants and that the condition is false, joined with each `break`. What breaks such a goal may be a state the loop never gets to, so it is `open`, not `FAIL`. While the program runs, `kept` and `shrinks` in `codegen.pk` check the same clauses.
+- A call that can lead back to the function being proved, by `calls_from`, has to shrink its `decreases`. A loop or a call with none marks the verdict `endless`, which `can_go_on` passes to everything that leans on it.
 - Whatever it does not know throws its reason, which becomes a `skip`. `test.py` holds the verdicts for `tests/native/prove.pk`.
 
 ## What a function may touch
