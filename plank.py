@@ -3520,7 +3520,7 @@ enum Json {
             if isinstance(f, Fn) and f.extern:
                 for _, t in f.params + [("", f.ret)]:
                     if t not in C_TYPES:
-                        raise PlankError(f.line, f"extern fn {f.name} can only pass int, float, bool and str, not {t}")
+                        raise PlankError(f.line, f"extern fn {f.name} can only pass numbers, bool and str, not {t}")
                 if f.name in self.fns:
                     raise PlankError(f.line, f"function {f.name!r} defined twice")
                 func = self.c(f.name, C_TYPES[f.ret], *[C_TYPES[t] for _, t in f.params])

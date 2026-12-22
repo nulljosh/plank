@@ -430,9 +430,7 @@ fn down_bad(n: int) -> int
   return down_bad(n)
 }
 
-# sizes, bits, raw memory and C
-extern fn ready() -> bool
-
+# sizes and bits
 fn fold(a: u16, b: u16) -> u16
   ensures { int(result) == (int(a) + int(b)) % 65536 + (int(a) + int(b)) / 65536 }
 {
@@ -463,38 +461,6 @@ fn shift_bad(n: int) -> int
   ensures { result >= 0 }
 {
   return shift_right(n, n)
-}
-
-fn wait() -> int
-  ensures { result >= 0 and result <= 1000 }
-{
-  var tries = 0
-  while not ready()
-    invariant { tries >= 0 and tries <= 1000 }
-    decreases { 1000 - tries }
-  {
-    if tries == 1000 {
-      return tries
-    }
-    tries += 1
-  }
-  return tries
-}
-
-fn reg(at: int) -> u8
-  ensures { result < 16 }
-{
-  unsafe {
-    return shift_right(peek_u8(at), 4)
-  }
-}
-
-fn reg_bad(at: int) -> u8
-  ensures { result < 16 }
-{
-  unsafe {
-    return shift_right(peek_u8(at), 3)
-  }
 }
 
 fn ten(a: i8) -> i8

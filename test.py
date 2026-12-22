@@ -66,7 +66,7 @@ BAD = [
     ("fn main() {\n  let t = (1, 2)\n  print(t.5)\n}\n", ":3: this tuple has 2 parts, .0 to .1; there is no .5"),
     ("fn main() {\n  let (a, b) = 5\n}\n", ":2: let (a, b) needs a tuple on the right, got int"),
     ("fn main() {\n  let (a, b) = (1, 2, 3)\n}\n", ":2: this tuple has 3 parts, the let names 2"),
-    ("extern fn f(xs: [int]) -> int\nfn main() {\n}\n", ":1: extern fn f can only pass int, float, bool and str, not [int]"),
+    ("extern fn f(xs: [int]) -> int\nfn main() {\n}\n", ":1: extern fn f can only pass numbers, bool and str, not [int]"),
     ("struct P {\n  x: int\n}\nfn main() {\n  print(P(1)?.x)\n}\n", ":5: ?. is for an optional, and P is never nil"),
     ("extern fn nope_not_real(x: int) -> int\nfn main() {\n  print(nope_not_real(1))\n}\n", ":0: the C library has no function called nope_not_real"),
     (f"import \"{os.path.abspath('examples/lib/money.pk')}\" as money\nfn main() {{\n  print(money.nope())\n}}\n", ":3: module money has nothing called nope"),
@@ -170,7 +170,9 @@ if fmt.returncode:
 # plank doc knows every built-in the compiler has, and nothing it does not
 import importlib.util
 spec_mod = importlib.util.spec_from_file_location("plankmod", "plank.py")
-builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # the last four are in compiler/ only
+builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # these and the rest are in compiler/ only
+sizes = {s + b for s in "ui" for b in ("8", "16", "32")}
+builtins |= sizes | {how + s for how in ("peek_", "poke_") for s in sizes} | {"bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"}
 docs_names = set(re.findall(r'^    "(\w+)": \(', open("plank.py").read(), re.M))
 undoc = sorted(builtins - docs_names)
 extra = sorted(docs_names - builtins)
@@ -266,7 +268,7 @@ LATE = [
     ('fn a(n: int) { if n > 0 { b(n - 1) } }\nfn b(n: int) {\n  a(n)\n  print(input())\n}\nfn f()\n  uses { }\n{\n  a(3)\n}\nfn main() { f() }\n', 'input()'),
     ('fn b() -> int {\n  write_file("/tmp/plank-fx", "x")\n  return 1\n}\nfn f(n: int = b()) -> int\n  uses { }\n{\n  return n\n}\nfn g() -> int\n  uses { }\n{\n  return f()\n}\nfn main() { print(g()) }\n', 'g() says it uses nothing'),
     ('fn b() -> bool {\n  write_file("/tmp/plank-fx", "x")\n  return true\n}\nfn f()\n  uses { }\n  requires { b() }\n{\n}\nfn main() { f() }\n', 'by way of b()'),
-    ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, c, not 'disk'"),
+    ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, memory, c, not 'disk'"),
     ('fn main() {\n  var n = 3\n  while n != 0\n    invariant { n > 1 }\n  {\n    n -= 1\n  }\n}\n', '4: this invariant does not hold'),
     ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    if n > 2 {\n      n -= 1\n    }\n  }\n}\n', '4: this decreases did not get smaller: 2, then 2'),
     ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    n -= 2\n  }\n}\n', '4: this decreases went below 0, to -1'),
@@ -419,7 +421,7 @@ fn main() {
 
 # plank prove, on functions it can settle, ones that are wrong and ones it has to turn down. Arguments it says break a
 # contract have to break it when the program really runs
-PROVED = {"fold": "ok", "join": "ok", "wraps_bad": "FAIL", "bit": "ok", "shift_bad": "FAIL", "wait": "ok", "reg": "ok", "reg_bad": "open", "ten": "ok",
+PROVED = {"fold": "ok", "join": "ok", "wraps_bad": "FAIL", "bit": "ok", "shift_bad": "FAIL", "ten": "ok",
           "middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
           "sign_times": "ok", "guarded": "ok", "unguarded": "FAIL", "days": "ok", "quarter_of": "ok", "only_small": "ok", "only_small_wrong": "FAIL",
           "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "open",
@@ -452,7 +454,7 @@ def prover(plank):
 # the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
 # A page has no shell, no other computer and no second thread, so these say so instead
 NOT_LIVE = {"examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
-            "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "", "tests/native/uart.pk": "a page has no raw memory",
+            "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "", "tests/native/uart.pk": "a page has no raw memory", "tests/native/ports.pk": "a page has no raw memory",
             "examples/agent.pk": "", "examples/ai.pk": "", "examples/toolfn.pk": ""}
 HARNESS = """#include <stdio.h>
 unsigned long long divisor(long long, long long); int uart_put(void *, unsigned char); int full(unsigned); void uart_start(void *, long long, long long);
@@ -523,9 +525,10 @@ def bare(plank):
         got = subprocess.run([plank, "build", "--bare", d + "/no.pk"], capture_output=True, text=True)
         if got.returncode != 1 or "no.pk:2: " not in got.stderr or why not in got.stderr:
             sys.exit(f"FAIL --bare lets {body} through\n{got.stderr}")
-    proved = subprocess.run([plank, "prove", files["uart"]], capture_output=True, text=True) if shutil.which("z3") else None
-    if proved and proved.returncode:
-        sys.exit("FAIL the serial port is not proved\n" + proved.stdout + proved.stderr)
+    for src, want in {files["uart"]: "ok ok ok ok", "tests/native/ports.pk": "ok ok open"}.items() if shutil.which("z3") else ():
+        proved = subprocess.run([plank, "prove", src], capture_output=True, text=True)
+        if re.findall(r"^(ok|FAIL|open|skip) ", proved.stdout, re.M) != want.split() or proved.returncode != ("open" in want):
+            sys.exit(f"FAIL plank prove {src}, wanted {want}\n" + proved.stdout + proved.stderr)
     print("ok   --bare: a proved driver and its friends link into C with no runtime, for 4 targets")
 
 
