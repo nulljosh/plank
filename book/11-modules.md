@@ -1,6 +1,6 @@
-# 10. Programs in more than one file
+# 11. Programs in more than one file
 
-One file is enough for a long time. Split a program when you want to use part of it somewhere else, when you want to test part of it on its own, or when you keep scrolling past the same hundred lines to reach the ones you are working on.
+One file is enough for a long time. Split a program when you want to use or test part of it on its own.
 
 ## import
 
@@ -38,9 +38,7 @@ An import that starts with `github.com/` is a package. Plank fetches the file th
 import "github.com/nulljosh/plank@v3.1.0/examples/lib/money.pk" as money
 ```
 
-`@v3.1.0` pins a tag.
-
-A tag can be moved, though, and `@main` moves every day. When a program matters, run `plank lock main.pk`. It writes `plank.lock` beside it, with the exact commit each package is at now. Check that file in, and everyone who builds your program gets the same code you did, until you run `plank lock --update main.pk`.
+`@v3.1.0` pins a tag. A tag can be moved, though, so when a program matters, run `plank lock main.pk`. It writes `plank.lock` beside it, with the exact commit each package is at now. Check that file in, and everyone who builds your program gets the same code you did, until you run `plank lock --update main.pk`.
 
 > **Note** There is no registry. A package is a file in a git repository, and the tag says which version of it you mean.
 
@@ -66,7 +64,7 @@ fn main() {
 ok
 ```
 
-`plank test` runs every `.pk` in `tests/` and reports any that did not print `ok`. Plank's own test suite works this way.
+`plank test` runs every `.pk` in `tests/` and reports any that did not print `ok`.
 
 ## A worked example: a module with its tests
 
@@ -118,7 +116,7 @@ fn main() {
 hot is not a temperature
 ```
 
-The module deserves a test, because two scripts are about to trust it. Pick values you know for certain: water freezes at 0 C and 32 F, boils at 100 and 212, and the scales meet at -40. Then check that bad input is refused, which is the test people forget:
+The module deserves a test, because two scripts are about to trust it. Pick values you know for certain: water freezes at 0 C and 32 F, boils at 100 and 212, and the scales meet at -40. Then check that bad input is refused:
 
 ```plank tests/temps.pk
 import "../temps.pk" as temps
@@ -143,7 +141,7 @@ $ plank run oven.pk | head -1
 
 `attempt` runs a closure and turns a throw into a `Result`, so a test can ask for the failure it expects. `tests/temps.pk` sits one folder down, so its import starts with `../`.
 
-When you find a bug in `temps.pk`, write the assert that fails first, then fix the bug. The assert stays, and that bug cannot come back without telling you.
+When you find a bug in `temps.pk`, write the assert that fails first, then fix the bug.
 
 ## Tidy code
 
@@ -156,10 +154,6 @@ When you find a bug in `temps.pk`, write the assert that fails first, then fix t
 <!-- index: building a program to share -->
 
 `plank build app.pk` makes a native binary. On Linux, `plank build app.pk --static` makes one with no shared libraries at all, which you can copy to any Linux machine and run.
-
-## Summary
-
-`import` pulls in another file, and `as` keeps its names under one prefix. A package is a file in a git repository, pinned by tag. Tests are programs that print `ok`, `plank fmt` keeps code tidy, and `plank build` ships a binary. Next you will script a model.
 
 > **Try it yourself**
 >

@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "30.0.0"
+VERSION = "40.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -275,7 +275,7 @@ class OptChain(Node): target: Node; name: str; args: list; labels: list   # args
 @dataclass
 class Import(Node): path: str; alias: str = None
 @dataclass
-class Struct(Node): name: str; fields: list; defaults: dict; methods: list; tparams: list = None
+class Struct(Node): name: str; fields: list; defaults: dict; methods: list; tparams: list = None; own: bool = False
 @dataclass
 class Enum(Node): name: str; cases: list; methods: list; tparams: list = None
 @dataclass
@@ -355,6 +355,11 @@ class Parser:
                 items.append(f)
             elif self.at("name") and self.tok.val in ("trait", "impl") and self.toks[self.i + 1].kind == "name":
                 items.append(self.trait() if self.tok.val == "trait" else self.impl())
+            elif self.at("name") and self.tok.val == "own" and self.toks[self.i + 1].kind == "struct":
+                self.next()  # plank.py reads and formats these; only the plank written in Plank compiles them
+                st = self.struct()
+                st.own = True
+                items.append(st)
             else:
                 items.append(self.struct() if self.at("struct") else self.enum() if self.at("enum") else self.fn())
             self.skip_nl()
@@ -542,7 +547,11 @@ class Parser:
         while not self.at(")"):
             pname = self.expect("name").val
             self.expect(":")
-            params.append((pname, self.type()))
+            given = ""
+            if self.at("name") and self.tok.val == "own" and self.toks[self.i + 1].kind == "name":
+                self.next()
+                given = "own "
+            params.append((pname, given + self.type()))
             if self.at("="):
                 self.next()
                 defaults[pname] = self.expr()
@@ -1135,7 +1144,7 @@ class Fmt:
             return self.emit(indent, f'import {quote(it.path)}' + (f" as {it.alias}" if it.alias else ""), it.line)
         if isinstance(it, Fn):
             return self.fn(it, indent)
-        head = f"{'struct' if isinstance(it, Struct) else 'enum'} {it.name}{self.tparams(it.tparams)} {{"
+        head = f"{('own ' if it.own else '') + 'struct' if isinstance(it, Struct) else 'enum'} {it.name}{self.tparams(it.tparams)} {{"
         loose = isinstance(it, (Trait, Impl))  # their first method sits under the name, and signatures stay together
         if loose:
             head = f"trait {it.name} {{" if isinstance(it, Trait) else f"impl {it.trait} for {it.name}{self.tparams(it.tparams)} {{"
@@ -1535,7 +1544,8 @@ __attribute__((import_module("plank"), import_name("longjmp"), noreturn)) void l
 #endif
 
 /* try blocks form a stack; a panic with a try open jumps to it instead of exiting */
-typedef struct PkTry { jmp_buf jb; void *bp; struct PkTry *prev; int hold; } PkTry;
+typedef struct PkTry { jmp_buf jb; void *bp; struct PkTry *prev; int hold; size_t owners; } PkTry;
+typedef struct { void **slot; void (*drop)(void *); } PkOwner;
 typedef struct { char *p; size_t n; unsigned char mark, kind; } PkBlock;  /* kind: PK_WORDS, PK_TEXT or PK_HANDLE */
 enum { PK_WORDS, PK_TEXT, PK_HANDLE };
 typedef struct { PkBlock *blocks; size_t nblocks, capblocks, since; } PkHeap;
@@ -1557,6 +1567,8 @@ PK_OWN struct {
     PkHeap heap, kept;
     size_t *order, *marks, nmarks, capmarks, limit;
     int hold;  /* a runtime helper is mid-work with pointers only in C locals, do not collect */
+    PkOwner *owners;  /* the slots of every function that is running which can hold an own struct */
+    size_t nowners, capowners;
     int packing, main;
     char *stack_base;
     PkPair *pairs;  /* while copying: what has been copied, and to where */
@@ -1574,6 +1586,7 @@ __attribute__((noinline)) void *pk_try_push(void) {
 #endif
     t->prev = my.try_top;
     t->hold = my.hold;
+    t->owners = my.nowners;
     my.try_top = t;
     return t->jb;
 }
@@ -1582,7 +1595,27 @@ void pk_try_pop(void) { PkTry *t = my.try_top; my.try_top = t->prev; free(t); }
 
 const char *pk_caught(void) { return my.caught_msg ? my.caught_msg : ""; }
 
+/* own structs: whatever is still in a slot when its function is jumped over by a throw is dropped here */
+void pk_own(void **slot, void (*drop)(void *)) {
+    if (my.nowners == my.capowners) {
+        my.capowners = my.capowners ? my.capowners * 2 : 64;
+        my.owners = realloc(my.owners, my.capowners * sizeof *my.owners);
+        if (!my.owners) { fputs("plank: out of memory\n", stderr); exit(1); }
+    }
+    my.owners[my.nowners++] = (PkOwner){slot, drop};
+}
+void pk_disown(long long n) { my.nowners -= n; }
+void pk_drop(void **slot, void (*drop)(void *)) {
+    void *p = *slot;
+    if (p) { *slot = 0; drop(p); }
+}
+static void pk_unwind(size_t to) {
+    while (my.nowners > to) { PkOwner o = my.owners[--my.nowners]; pk_drop(o.slot, o.drop); }
+}
+
 void pk_panic(const char *file, long long line, const char *msg) {
+    my.hold = my.try_top ? my.try_top->hold : 0;
+    pk_unwind(my.try_top ? my.try_top->owners : 0);
     if (my.try_top) {
         PkTry *t = my.try_top;
         my.try_top = t->prev;
@@ -1633,6 +1666,16 @@ static void *pk_new(size_t n, int kind) {
 
 void *pk_alloc(long long n) { return pk_new(n, PK_WORDS); }
 void *pk_alloc_text(long long n) { return pk_new(n, PK_TEXT); }
+
+/* an own struct is done with: its memory goes back now, and the collector never hears of it */
+void pk_free(void *p) {
+    PkHeap *h = &my.heap;
+    size_t i = ((PkHdr *)p - 1)->idx, n = h->blocks[i].n + sizeof(PkHdr);
+    h->blocks[i] = h->blocks[--h->nblocks];
+    ((PkHdr *)h->blocks[i].p - 1)->idx = i;
+    h->since -= h->since > n ? n : h->since;
+    free((PkHdr *)p - 1);
+}
 
 /* grow a block in place in the table; the new tail is zeroed */
 static void *pk_grow(void *p, size_t n) {
@@ -2854,6 +2897,7 @@ static void *pk_task(void *arg) {
     pk_empty(&my.heap);
     free(my.order);
     free(my.marks);
+    free(my.owners);
     free(my.pairs);
     pk_re(0, 0, 0);
     pthread_mutex_lock(&pk_lock);

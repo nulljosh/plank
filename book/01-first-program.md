@@ -20,7 +20,7 @@ plank run hello.pk
 hello, plank
 ```
 
-That one command did a lot. Plank read the file, checked it, turned it into LLVM's intermediate language, asked LLVM to optimize that into machine code, and asked your C compiler to link it into a program. Then it ran the program. Figure 1-1 shows the trip your one line of code takes.
+Plank read the file, checked it, turned it into machine code and ran it. Figure 1-1 shows the trip your one line of code takes. Chapter 14 follows it step by step.
 
 ![The four steps from a source file to a binary. Every Plank program takes this road.](art/pipeline.svg)
 
@@ -31,7 +31,7 @@ plank build hello.pk
 ./hello
 ```
 
-Now there is a file called `hello` next to your source. It is a native binary. It does not need Plank, Python or LLVM to run. You can copy it to another machine of the same kind and it will work.
+Now there is a file called `hello` next to your source. It does not need Plank to run. You can copy it to another machine of the same kind and it will work.
 
 ## What the pieces mean
 
@@ -67,7 +67,7 @@ For small experiments, start the REPL:
 plank repl
 ```
 
-Type a line and Plank shows you what it does. A bare expression prints its value. Behind the scenes the REPL rebuilds a real binary after every line, so what you see there is exactly what a compiled program would print.
+Type a line and Plank shows you what it does. A bare expression prints its value.
 
 ## When something is wrong
 
@@ -89,9 +89,7 @@ hello.pk:2: int + str: types must match, use str()
 
 > **Note** Plank checks types before anything runs. A mistake like this one never becomes a crash at 3 a.m.; it is a message at your desk.
 
-Every error in Plank names the file and the line. Most of them also tell you what to do next. Read them; they were written to be read.
-
-Plank does not stop at the first one. Put three mistakes in a program and one run shows three lines:
+Every error names the file and the line, and most tell you what to do next. Put three mistakes in a program and one run shows all three:
 
 ```
 shop.pk:4: int + str: types must match, use str()
@@ -99,17 +97,13 @@ shop.pk:9: unknown variable 'totl'
 shop.pk:12: Item has no field 'cost', it has name, price
 ```
 
-Each mistake is told once. If `totl` is used five more times, or `let x = ` something broken is followed by ten uses of `x`, you still see one line for it, so the list is as long as the work you have to do.
+Each mistake is told once, however many times `totl` is used, so the list is as long as the work you have to do.
 
 ## In your editor
 
 <!-- index: editor; VS Code -->
 
-You can read those messages without running anything. Plank comes with a language server, `plank lsp`, and an extension for VS Code that uses it. Mistakes are marked under the word they are about while you type, pointing at a name says what it is, and typing a dot lists what can follow. Saving runs `plank fmt`. `docs/EDITORS.md` has the one line that installs it, and the few lines other editors need.
-
-## Summary
-
-You wrote, ran and built your first Plank program, and saw the road it takes from text to a native binary. You met `print`, comments and the REPL, and you saw that Plank's errors name the file and line and usually say what to do. Next you will give values names.
+There is an extension for VS Code, and a language server, `plank lsp`, for other editors. Mistakes are marked as you type, pointing at a name says what it is, and typing a dot lists what can follow. `docs/EDITORS.md` says how to install it.
 
 > **Try it yourself**
 >

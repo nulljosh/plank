@@ -1,5 +1,5 @@
-"""The Plank book: book/*.md plus docs/SPEC.md and docs/ARCHITECTURE.md as appendices, to site/book/index.html, with
-every program in it checked. The appendices are read from docs/ at build time, so the book and the docs cannot drift.
+"""The Plank book: book/*.md plus docs/SPEC.md as the appendix, to site/book/index.html, with every program in it
+checked. The appendix is read from docs/ at build time, so the book and the docs cannot drift.
 
 Markdown it knows beyond paragraphs, headings and lists: ```plank and ```output blocks, `> **Note**` and
 `> **Try it yourself**` boxes, `![caption](art/name.svg)` figures (inlined so they take the page's colours, numbered
@@ -26,11 +26,11 @@ os.chdir(ROOT)
 CHAPTERS = sorted(glob.glob("book/*.md"))
 OUT = "site/book/index.html"
 PDF = "site/book/plank-book.pdf"
-APPENDICES = [("docs/SPEC.md", "A", "The language reference"), ("docs/ARCHITECTURE.md", "B", "A map of plank.py")]
+APPENDICES = [("docs/SPEC.md", "A", "The language reference")]
 # chapter openers: details of the hero print (site/art/sawyers.webp), as zoom, x and y in percent
 ART = [(230, 47, 22), (300, 22, 66), (250, 100, 62), (330, 60, 34), (280, 14, 96), (300, 78, 22), (320, 36, 88), (260, 92, 92), (340, 4, 72), (300, 60, 92)]
 
-KW = r"\b(fn|tool|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|extern|self|unsafe(?= \{)|requires(?= \{)|ensures(?= \{)|uses(?= \{)|invariant(?= \{)|decreases(?= \{))\b"
+KW = r"\b(fn|tool|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|extern|self|own(?= struct| [A-Z])|unsafe(?= \{)|requires(?= \{)|ensures(?= \{)|uses(?= \{)|invariant(?= \{)|decreases(?= \{))\b"
 TY = r"\b(int|float|bool|str|Result|Json|Set)\b|\b[A-Z]\w*\b"
 
 

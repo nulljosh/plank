@@ -78,13 +78,13 @@ fn main() {
 1.5
 ```
 
-Prefer `let`. When a reader sees `let`, they know the name means one thing for the rest of the block, and that is one less thing to keep in their head.
+Prefer `let`. It tells the reader that the name means one thing for the rest of the block.
 
 ## Text
 
 <!-- index: str > putting values inside; strings => str -->
 
-Strings join with `+`. Better, drop values straight into a string with `\( )`:
+Strings join with `+`, or drop values straight into one with `\( )`:
 
 ```plank
 fn main() {
@@ -98,7 +98,7 @@ fn main() {
 plank has 5 letters, 10 if you say it twice
 ```
 
-Anything can go inside `\( )`, even another call. Strings come with tools:
+Strings come with tools:
 
 ```plank
 fn main() {
@@ -148,10 +148,6 @@ fn main() {
 ```
 
 Floats print with up to 15 significant digits, so `0.1 + 0.2` shows as `0.3`. `fixed` gives you exactly as many digits as you ask for.
-
-## Summary
-
-Plank has four simple kinds of value, and it never converts one into another unless you ask. `let` names a value for good; `var` names one you can change. Strings interpolate with `\( )`, count characters rather than bytes, and never change in place. Next you will make your programs choose and repeat.
 
 > **Try it yourself**
 >

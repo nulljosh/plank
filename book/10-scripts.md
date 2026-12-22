@@ -1,4 +1,4 @@
-# 9. Talking to the world
+# 10. Talking to the world
 
 Plank is meant for real scripts, so files, folders, the shell, JSON and HTTP are built in.
 
@@ -149,9 +149,7 @@ if status() != 200 {
 
 ## A worked example: what is failing?
 
-A web server writes one line for every request: the address asked for, the status code it sent back, and how long it took in milliseconds. You want to know which addresses fail, how often, and how slow the site is.
-
-The plan is the one behind almost every script of this kind. Read the lines, turn each into something with a shape, add it up, write the result. Lines that make no sense get counted, not ignored in silence:
+A web server writes one line for every request: the address asked for, the status code it sent back, and how long it took in milliseconds. You want to know which addresses fail, how often, and how slow the site is. Read the lines, turn each into a struct, add it up, write the result, and count the lines that make no sense:
 
 ```plank
 struct Hit {
@@ -205,13 +203,7 @@ fn main() {
 {"requests":5,"worst":"/api"}
 ```
 
-`parse` is strict and throws. The loop around it decides that a bad line is not worth stopping for. Keeping those apart means you can use `parse` somewhere stricter later. The JSON at the end is for the next program: people read the printed lines, and another script can read `report.json`.
-
-To run it on a real log, replace the `write_file` line with a path from `args()`. Together these tools cover most of what people reach for Python to do: read some files, call a command, hit an API, write a report.
-
-## Summary
-
-Files, folders, arguments, standard input, the shell, JSON and HTTP are all built in, which covers most everyday scripting. Missing files come back as `nil`, so you decide what that means. Next you will split a program across files.
+`parse` is strict and throws, and the loop around it decides that a bad line is not worth stopping for. People read the printed lines; another script can read `report.json`. To run it on a real log, replace the `write_file` line with a path from `args()`.
 
 > **Try it yourself**
 >

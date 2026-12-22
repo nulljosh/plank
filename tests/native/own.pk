@@ -1,0 +1,173 @@
+# own structs: one owner each, dropped at the closing brace, on the way out of a throw, and never twice
+struct Log {
+  said: [str] = []
+}
+
+own struct File {
+  log: Log
+  name: str
+  size: int = 0
+
+  fn drop() {
+    self.log.said.append("-" + self.name)
+  }
+
+  fn grow(n: int) -> int {
+    self.size += n
+    return self.size
+  }
+}
+
+own struct Pair {
+  a: File
+  b: File
+
+  fn drop() {
+    self.a.log.said.append("-pair of " + self.a.name)
+  }
+}
+
+own struct Box<T> {
+  item: T
+
+  fn get() -> T {
+    return self.item
+  }
+}
+
+trait Sized {
+  fn units() -> int
+}
+
+impl Sized for File {
+  fn units() -> int {
+    return self.size * 2
+  }
+}
+
+fn eat(f: own File) -> int {
+  return f.size
+}
+
+fn look(f: File, n: int = 0) -> int {
+  return f.size + n
+}
+
+fn pick(log: Log, first: bool) -> File {
+  let a = File(log, "a", 1)
+  let b = File(log, "b", 2)
+  if first {
+    return a
+  }
+  return b
+}
+
+fn deep(log: Log, n: int) -> int {
+  let here = File(log, "d\(n)")
+  if n == 0 {
+    throw "bottom of \(here.name)"
+  }
+  return deep(log, n - 1)
+}
+
+fn units_of<T: Sized>(x: T) -> int {
+  return x.units()
+}
+
+fn fails(log: Log) -> File {
+  throw "no file \(len(log.said))"
+}
+
+fn said(log: Log) -> str {
+  let all = log.said.join(" ")
+  while len(log.said) > 0 {
+    log.said.pop()
+  }
+  return all
+}
+
+fn main() {
+  let log = Log()
+  if true {
+    let f = pick(log, true)
+    assert(said(log) == "-b" and f.name == "a" and f.grow(4) == 5 and look(f, f.size) == 10)
+    let g = f
+    assert(eat(g) == 5 and said(log) == "-a", "eat() is done with it")
+  }
+  assert(said(log) == "", "and nobody drops it again")
+  for i in 0..4 {
+    let f = File(log, str(i))
+    if i == 1 {
+      continue
+    }
+    if i == 2 {
+      eat(f)
+    }
+    if i == 3 {
+      break
+    }
+  }
+  assert(said(log) == "-0 -1 -2 -3")
+  var v = File(log, "old")
+  v = File(log, "new")
+  assert(said(log) == "-old" and v.name == "new")
+  eat(v)
+  v = File(log, "newer", 7)
+  assert(said(log) == "-new" and look(v) == 7)
+  # a field owns too: the outer one goes first, then what it holds
+  if true {
+    let two = Pair(File(log, "left"), b: File(log, "right"))
+    two.b = File(log, "other", 3)
+    assert(said(log) == "-right" and look(two.b, two.a.size) == 3)
+  }
+  assert(said(log) == "-pair of left -left -other")
+  # what has no name goes at the end of its line
+  assert(look(File(log, "temp", 5)) == 5)
+  assert(said(log) == "-temp")
+  var n = 0
+  while File(log, "t\(n)", n).size < 2 {
+    n += 1
+  }
+  assert(said(log) == "-t0 -t1 -t2")
+  assert(n < 5 and eat(File(log, "right side")) == 0 and not (n > 5 and eat(File(log, "never")) == 0))
+  assert(said(log) == "-right side")
+  # a throw drops everything it jumps over
+  try {
+    let mine = File(log, "mine")
+    deep(log, 2)
+    eat(mine)
+  } catch err {
+    assert(err == "bottom of d0" and said(log) == "-d0 -d1 -d2 -mine")
+  }
+  try {
+    if v.size == 7 {
+      eat(v)
+    }
+    throw "after"
+  } catch err {
+    assert(said(log) == "-newer")
+  }
+  # one that was already handed over when a later argument throws is not lost
+  try {
+    let two = Pair(File(log, "first"), fails(log))
+    look(two.b)
+  } catch err {
+    assert(err == "no file 0" and said(log) == "-first")
+  }
+  let typed: File = File(log, "typed")
+  assert(eat(typed) == 0 and said(log) == "-typed")
+  assert(units_of(File(log, "traits", 4)) == 8 and Box("text").get() == "text")
+  let number = Box(4)
+  let moved = number
+  assert(moved.item == 4)
+  # their memory goes back at once, so a loop like this one leaves nothing for the collector
+  var sum = 0
+  for i in 0..100000 {
+    let b = Box(i)
+    sum += b.get()
+  }
+  assert(sum == 4999950000)
+  let own = "still a name anywhere else"
+  assert(own.starts_with("still"))
+  print("ok")
+}

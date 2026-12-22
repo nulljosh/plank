@@ -1,10 +1,8 @@
-# 12. A project: where the money goes
+# 13. A project: where the money goes
 
 <!-- index: spend, the project -->
 
-You have met every part of the language. This chapter puts them together in one small tool, from an empty folder to a command you can keep using. It is called `spend`, and it answers one question: what did I spend it on?
-
-Type it in as you go. There are three files and about 130 lines, and none of it is filler.
+This chapter puts the parts together in one small tool, from an empty folder to a command you can keep using. It is called `spend`, and it answers one question: what did I spend it on? There are three files and about 130 lines.
 
 ## Start from the end
 
@@ -34,7 +32,7 @@ $ ./spend list
 4. $11.00 bus pass
 ```
 
-That page of pretend typing settles most of the design. There are four commands: `add`, `undo`, `list`, and nothing at all for the totals, since that is the one you will want most. A thing can be more than one word. Amounts can leave off the cents. And it has to remember between runs, so there is a file.
+That settles most of the design. There are four commands: `add`, `undo`, `list`, and nothing at all for the totals. A thing can be more than one word. Amounts can leave off the cents. And it has to remember between runs, so there is a file.
 
 ## Money is not a float
 
@@ -114,8 +112,6 @@ fn totals(entries: [Entry]) -> [str: int] {
 ```
 
 Three things to notice. `read_money` checks the whole shape of the text with a pattern before taking it apart, so `4.5`, `-3` and `lots` are all refused by the same line. `load` treats a missing file as an empty log, because the first time you run the tool there is no file and that is fine. But `read_line` throws on a line it does not understand. Skipping it would quietly lose money, and the next `save` would delete it for good.
-
-The file format is as plain as it can be. You can open it in any editor, and other tools can read it.
 
 ## Test it before you use it
 
@@ -253,7 +249,7 @@ The line that makes `what` joins the words, splits them again and joins them onc
 
 <!-- index: errors > finding them by trying -->
 
-Now use it badly. This is the step that turns a program into a tool:
+Now use it badly:
 
 ```session
 $ plank build spend.pk
@@ -279,17 +275,11 @@ $ ./spend
 spend: cannot read this line of the log: half a line
 ```
 
-Each of those is a sentence you can act on. None of them is a crash, and none of them changed the log.
+Each of those is a sentence you can act on, and none of them changed the log.
 
 ## Make it yours
 
 `plank build` made `spend` a program of its own that does not need Plank to run. Copy it somewhere your shell looks, such as `/usr/local/bin`, and it works from any folder. Leave `SPEND_FILE` unset and it keeps its log in your home folder.
-
-Run `plank fmt` once before you call it done, so the next change shows only what you changed.
-
-## Summary
-
-You started with a page of pretend typing, picked a representation that cannot drift, put the rules in a module that never prints, tested that module, and wrapped it in a thin layer that turns words into an enum and errors into sentences. Most small tools have this shape. Next you will open the compiler that built it.
 
 > **Try it yourself**
 >

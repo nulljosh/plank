@@ -35,7 +35,7 @@ Account(owner: "ada", balance: 50)
 
 Build one by calling its name, with fields in order or by label. Fields with a default can be left out. Inside a method, `self` is the struct the method was called on; you never list it as a parameter.
 
-`print` shows a struct the way you would build it. That one detail saves a lot of debugging.
+`print` shows a struct the way you would build it.
 
 ## Enums
 
@@ -72,7 +72,7 @@ rect(w: 2, h: 3) 6
 dot 0
 ```
 
-Under the hood every `Shape` is the same size: a number saying which case it is, called the tag, and enough room for the biggest case's values. Figure 6-1 shows the three shapes from this program.
+Figure 6-1 shows the three shapes from this program in memory.
 
 ![An enum value is a tag and a row of slots. match looks at the tag and jumps straight to the right arm.](art/enum.svg)
 
@@ -85,8 +85,6 @@ Under the hood every `Shape` is the same size: a number saying which case it is,
 ```
 shapes.pk:7: match on Shape misses .triangle
 ```
-
-That is the difference between finding a bug when you write it and finding it when a user does.
 
 `match` also works on numbers and strings, with `else` for the rest, and it can produce a value:
 
@@ -204,9 +202,53 @@ $16.50 120 cents
 
 > **Note** A trait is not a type. A list holds boards or nails, not both; when you need both in one list, that is what an enum is for.
 
-## Summary
+## One owner
 
-Structs group named fields and carry methods. Enums are exactly one of a set of cases, and `match` refuses to compile if you forget one. Type parameters let one struct or function work for any type at full speed, and a trait says what that type has to be able to do. Next you will handle values that might not be there.
+<!-- index: own struct; owners; drop -->
+
+Most of the time you do not think about when a value goes away. For some things it matters: a tap you opened has to be closed, once, by somebody. An `own struct` always has exactly one owner, and it is gone when its owner is done:
+
+```plank
+own struct Tap {
+  name: str
+  litres: int = 0
+
+  fn drop() {
+    print("closed \(self.name) after \(self.litres) litres")
+  }
+
+  fn run(n: int) {
+    self.litres += n
+  }
+}
+
+fn fill(t: Tap, buckets: int) {
+  t.run(buckets * 10)
+}
+
+fn give_away(t: own Tap) {
+  print("thanks for \(t.name)")
+}
+
+fn main() {
+  let kitchen = Tap("kitchen")
+  let garden = Tap("garden")
+  fill(kitchen, 2)
+  give_away(garden)
+  print("done")
+}
+```
+
+```output
+thanks for garden
+closed garden after 0 litres
+done
+closed kitchen after 20 litres
+```
+
+`fill` borrows the tap: it can use it, but when it returns, the tap is still yours. `give_away` says `own`, so it keeps the tap, and the tap is closed when `give_away` ends. If you use `garden` after that, the program does not compile, and the error names the line where you gave it away. `kitchen` is closed at the last brace. It would be closed after a `throw` too.
+
+> **Note** Use a plain `struct` until something has to be closed or freed at a known moment. A plain one can go in lists and be shared, and an own one cannot.
 
 > **Try it yourself**
 >
