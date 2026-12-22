@@ -23,7 +23,7 @@
 <!-- Cover and chapter openers: Katsushika Hokusai, In the Mountains of Totomi Province, about 1830. The Met, CC0. -->
 <div class="cover">
   <div class="cover-in">
-    <p class="label">The Plank Book &middot; v50.0.0</p>
+    <p class="label">The Plank Book &middot; v60.0.0</p>
     <p class="cover-h">Write a language. <em>Then read its compiler.</em></p>
     <p class="cover-sub">Fourteen chapters and two appendices. Every program is compiled and run by the test suite, so what you read is what Plank does.</p>
     <p class="cover-get"><a class="btn" href="plank-book.pdf" download>Download the PDF</a><a class="btn ghost" href="https://github.com/nulljosh/plank/tree/main/book">Source</a></p>
@@ -1064,6 +1064,10 @@ ok   middle: proved for every input</code></pre>
 ok   sum: proved for every input</code></pre>
 <p>Both clauses are also checked as the program runs, so a wrong one stops it: <code>this invariant does not hold</code>.</p>
 <aside class="box note"><p class="box-h">Note</p><p><code>plank prove</code> needs Z3 (<code>brew install z3</code>), and it reads functions on whole numbers and bools. For the rest it says <code>skip</code> and why, and there is <code>plank check</code>. The idea comes from Rattle, a language where the proof comes first.</p></aside>
+<p>A proof can also make a program faster. Every <code>xs[i]</code> is checked as the program runs, in case <code>i</code> is past the end. <code>plank build --proved</code> leaves out the checks it can prove are never needed, and says which ones stay:</p>
+<pre class="shell"><code>$ plank build --proved scores.pk
+scores.pk: 5 of 6 index checks are proved and gone; still checked on line 12</code></pre>
+<p>If a line you care about is on that list, tell it what you know: a <code>requires { len(a) == len(b) }</code> on the function, or an <code>invariant { j &lt; i }</code> on the loop.</p>
 <h2 id="08-promises-what-a-function-may-touch">What a function may touch</h2>
 <a class="ix" id="ix-40"></a>
 <p>A contract says what comes back. It does not say what the function does on the way: it could delete a file and still return the right number. <code>uses</code> closes that door. It names what a function may touch outside the program, and the compiler follows every call to make sure:</p>
@@ -2382,6 +2386,19 @@ await run(await get(<span class="s">"https://plank.jaybulb.com/live/runtime.wasm
 <p>Both are checked while the program runs: <code>this invariant does not hold</code>, <code>this decreases did not get smaller: 2, then 2</code>. <code>plank prove</code> shows them for every input instead. All it knows about a loop is its invariants and that its condition is false at the end, so an <code>open</code> that points at a loop usually wants a stronger <code>invariant</code>.</p>
 <p><code>decreases</code> also goes on a function that calls itself, beside <code>requires</code> and <code>ensures</code>: each call has to be for less than the one it came from. Only <code>plank prove</code> looks at it there; it is not checked as the program runs. When everything a function does is shown to end, the answer is <code>proved for every input</code>, and that includes that it finishes.</p>
 <p><code>invariant</code> and <code>decreases</code> are ordinary names everywhere else.</p>
+<h2 id="appendix-a-proved-indexes">Proved indexes</h2>
+<p>Every <code>xs[i]</code> is checked while the program runs. <code>plank build --proved file.pk</code> asks Z3 which of them can never be out of range, and leaves those checks out:</p>
+<pre class="code"><code><span class="k">fn</span> dot(a: [<span class="t">int</span>], b: [<span class="t">int</span>]) -&gt; <span class="t">int</span>
+  <span class="k">requires</span> { len(a) == len(b) }
+{
+  <span class="k">var</span> sum = <span class="n">0</span>
+  <span class="k">for</span> i <span class="k">in</span> <span class="n">0</span>..len(a) {
+    sum += a[i] * b[i]
+  }
+  <span class="k">return</span> sum
+}</code></pre>
+<p><code>a[i]</code> needs no help. <code>b[i]</code> is proved because of the <code>requires</code>, which is still checked once, when <code>dot</code> is called. It says what it did: <code>dot.pk: 2 of 2 index checks are proved and gone</code>, and the lines where a check stays. Those behave as ever, so the program does the same thing with <code>--proved</code> as without, only sooner.</p>
+<p>It follows the length of every list a function has a name for, through <code>if</code>, loops, <code>append</code>, <code>insert</code>, <code>pop</code>, <code>remove_at</code> and calls. Two names can be the same list, so when one list may have changed its length, nothing is known about the others either. An <code>invariant</code> can tell it what it cannot see, <code>invariant { j &gt;= -1 and j &lt; i }</code>, and one that is proved is left out of the program too. It knows nothing about a list inside a struct, a dict or another list, and it leaves a function with a closure in it, or a generic one, as it is. An index below 0, which counts from the end, stays checked. It needs Z3, and does not go with <code>--bare</code> or <code>.wasm</code>.</p>
 <h2 id="appendix-a-what-a-function-may-touch">What a function may touch</h2>
 <p><code>uses</code> goes with <code>requires</code> and <code>ensures</code>, and names what a function may reach outside the program. The compiler holds it to that.</p>
 <pre class="code"><code><span class="k">fn</span> load(path: <span class="t">str</span>) -&gt; [<span class="t">str</span>]

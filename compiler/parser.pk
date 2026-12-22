@@ -13,6 +13,7 @@ struct Ast {
   text: str = ""
   kids: [Ast] = []
   end: int = 0
+  sure: bool = false  # an xs[i] that is proved to be inside the list, so it is not checked again
 }
 
 fn node(kind: str, line: int, kids: [Ast]) -> Ast {

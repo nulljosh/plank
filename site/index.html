@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>60.0</dt><dd>What is proved is not checked again. <code>plank build --proved</code> finds each list index that can never be out of range and drops its check, which made an insertion sort twice as fast. Promises on a function cost next to nothing now.</dd></div>
       <div><dt>50.0</dt><dd>Joshua's own tools are written in it. That asked for constants at the top of a file, lists that join with <code>+</code>, <code>warn</code> for the error stream, and faster text matching.</dd></div>
       <div><dt>40.0</dt><dd>An <code>own struct</code> has one owner. It is dropped at the closing brace, and using it after giving it away does not compile. Everything else keeps the collector.</dd></div>
       <div><dt>30.0</dt><dd>Plank runs with nothing underneath. <code>--bare</code> makes a driver or a piece of a kernel, with <code>u8</code> to <code>i32</code>, bits and raw memory, and it can be proved.</dd></div>
@@ -213,7 +214,7 @@ plank repl</pre></div>
       <div><dt>Servers</dt><dd><code>build --static</code> makes one file you can copy to a Linux server.</dd></div>
     </dl></details>
     <details class="spec"><summary>Compared</summary><dl>
-      <div><dt>Coverage</dt><dd>76 of 76 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
+      <div><dt>Coverage</dt><dd>77 of 77 everyday things Python, Ruby and Swift do. <a href="https://github.com/nulljosh/plank/blob/main/docs/COMPARE.md">The table</a></dd></div>
       <div><dt>Design</dt><dd>The rules come from Paul Graham's <a href="https://github.com/nulljosh/plank/blob/main/docs/HACKERS-AND-PAINTERS.md">Hackers and Painters</a>.</dd></div>
     </dl></details>
     <details class="spec"><summary>Questions</summary><dl class="qa">

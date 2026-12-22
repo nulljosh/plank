@@ -9,7 +9,7 @@
 """Plank: a small compiled language. Lexer, parser, codegen, one file.
 
     plank run hello.pk a b  compile and run, passing a and b to args()
-    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box, -o hello.wasm for a web page, --bare for an object file with no runtime (--target aarch64-none-elf)
+    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box, -o hello.wasm for a web page, --bare for an object file with no runtime (--target aarch64-none-elf), --proved to leave out the index checks Z3 shows are never needed
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
     plank check files...    try every function that has a contract on random arguments, and show any that break it
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "50.0.0"
+VERSION = "60.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"

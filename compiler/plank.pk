@@ -247,7 +247,8 @@ fn main() {
   }
   let static = "--static" in given
   let bare = "--bare" in given and cmd == "build"
-  let words = given.filter(fn(w) => w != "--static" and not (w == "--bare" and bare))
+  let proved = "--proved" in given and cmd == "build"
+  let words = given.filter(fn(w) => w != "--static" and not (w == "--bare" and bare) and not (w == "--proved" and proved))
   var out: str? = nil
   var target = ""
   let passed = none()
@@ -273,6 +274,11 @@ fn main() {
       print(emit(path, source(path)))
     } else if cmd == "build" {
       let exe = out ?? without_ending(path)
+      if proved {
+        build_proved(path, source(path), exe, static, bare)
+        print(exe)
+        return
+      }
       if bare {
         let object = out ?? without_ending(path) + ".o"
         build_bare(path, source(path), object, target)

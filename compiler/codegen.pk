@@ -518,6 +518,8 @@ struct Gen {
   errors: [str] = []
   broken: [str: bool] = [:]
   seen: [Seen] = []
+  checked: [int] = []
+  free: [int] = []
   out: [str] = []
   f: Frame = Frame()
   count: int = 0
@@ -1292,6 +1294,8 @@ struct Gen {
     self.modules = prog.modules
     self.errors = prog.errors
     self.broken = prog.broken
+    self.checked = prog.checked
+    self.free = prog.free
     let items: [Item] = []
     let impls: [Item] = []
     for t in prog.items {
@@ -2398,7 +2402,7 @@ struct Gen {
   # invariant { cond }: checked before each round and once more at the end
   fn kept(clauses: Ast) {
     for t in clauses.kids {
-      if t.kids[0].text == "invariant" {
+      if t.kids[0].text == "invariant" and not t.kids[2].sure {
         let line = int(t.kids[1].text)
         self.stmt(check(line, t.kids[2], [word("this invariant does not hold", line)]))
       }
@@ -3186,6 +3190,11 @@ struct Gen {
     if i.ty != "int" {
       throw "\(e.line): list index must be int, got \(i.ty)"
     }
+    if e.sure {  # plank build --proved
+      self.free.append(e.line)
+      return Val(self.item_ptr(all, i, elem_of(all.ty)), elem_of(all.ty))
+    }
+    self.checked.append(e.line)
     let n = self.list_len(all)
     let back = self.op("add i64 \(i.v), \(n.v)")
     let at = self.op("select i1 \(self.op("icmp slt i64 \(i.v), 0")), i64 \(back), i64 \(i.v)")

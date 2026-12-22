@@ -589,6 +589,26 @@ Both are checked while the program runs: `this invariant does not hold`, `this d
 
 `invariant` and `decreases` are ordinary names everywhere else.
 
+## Proved indexes
+
+Every `xs[i]` is checked while the program runs. `plank build --proved file.pk` asks Z3 which of them can never be out of range, and leaves those checks out:
+
+```
+fn dot(a: [int], b: [int]) -> int
+  requires { len(a) == len(b) }
+{
+  var sum = 0
+  for i in 0..len(a) {
+    sum += a[i] * b[i]
+  }
+  return sum
+}
+```
+
+`a[i]` needs no help. `b[i]` is proved because of the `requires`, which is still checked once, when `dot` is called. It says what it did: `dot.pk: 2 of 2 index checks are proved and gone`, and the lines where a check stays. Those behave as ever, so the program does the same thing with `--proved` as without, only sooner.
+
+It follows the length of every list a function has a name for, through `if`, loops, `append`, `insert`, `pop`, `remove_at` and calls. Two names can be the same list, so when one list may have changed its length, nothing is known about the others either. An `invariant` can tell it what it cannot see, `invariant { j >= -1 and j < i }`, and one that is proved is left out of the program too. It knows nothing about a list inside a struct, a dict or another list, and it leaves a function with a closure in it, or a generic one, as it is. An index below 0, which counts from the end, stays checked. It needs Z3, and does not go with `--bare` or `.wasm`.
+
 ## What a function may touch
 
 `uses` goes with `requires` and `ensures`, and names what a function may reach outside the program. The compiler holds it to that.

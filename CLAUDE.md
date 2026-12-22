@@ -13,4 +13,4 @@ Small compiled language, written in itself. Public repo `nulljosh/plank`, landin
 
 ## What is next
 
-The road to 10 is done. `docs/ROADMAP.md` runs to 100 and 1000, toward Rust's safety and Rattle's proofs, and tags every line with the model for it (`[fable]`, `[opus]`, `[sonnet]`, `[haiku]`). 50 (Joshua's own tools) is done and 60 (proved code skips its checks) is the next number; nothing starts until something real needs it. `docs/LOOP-HANDOFF.md` has the state. From 6 on, features go in `compiler/` only; `plank.py` is the bootstrap and only has to build it.
+The road to 10 is done. `docs/ROADMAP.md` runs to 100 and 1000, toward Rust's safety and Rattle's proofs, and tags every line with the model for it (`[fable]`, `[opus]`, `[sonnet]`, `[haiku]`). 60 (proved code skips its checks) is done and 70 (one file, any language) is the next number; nothing starts until something real needs it. `docs/LOOP-HANDOFF.md` has the state. From 6 on, features go in `compiler/` only; `plank.py` is the bootstrap and only has to build it.

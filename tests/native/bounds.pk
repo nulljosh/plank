@@ -1,0 +1,126 @@
+# What plank build --proved may leave out, and what it has to keep. test.py knows which lines are still checked
+fn dot(a: [int], b: [int]) -> int
+  requires { len(a) == len(b) }
+{
+  var sum = 0
+  for i in 0..len(a) {
+    sum += a[i] * b[i]
+  }
+  return sum
+}
+
+fn sort(xs: [int]) {
+  for i in 1..len(xs) {
+    let x = xs[i]
+    var j = i - 1
+    while j >= 0 and xs[j] > x
+      invariant { j >= -1 and j < i }
+    {
+      xs[j + 1] = xs[j]
+      j -= 1
+    }
+    xs[j + 1] = x
+  }
+}
+
+fn unknown(xs: [int], i: int) -> int {
+  return xs[i]  # checked
+}
+
+fn drain(xs: [int]) {
+  while len(xs) > 0 {
+    xs.pop()
+  }
+}
+
+fn emptied(xs: [int]) -> int {
+  if len(xs) > 0 {
+    drain(xs)
+    return xs[0]  # checked
+  }
+  return 0
+}
+
+fn two_names(xs: [int]) -> int {
+  let same = xs
+  var sum = 0
+  for i in 0..len(xs) {
+    sum += xs[i]  # checked
+    same.pop()
+  }
+  return sum
+}
+
+fn told(xs: [int], i: int) -> int {
+  if i >= 0 and i < len(xs) {
+    return xs[i]
+  }
+  return -1
+}
+
+fn walked(names: [str]) -> str {
+  var out = ""
+  for i, name in names {
+    out += name + names[i]
+  }
+  return out
+}
+
+fn after_a_throw(xs: [int]) -> int {
+  if len(xs) < 2 {
+    return 0
+  }
+  try {
+    xs.pop()
+    throw "half way"
+  } catch err {
+    return xs[1]  # checked
+  }
+}
+
+struct Bag {
+  items: [int]
+
+  fn take() {
+    self.items.pop()
+  }
+
+  fn last_of(xs: [int]) -> int {
+    var got = 0
+    for i in 0..len(xs) {
+      got = xs[i]  # checked
+      self.take()
+    }
+    return got
+  }
+}
+
+fn wrong(what: str, f: fn() -> int) {
+  try {
+    print("\(what) gave \(f())")
+  } catch err {
+    assert("out of range" in err, err)
+  }
+}
+
+fn main() {
+  assert(dot([1, 2, 3], [4, 5, 6]) == 32)
+  let xs = [5, 3, 9, 1, 1, 7]
+  sort(xs)
+  assert(xs == [1, 1, 3, 5, 7, 9])
+  assert(unknown(xs, -1) == 9 and told(xs, 2) == 3 and told(xs, 6) == -1)
+  assert(walked(["a", "b"]) == "aabb")
+  wrong("unknown", fn() => unknown([1, 2], 2))
+  wrong("emptied", fn() => emptied([1, 2]))
+  wrong("two_names", fn() => two_names([1, 2, 3]))
+  wrong("after_a_throw", fn() => after_a_throw([1, 2]))
+  let shared = [1, 2, 3, 4]
+  wrong("last_of", fn() => Bag(shared).last_of(shared))
+  try {
+    dot([1, 2], [1])
+    print("dot took lists of two lengths")
+  } catch err {
+    assert("dot() requires this" in err, err)
+  }
+  print("ok")
+}
