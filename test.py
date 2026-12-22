@@ -523,7 +523,7 @@ def itself(plank):
 
 # the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
 # A page has no shell, no other computer and no second thread, so these say so instead
-NOT_LIVE = {"examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
+NOT_LIVE = {"tests/native/run_at_once.pk": "a command went wrong", "examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
             "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "", "tests/native/uart.pk": "a page has no raw memory", "tests/native/ports.pk": "a page has no raw memory",
             "examples/agent.pk": "", "examples/ai.pk": "", "examples/toolfn.pk": ""}
 HARNESS = """#include <stdio.h>
