@@ -6331,10 +6331,26 @@ CHECK_TRIES = 200
 OUTSIDE = {"input", "read_stdin", "write_file", "append_file", "mkdir", "remove_file", "run", "http", "sleep", "exit"}
 
 
-def makers(ty, out):
-    """Plank source for a function that makes a random ty no bigger than n, and any it needs. Returns its name, or None."""
+def stand_in(ty, binds):
+    """A type with its type parameters replaced: [T] as [int]."""
+    for t, real in binds.items():
+        ty = re.sub(rf"\b{t}\b", real, ty)
+    return ty
+
+
+def struct_of(ty, items):
+    """The struct ty is, when its fields can be filled in here: not an own struct, one from a named module, or a Set."""
+    base, targs = generic_name(ty) or (ty, [])
+    return next((x for x in items if isinstance(x, Struct) and x.name == base and len(x.tparams or []) == len(targs) and "." not in base and not x.own), None)
+
+
+def makers(ty, out, items=()):
+    """Plank source for a function that makes a random ty no bigger than n, and any it needs. Returns its name, or None,
+    which out remembers. A struct that holds its own type is one nobody can make up."""
     if ty in out:
         return out[ty][0]
+    name = f"plank_make{len(out)}"
+    out[ty] = None, ""
     kv = dict_kv(ty)
     if ty == "int":
         body = "return random(-n, n)"
@@ -6344,15 +6360,21 @@ def makers(ty, out):
         body = "return random(0, 1) == 1"
     elif ty == "str":
         body = 'var s = ""\n  for i in 0..random(0, min(n, 12)) { s += "ab zQ09,-\\n\\"é世"[random(0, 12)] }\n  return s'
-    elif ty.endswith("?") and makers(ty[:-1], out):
+    elif ty.endswith("?") and makers(ty[:-1], out, items):
         body = f"return if random(0, 3) == 0 {{ nil }} else {{ {makers(ty[:-1], out)}(n) }}"
-    elif kv and makers(kv[0], out) and makers(kv[1], out):
+    elif kv and makers(kv[0], out, items) and makers(kv[1], out, items):
         body = f"let d: {ty} = [:]\n  for i in 0..random(0, min(n, 12)) {{ d[{makers(kv[0], out)}(n)] = {makers(kv[1], out)}(n) }}\n  return d"
-    elif is_list(ty) and not kv and makers(ty[1:-1], out):
+    elif is_list(ty) and not kv and makers(ty[1:-1], out, items):
         body = f"let xs: {ty} = []\n  for i in 0..random(0, min(n, 12)) {{ xs.append({makers(ty[1:-1], out)}(n)) }}\n  return xs"
+    elif struct_of(ty, items):
+        st = struct_of(ty, items)
+        binds = dict(zip(st.tparams or [], (generic_name(ty) or ("", []))[1]))
+        parts = [makers(stand_in(t, binds), out, items) for _, t in st.fields]
+        if None in parts:
+            return None
+        body = f"return {ty}({', '.join(p + '(n)' for p in parts)})"
     else:
         return None
-    name = f"plank_make{len(out)}"  # the parts above may have taken the first one
     out[ty] = name, f"fn {name}(n: int) -> {ty} {{\n  {body}\n}}\n"
     return name
 
@@ -6380,41 +6402,14 @@ def goes_outside(f, items):
     return None
 
 
-def check_file(path):
-    """Run every function with a contract on random arguments that meet its requires. Returns how many broke."""
-    with open(path) as f:
-        src = f.read()
-    items = Parser(lex(src)).program()
-    lines, make, jobs, skipped = src.split("\n"), {}, [], []
-    everything = load(src, path)[0]
-    for f in items:
-        if isinstance(f, (Struct, Enum)):
-            skipped += [(f"{f.name}.{m.name}", "methods are only checked as they run") for m in f.methods if m.contracts]
-        if not isinstance(f, Fn) or not f.contracts:
-            continue
-        if f.name == "main":
-            skipped.append((f.name, "it is the program"))
-            continue
-        odd = next((t for _, t in f.params if not makers(t, make)), None)
-        touches = goes_outside(f, everything)
-        if f.tparams:
-            skipped.append((f.name, "it is generic, so there is no one type to try"))
-        elif not f.params:
-            skipped.append((f.name, "it takes no arguments"))
-        elif odd:
-            skipped.append((f.name, f"cannot make up a random {odd}"))
-        elif touches:
-            skipped.append((f.name, f"it can reach {touches}(), which is not safe to call with made-up arguments"))
-        else:
-            jobs.append(f)
-    old_main = next((f for f in items if isinstance(f, Fn) and f.name == "main"), None)
-    if old_main:
-        lines[old_main.line - 1] = re.sub(r"\bfn\s+main\b", "fn plank_main", lines[old_main.line - 1], count=1)
+def with_trials(text, make, jobs):
+    """The program, with a loop for each (function, name, what it is given, whether it is a method) and a main that runs
+    the one its argument names. A method is called on a self made up like any other argument."""
     run = []
-    for k, f in enumerate(jobs):
+    for k, (f, _, gets, method) in enumerate(jobs):
         ok = " and ".join(f"({Fmt([]).expr(cond, 0)})" for kind, _, cond in f.contracts if kind == "requires") or "true"
-        lets = "".join(f"    let {n} = {makers(t, make)}(plank_size)\n" for n, t in f.params)
-        shown = ", ".join(f"\\(str([{n}])[1..-1])" for n, _ in f.params)
+        lets = "".join(f"    let {n} = {makers(t, make)}(plank_size)\n" for n, t in gets)
+        shown = ("\\(str([self])[1..-1])." if method else "") + f.name + "(" + ", ".join(f"\\(str([{n}])[1..-1])" for n, _ in f.params) + ")"
         run.append(f"""fn plank_try{k}() {{
   var plank_ran = 0
   for plank_i in 0..{CHECK_TRIES * 50} {{
@@ -6424,21 +6419,78 @@ def check_file(path):
     plank_ran += 1
     let plank_args = "{shown}"
     try {{
-      {f.name}({', '.join(n for n, _ in f.params)})
+      {'self.' if method else ''}{f.name}({', '.join(n for n, _ in f.params)})
     }} catch plank_e {{
-      print("\\nplank: broke\\n{f.name}(" + plank_args + ")\\n" + plank_e)
+      print("\\nplank: broke\\n" + plank_args + "\\n" + plank_e)
       return
     }}
   }}
   print("\\nplank: ran\\n\\(plank_ran)")
 }}
 """)
+    pick = "".join(f'  if args()[0] == "{k}" {{ plank_try{k}() }}\n' for k in range(len(jobs)))
+    return text + "".join(body for _, body in make.values()) + "".join(run) + f"fn main() {{\n{pick}}}\n"
+
+
+def check_file(path):
+    """Run every function with a contract on random arguments that meet its requires. Returns how many broke."""
+    with open(path) as f:
+        src = f.read()
+    items = Parser(lex(src)).program()
+    lines, make, jobs, generic, skipped = src.split("\n"), {}, [], [], []
+    everything = load(src, path)[0]
+    found = []  # (function, the type it is a method of, that type's parameters)
+    for it in items:
+        if isinstance(it, Fn):
+            found.append((it, "", []))
+        else:
+            found += [(m, it.name, it.tparams or []) for m in getattr(it, "methods", [])]
+    for f, on, outer in found:
+        if not f.contracts:
+            continue
+        name = f"{on}.{f.name}" if on else f.name
+        if name == "main":
+            skipped.append((name, "it is the program"))
+            continue
+        own, tries = [t.split(":")[0] for t in f.tparams or []], []
+        outer = [t.split(":")[0] for t in outer]
+        for ty in ("int", "str") if own or outer else ("",):
+            me = on + (f"<{', '.join([ty] * len(outer))}>" if outer else "")
+            called = (me + "." if me else "") + f.name + (f"<{', '.join([ty] * len(own))}>" if own else "")
+            gets = [(n, stand_in(t, {p: ty for p in outer + own})) for n, t in f.params]
+            tries.append((f, called, ([("self", me)] if me else []) + gets, bool(me)))
+        scratch = dict(make) if own or outer else make
+        odd = next((t for _, t in tries[0][2] if not makers(t, scratch, everything)), None)
+        touches = goes_outside(f, everything)
+        if not tries[0][2]:
+            skipped.append((name, "it takes no arguments"))
+        elif odd:
+            skipped.append((name, f"cannot make up a random {odd}"))
+        elif touches:
+            skipped.append((name, f"it can reach {touches}(), which is not safe to call with made-up arguments"))
+        else:
+            (generic if own or outer else jobs).extend(tries)
+    old_main = next((f for f in items if isinstance(f, Fn) and f.name == "main"), None)
+    if old_main:
+        lines[old_main.line - 1] = re.sub(r"\bfn\s+main\b", "fn plank_main", lines[old_main.line - 1], count=1)
+    text = "\n".join(lines) + "\n"
+    if generic:
+        compile_source(with_trials(text, make, jobs), os.path.basename(path), path)  # a mistake in the file itself is not one of int or str
+    for job in generic:  # not every body takes every type: a - b is nothing for a str
+        more = dict(make)
+        for _, t in job[2]:
+            makers(t, more, everything)
+        try:
+            compile_source(with_trials(text, more, [job]), os.path.basename(path), path)
+        except PlankError:
+            skipped.append((job[1], "it does not compile for this type"))
+            continue
+        make = more
+        jobs.append(job)
     broke = 0
     if jobs:
-        pick = "".join(f'  if args()[0] == "{k}" {{ plank_try{k}() }}\n' for k in range(len(jobs)))
-        whole = "\n".join(lines) + "\n" + "".join(text for _, text in make.values()) + "".join(run) + f"fn main() {{\n{pick}}}\n"
-        exe = build(path, os.path.join(tempfile.mkdtemp(), "check"), src=whole)
-        for k, f in enumerate(jobs):
+        exe = build(path, os.path.join(tempfile.mkdtemp(), "check"), src=with_trials(text, make, jobs))
+        for k, (_, name, _, _) in enumerate(jobs):
             try:
                 got = subprocess.run([exe, str(k)], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL,
                                      env={"PLANK_SEED": "1", **os.environ})  # the same file gets the same answer every time
@@ -6446,13 +6498,13 @@ def check_file(path):
             except subprocess.TimeoutExpired:
                 verdict, said = "slow", ""
             if verdict == "ran" and said.strip() == "0":
-                skipped.append((f.name, "no random arguments met its requires"))
+                skipped.append((name, "no random arguments met its requires"))
             elif verdict == "ran":
-                print(f"ok   {f.name}: {said.strip()} random calls kept its contract")
+                print(f"ok   {name}: {said.strip()} random calls kept its contract")
             else:
                 broke += 1
                 why = said.rstrip("\n") if verdict == "broke" else "still running after 20 seconds" if verdict == "slow" else f"it crashed (exit {got.returncode})"
-                print(f"FAIL {f.name}\n     " + why.replace("\n", "\n     "))
+                print(f"FAIL {name}\n     " + why.replace("\n", "\n     "))
         os.unlink(exe)
     for name, why in skipped:
         print(f"skip {name}: {why}")
