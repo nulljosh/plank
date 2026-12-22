@@ -66,7 +66,7 @@ BAD = [
     ("fn main() {\n  let t = (1, 2)\n  print(t.5)\n}\n", ":3: this tuple has 2 parts, .0 to .1; there is no .5"),
     ("fn main() {\n  let (a, b) = 5\n}\n", ":2: let (a, b) needs a tuple on the right, got int"),
     ("fn main() {\n  let (a, b) = (1, 2, 3)\n}\n", ":2: this tuple has 3 parts, the let names 2"),
-    ("extern fn f(xs: [int]) -> int\nfn main() {\n}\n", ":1: extern fn f can only pass int, float, bool and str, not [int]"),
+    ("extern fn f(xs: [int]) -> int\nfn main() {\n}\n", ":1: extern fn f can only pass numbers, bool and str, not [int]"),
     ("struct P {\n  x: int\n}\nfn main() {\n  print(P(1)?.x)\n}\n", ":5: ?. is for an optional, and P is never nil"),
     ("extern fn nope_not_real(x: int) -> int\nfn main() {\n  print(nope_not_real(1))\n}\n", ":0: the C library has no function called nope_not_real"),
     (f"import \"{os.path.abspath('examples/lib/money.pk')}\" as money\nfn main() {{\n  print(money.nope())\n}}\n", ":3: module money has nothing called nope"),
@@ -170,7 +170,9 @@ if fmt.returncode:
 # plank doc knows every built-in the compiler has, and nothing it does not
 import importlib.util
 spec_mod = importlib.util.spec_from_file_location("plankmod", "plank.py")
-builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # the last four are in compiler/ only
+builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # these and the rest are in compiler/ only
+sizes = {s + b for s in "ui" for b in ("8", "16", "32")}
+builtins |= sizes | {how + s for how in ("peek_", "poke_") for s in sizes} | {"bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"}
 docs_names = set(re.findall(r'^    "(\w+)": \(', open("plank.py").read(), re.M))
 undoc = sorted(builtins - docs_names)
 extra = sorted(docs_names - builtins)
@@ -227,6 +229,13 @@ def editor(plank):
 # what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
 # do not run in the same order twice. Then the errors
 LATE = [
+    ("fn main() {\n  let x: u8 = 256\n}\n", ":2: 256 does not fit in a u8, which holds 0 to 255"),
+    ("fn main() {\n  let xs: [i8] = [1, -129]\n}\n", ":2: -129 does not fit in a i8, which holds -128 to 127"),
+    ("fn main() {\n  print(u8(1) + u16(1))\n}\n", ":2: u8 + u16: types must match, use u8() or int()"),
+    ("fn main() {\n  let n = 5\n  let x: u8 = n\n}\n", ":3: 'x' is declared u8 but assigned int"),
+    ("fn main() {\n  print(bit_and(1.5, 2.0))\n}\n", ":2: bit_and() needs two ints of one type, got float, float"),
+    ("fn main() {\n  print(peek_u8(64))\n}\n", ":2: peek_u8() reads raw memory, and nothing checks the address, so it has to be inside unsafe { }"),
+    ("fn look(at: int) -> u8\n  uses { }\n{\n  unsafe {\n    return peek_u8(at)\n  }\n}\n\nfn main() {\n  print(look(64))\n}\n", ":2: look() says it uses nothing, but it can reach peek_u8(); that is memory"),
     ("fn main() {\n  var n = 0\n  spawn(fn() {\n    n += 1\n  })\n}\n", ":4: a task has its own copy of n, so this change would be lost"),
     ("fn main() {\n  let xs: [int] = []\n  spawn(fn() => xs.append(1))\n}\n", ":3: a task has its own copy of xs"),
     ("fn main() {\n  spawn(fn(x: int) => x)\n}\n", ":2: spawn() takes one function that takes nothing"),
@@ -259,7 +268,7 @@ LATE = [
     ('fn a(n: int) { if n > 0 { b(n - 1) } }\nfn b(n: int) {\n  a(n)\n  print(input())\n}\nfn f()\n  uses { }\n{\n  a(3)\n}\nfn main() { f() }\n', 'input()'),
     ('fn b() -> int {\n  write_file("/tmp/plank-fx", "x")\n  return 1\n}\nfn f(n: int = b()) -> int\n  uses { }\n{\n  return n\n}\nfn g() -> int\n  uses { }\n{\n  return f()\n}\nfn main() { print(g()) }\n', 'g() says it uses nothing'),
     ('fn b() -> bool {\n  write_file("/tmp/plank-fx", "x")\n  return true\n}\nfn f()\n  uses { }\n  requires { b() }\n{\n}\nfn main() { f() }\n', 'by way of b()'),
-    ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, c, not 'disk'"),
+    ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, memory, c, not 'disk'"),
     ('fn main() {\n  var n = 3\n  while n != 0\n    invariant { n > 1 }\n  {\n    n -= 1\n  }\n}\n', '4: this invariant does not hold'),
     ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    if n > 2 {\n      n -= 1\n    }\n  }\n}\n', '4: this decreases did not get smaller: 2, then 2'),
     ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    n -= 2\n  }\n}\n', '4: this decreases went below 0, to -1'),
@@ -412,7 +421,8 @@ fn main() {
 
 # plank prove, on functions it can settle, ones that are wrong and ones it has to turn down. Arguments it says break a
 # contract have to break it when the program really runs
-PROVED = {"middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
+PROVED = {"fold": "ok", "join": "ok", "wraps_bad": "FAIL", "bit": "ok", "shift_bad": "FAIL", "ten": "ok",
+          "middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
           "sign_times": "ok", "guarded": "ok", "unguarded": "FAIL", "days": "ok", "quarter_of": "ok", "only_small": "ok", "only_small_wrong": "FAIL",
           "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "open",
           "asks_forever": "skip", "half": "skip",
@@ -444,8 +454,84 @@ def prover(plank):
 # the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
 # A page has no shell, no other computer and no second thread, so these say so instead
 NOT_LIVE = {"examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
-            "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "",
+            "tests/packages.pk": "cannot fetch", "tests/tuples.pk": "", "tests/native/tasks.pk": "one thread", "tests/native/uses.pk": "", "tests/native/uart.pk": "a page has no raw memory", "tests/native/ports.pk": "a page has no raw memory",
             "examples/agent.pk": "", "examples/ai.pk": "", "examples/toolfn.pk": ""}
+HARNESS = """#include <stdio.h>
+unsigned long long divisor(long long, long long); int uart_put(void *, unsigned char); int full(unsigned); void uart_start(void *, long long, long long);
+unsigned short fold(unsigned short, unsigned short); signed char low(signed char, long long); short twice(unsigned char);
+int ready(void) { static int n; return ++n % 3 == 0; }
+short note(const char *text, unsigned char n) { printf("%s %d\\n", text, n); return -1; }
+_Noreturn void plank_panic(const char *file, long long line, const char *why) { printf("%s:%lld: %s\\n", file, line, why); fflush(stdout); __builtin_trap(); }
+int main(int c, char **v) {
+    unsigned r[16] = {0};
+    uart_start(r, 48000000, 115200);
+    printf("%d %u %u %u %d %d\\n", uart_put(r, 200), r[0], r[9], r[10], full(32), full(~32u));
+    printf("%d %d %d\\n", fold(65535, 2), low(-100, 3), twice(200));
+    fflush(stdout);
+    if (c == 2) low(1, 0);
+    if (c == 3) low(1, 9);
+    if (c == 4) uart_put(0, 1);
+}
+"""
+BARE = """extern fn ready() -> bool
+
+extern fn note(text: str, n: u8) -> i16
+
+fn fold(a: u16, b: u16) -> u16 {
+  let sum = int(a) + int(b)
+  return u16(bit_and(sum, 0xFFFF) + shift_right(sum, 16))
+}
+
+fn low(n: i8, d: int) -> i8 {
+  assert(d != 9)
+  return i8(int(n) / d)
+}
+
+fn twice(n: u8) -> i16 {
+  while not ready() {
+  }
+  return note("twice", n * 2)
+}
+
+fn main() {
+  print("left out")
+}
+"""
+def bare(plank):
+    """--bare: an object file for four kinds of machine that needs nothing but what it names, linked into plain C."""
+    d = tempfile.mkdtemp()
+    open(d + "/small.pk", "w").write(BARE)
+    open(d + "/main.c", "w").write(HARNESS)
+    files = {"small": d + "/small.pk", "uart": "tests/native/uart.pk"}
+    for target in ("", "aarch64-none-elf", "x86_64-none-elf", "i386-none-elf"):
+        for name, src in files.items():
+            out = f"{d}/{name}{target}.o"
+            got = subprocess.run([plank, "build", "--bare", src, "-o", out] + (["--target", target] if target else []), capture_output=True, text=True)
+            if got.returncode:
+                sys.exit(f"FAIL --bare {name} {target}\n{got.stderr}")
+            if target in ("", "aarch64-none-elf", "x86_64-none-elf"):  # 32 bits divide an int with a helper, as C does
+                wants = {w.lstrip("_") for w in subprocess.run(["nm", "-u", out], capture_output=True, text=True).stdout.replace(" U ", " ").split() if not w.endswith(":")}
+                if not wants <= {"ready", "note", "plank_panic"}:
+                    sys.exit(f"FAIL --bare {name} {target} needs {wants}")
+    subprocess.run(["clang", "-w", d + "/main.c", d + "/small.o", d + "/uart.o", "-o", d + "/main"], check=True)
+    first = "1 200 26 3 1 0\ntwice 144\n2 -33 -1\n"
+    want = [first, first + f"{d}/small.pk:12: division by zero\n", first + f"{d}/small.pk:11: assertion failed\n", first + "tests/native/uart.pk:27: uart_put() requires this\n"]
+    for n, w in enumerate(want):
+        got = subprocess.run([d + "/main"] + ["x"] * n, capture_output=True, text=True).stdout
+        if got != w:
+            sys.exit(f"FAIL --bare in C: wanted\n{w}got\n{got}")
+    for body, why in (("let xs = [1]", "no structs, lists"), ("print(1)", "this needs Plank's runtime, and --bare has none"), ("try {\n  } catch err {\n  }", "this needs Plank's runtime")):
+        open(d + "/no.pk", "w").write(f"fn f() {{\n  {body}\n}}\n")
+        got = subprocess.run([plank, "build", "--bare", d + "/no.pk"], capture_output=True, text=True)
+        if got.returncode != 1 or "no.pk:2: " not in got.stderr or why not in got.stderr:
+            sys.exit(f"FAIL --bare lets {body} through\n{got.stderr}")
+    for src, want in {files["uart"]: "ok ok ok ok", "tests/native/ports.pk": "ok ok open"}.items() if shutil.which("z3") else ():
+        proved = subprocess.run([plank, "prove", src], capture_output=True, text=True)
+        if re.findall(r"^(ok|FAIL|open|skip) ", proved.stdout, re.M) != want.split() or proved.returncode != ("open" in want):
+            sys.exit(f"FAIL plank prove {src}, wanted {want}\n" + proved.stdout + proved.stderr)
+    print("ok   --bare: a proved driver and its friends link into C with no runtime, for 4 targets")
+
+
 def live(plank):
     if not shutil.which("node"):
         sys.exit("FAIL CI has to have node") if os.environ.get("CI") else print("skip Plank in a page: node is not installed")
@@ -530,6 +616,7 @@ if PLANK != "./plank":
     editor(PLANK)
     prover(PLANK)
     newer(PLANK)
+    bare(PLANK)
     live(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
@@ -605,6 +692,7 @@ if wrong:
 editor(selfc)
 prover(selfc)
 newer(selfc)
+bare(selfc)
 live(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet

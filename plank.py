@@ -9,7 +9,7 @@
 """Plank: a small compiled language. Lexer, parser, codegen, one file.
 
     plank run hello.pk a b  compile and run, passing a and b to args()
-    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box, -o hello.wasm for a web page
+    plank build hello.pk    native binary next to the source; --static for one you can copy to another Linux box, -o hello.wasm for a web page, --bare for an object file with no runtime (--target aarch64-none-elf)
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
     plank check files...    try every function that has a contract on random arguments, and show any that break it
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "25.0.0"
+VERSION = "30.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -55,7 +55,7 @@ KEYWORDS = {"fn", "extern", "import", "try", "catch", "throw", "struct", "enum",
             "break", "continue", "true", "false", "and", "or", "not"}
 TOKEN_RE = re.compile(r"""
     (?P<ws>[ \t\r]+) | (?P<comment>\#[^\n]*) | (?P<nl>\n) |
-    (?P<float>\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+) | (?P<int>\d+) |
+    (?P<float>\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+) | (?P<int>0x[0-9A-Fa-f]{1,16}\b|\d+) |
     (?P<name>[A-Za-z_]\w*) |
     (?P<op>\+=|-=|\*=|/=|%=|->|=>|\.\.|==|!=|<=|>=|\?\?|\?\.|[-+*/%<>=(){}\[\]:,.?!])
 """, re.X)
@@ -120,6 +120,18 @@ def unescape(body, line):
     return parts[0] if len(parts) == 1 else parts
 
 
+class Hex(int):
+    """0xF0: an int that prints the way it was written. Sixteen digits are all 64 bits, so 0xFFFFFFFFFFFFFFFF is -1."""
+    def __new__(cls, text):
+        n = int(text, 16)
+        self = super().__new__(cls, n - (1 << 64) if n >> 63 else n)
+        self.text = text
+        return self
+
+    def __str__(self):
+        return self.text
+
+
 def lex(src, line=1, comments=None):
     toks, pos, depth, blocks = [], 0, 0, []
     docs, bare = [], True  # the comment lines just above, and whether this line has had a token yet
@@ -151,7 +163,7 @@ def lex(src, line=1, comments=None):
                 toks.append(Tok("nl", None, line))
             line += 1
         elif kind == "int":
-            toks.append(Tok("int", int(text), line))
+            toks.append(Tok("int", Hex(text) if text.startswith("0x") else int(text), line))
         elif kind == "float" and toks and toks[-1].kind == "." and "e" not in text.lower():
             a, b = text.split(".")  # t.0.1 is two tuple parts, not a float
             toks += [Tok("int", int(a), line), Tok(".", ".", line), Tok("int", int(b), line)]
@@ -249,6 +261,8 @@ class Try(Node): body: list; name: str; handler: list
 @dataclass
 class Throw(Node): expr: Node
 @dataclass
+class Unsafe(Node): body: list
+@dataclass
 class Continue(Node): pass
 @dataclass
 class ExprStmt(Node): expr: Node
@@ -282,10 +296,10 @@ class Block(list):
 # ---------------------------------------------------------------- parser
 PREC = {"or": 1, "and": 2, "in": 4, "??": 4.5, "==": 4, "!=": 4, "<": 4, ">": 4, "<=": 4, ">=": 4,
         "+": 5, "-": 5, "*": 6, "/": 6, "%": 6}
-TYPES = {"int", "float", "bool", "str"}
+TYPES = {"int", "float", "bool", "str", "u8", "u16", "u32", "i8", "i16", "i32"}
 
 
-EFFECTS = ("files", "network", "shell", "input", "c")  # what uses { } can name
+EFFECTS = ("files", "network", "shell", "input", "memory", "c")  # what uses { } can name
 
 
 class Parser:
@@ -369,7 +383,7 @@ class Parser:
         if self.at(".") and name in self.aliases:  # a type from a module: shapes.Square
             self.next()
             name += "." + self.type_name()
-        elif not name[0].isupper() and name not in ("int", "float", "bool", "str"):
+        elif not name[0].isupper() and name not in TYPES:
             raise PlankError(named.line, f"type names start with a capital letter: {name}")
         tparams = self.type_params()
         self.expect("{")
@@ -751,6 +765,9 @@ class Parser:
             self.expect("catch")
             name = self.expect("name").val
             return Try(t.line, body, name, self.block())
+        if self.at("name") and t.val == "unsafe" and self.toks[self.i + 1].kind == "{":  # an ordinary name anywhere else
+            self.next()
+            return Unsafe(t.line, self.block())
         if self.at("throw"):
             self.next()
             return Throw(t.line, self.expr())
@@ -1271,6 +1288,8 @@ class Fmt:
             return self.lines.append(" " * indent + "}")
         if isinstance(s, Match):
             return self.match(s, indent)
+        if isinstance(s, Unsafe):
+            return self.body(s.body, indent, "unsafe", s.line)
         raise PlankError(s.line, f"plank fmt does not know how to print {type(s).__name__}")
 
     def if_(self, s, indent, word):
@@ -3501,7 +3520,7 @@ enum Json {
             if isinstance(f, Fn) and f.extern:
                 for _, t in f.params + [("", f.ret)]:
                     if t not in C_TYPES:
-                        raise PlankError(f.line, f"extern fn {f.name} can only pass int, float, bool and str, not {t}")
+                        raise PlankError(f.line, f"extern fn {f.name} can only pass numbers, bool and str, not {t}")
                 if f.name in self.fns:
                     raise PlankError(f.line, f"function {f.name!r} defined twice")
                 func = self.c(f.name, C_TYPES[f.ret], *[C_TYPES[t] for _, t in f.params])
@@ -3957,7 +3976,7 @@ enum Json {
         return val, ty
 
     def e_Num(self, e):
-        return ir.Constant(LL[e.ty], e.val), e.ty
+        return ir.Constant(LL[e.ty], int(e.val) if e.ty == "int" else e.val), e.ty
 
     def e_Str(self, e):
         return self.cstr(e.val), "str"
@@ -6052,6 +6071,30 @@ DOCS = {
     "float": ("float(x) -> float", "An int as a float, or text like \"2.5\" read as a number."),
     "len": ("len(x) -> int", "Items in a list, dict or set, or characters in a string."),
     "input": ("input(prompt = \"\") -> str", "Prints the prompt, reads one line, drops the newline. Empty at end of input."),
+    "u8": ("u8(n) -> u8", "An int, bool or float as a whole number of 8 bits, 0 to 255. What does not fit wraps."),
+    "peek_u8": ("peek_u8(address: int) -> u8", "Inside unsafe { }: reads 8 bits of raw memory."),
+    "poke_u8": ("poke_u8(address: int, n: u8)", "Inside unsafe { }: writes 8 bits of raw memory."),
+    "i8": ("i8(n) -> i8", "An int, bool or float as a whole number of 8 bits, -128 to 127. What does not fit wraps."),
+    "peek_i8": ("peek_i8(address: int) -> i8", "Inside unsafe { }: reads 8 bits of raw memory."),
+    "poke_i8": ("poke_i8(address: int, n: i8)", "Inside unsafe { }: writes 8 bits of raw memory."),
+    "u16": ("u16(n) -> u16", "An int, bool or float as a whole number of 16 bits, 0 to 65535. What does not fit wraps."),
+    "peek_u16": ("peek_u16(address: int) -> u16", "Inside unsafe { }: reads 16 bits of raw memory."),
+    "poke_u16": ("poke_u16(address: int, n: u16)", "Inside unsafe { }: writes 16 bits of raw memory."),
+    "i16": ("i16(n) -> i16", "An int, bool or float as a whole number of 16 bits, -32768 to 32767. What does not fit wraps."),
+    "peek_i16": ("peek_i16(address: int) -> i16", "Inside unsafe { }: reads 16 bits of raw memory."),
+    "poke_i16": ("poke_i16(address: int, n: i16)", "Inside unsafe { }: writes 16 bits of raw memory."),
+    "u32": ("u32(n) -> u32", "An int, bool or float as a whole number of 32 bits, 0 to 4294967295. What does not fit wraps."),
+    "peek_u32": ("peek_u32(address: int) -> u32", "Inside unsafe { }: reads 32 bits of raw memory."),
+    "poke_u32": ("poke_u32(address: int, n: u32)", "Inside unsafe { }: writes 32 bits of raw memory."),
+    "i32": ("i32(n) -> i32", "An int, bool or float as a whole number of 32 bits, -2147483648 to 2147483647. What does not fit wraps."),
+    "peek_i32": ("peek_i32(address: int) -> i32", "Inside unsafe { }: reads 32 bits of raw memory."),
+    "poke_i32": ("poke_i32(address: int, n: i32)", "Inside unsafe { }: writes 32 bits of raw memory."),
+    "bit_and": ("bit_and(a, b)", "The bits that are 1 in both. Both ints have the same type."),
+    "bit_or": ("bit_or(a, b)", "The bits that are 1 in either."),
+    "bit_xor": ("bit_xor(a, b)", "The bits that are 1 in only one of the two."),
+    "bit_not": ("bit_not(a)", "Every bit the other way."),
+    "shift_left": ("shift_left(a, by: int)", "The bits moved up, with zeros after them. by is 0 to 63."),
+    "shift_right": ("shift_right(a, by: int)", "The bits moved down. A number below 0 stays below 0."),
     "abs": ("abs(x)", "The size of an int or float."),
     "min": ("min(a, b)", "The smaller of two ints or two floats."),
     "max": ("max(a, b)", "The larger of two ints or two floats."),

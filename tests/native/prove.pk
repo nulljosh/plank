@@ -430,6 +430,45 @@ fn down_bad(n: int) -> int
   return down_bad(n)
 }
 
+# sizes and bits
+fn fold(a: u16, b: u16) -> u16
+  ensures { int(result) == (int(a) + int(b)) % 65536 + (int(a) + int(b)) / 65536 }
+{
+  let sum = int(a) + int(b)
+  return u16(bit_and(sum, 0xFFFF) + shift_right(sum, 16))
+}
+
+fn join(low: u8, high: u8) -> u16
+  ensures { int(result) == int(high) * 256 + int(low) }
+{
+  return bit_or(u16(low), shift_left(u16(high), 8))
+}
+
+fn wraps_bad(a: u8) -> u8
+  ensures { result > a }
+{
+  return a + 1
+}
+
+fn bit(n: int) -> u32
+  requires { n >= 0 and n < 32 }
+  ensures { result > 0 }
+{
+  return shift_left(u32(1), n)
+}
+
+fn shift_bad(n: int) -> int
+  ensures { result >= 0 }
+{
+  return shift_right(n, n)
+}
+
+fn ten(a: i8) -> i8
+  ensures { result >= 0 }
+{
+  return if a < 0 { bit_and(a, 0x7F) } else { bit_xor(a, 1) }
+}
+
 fn main() {
   assert(sum(10) == 55 and product(-3, 7) == -21 and nested(3, 4) == 12 and gcd(12, 18) == 6 and fact(5) == 120 and down(4) == 0)
   assert(middle(2, 9) == 5 and percent(500) == 100 and clamp(3, 5) == 5)

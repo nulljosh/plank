@@ -41,6 +41,7 @@ It needs clang 15 or newer and nothing else. macOS has it once the command line 
 ```
 plank run file.pk [args]     compile and run
 plank build file.pk          native binary (--static for a portable Linux one)
+plank build --bare file.pk   an object file with no runtime, for a kernel or a C program
 plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
 plank prove file.pk          show a contract holds for every argument there is

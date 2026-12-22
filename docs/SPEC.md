@@ -57,6 +57,8 @@ Functions and structs can be declared in any order. A function with a return typ
 | Type | Machine | Literals |
 |---|---|---|
 | `int` | signed 64-bit | `42`, `0` |
+| `u8`, `u16`, `u32` | unsigned, that many bits | `0xFF`, or any `int` literal that fits |
+| `i8`, `i16`, `i32` | signed, that many bits | the same, `-5` too |
 | `float` | 64-bit double | `3.14`, `2.0`, `1.5e3` |
 | `bool` | 1 bit | `true`, `false` |
 | `[T]` | list of any type, shared | `[1, 2, 3]`, `["a"]`, `[[1], [2, 3]]` |
@@ -67,6 +69,10 @@ Functions and structs can be declared in any order. A function with a return typ
 | `str` | C string, UTF-8 | `"hello\n"`, `"世界"`, `"n is \(n)"` |
 
 String escapes are `\n`, `\t`, `\"`, `\\` and `\0`. Anything else after a backslash is an error, except `\(`, which starts an interpolation: `"\(name) has \(len(name)) letters"` drops the value of any expression into the string. Ints, floats and bools turn into text the same way `print` shows them. The expression inside can hold its own strings. A float literal needs digits on both sides of the dot.
+
+`0xF0` is an int in hex, up to sixteen digits. Sixteen are all 64 bits, so `0xFFFFFFFFFFFFFFFF` is -1.
+
+A sized int wraps at its own size: `u8(250) + 10` is 4. `u8(n)` takes any number and wraps it the same way, and `int(x)` gives it back as an `int`. Two of different sizes do not mix, but a plain number takes the size of what is next to it, and one that cannot fit is an error: `let x: u8 = 256`. In memory each takes 8 bytes like everything else; the size is about the arithmetic, and about what C and hardware see.
 
 There are no implicit conversions. `1 + 2.0` is an error. Use `int(x)`, `float(x)` and `str(x)`: float to int truncates, bool to int gives 0 or 1. `int("42")` and `float(" 2.5 ")` read numbers out of text and stop the program with the line number if the text is not one.
 
@@ -421,13 +427,15 @@ Conditions must be `bool`. The `for` variable is an `int` and is a `let` inside 
 | `http(method, url, body?, headers?)` | Sends the request (through curl), returns the body; `status()` has the HTTP code, or a non-zero curl code if it never connected. |
 | `json_parse(text)` | Text to a `Json` value, or a throw naming what was wrong. |
 | `json_quote(s)` | A string as a JSON string literal. |
+| `bit_and(a, b)`, `bit_or(a, b)`, `bit_xor(a, b)`, `bit_not(a)` | The bits of two ints of one type, or of one. |
+| `shift_left(a, by)`, `shift_right(a, by)` | Bits moved up or down. `by` is 0 to 63, or the program stops. A number below 0 stays below 0 on the way down. |
 | `assert(cond, message)` | Stops the program, or lands in the nearest `catch`, when `cond` is false. The message is optional. |
 
 Floats print with 15 significant digits, so `0.1 + 0.2` shows `0.3` and `1.0 / 3.0` shows `0.333333333333333`. `print`, `str`, `int`, `float`, `len` and `input` are reserved. The math names are not: define your own `sqrt` and yours wins.
 
 ## C functions
 
-`extern fn` names a C function and its types; Plank calls it directly. `int` is a C `long long`, `float` a `double`, `bool` an `int`, `str` a `char *`. Anything in libc or libm is there already; for another library set `PLANK_LIBS="-lfoo"` when you build.
+`extern fn` names a C function and its types; Plank calls it directly. `int` is a C `long long`, `float` a `double`, `bool` an `int`, `str` a `char *`, and `u8` to `i32` are `uint8_t` to `int32_t`. Anything in libc or libm is there already; for another library set `PLANK_LIBS="-lfoo"` when you build.
 
 ```
 extern fn strlen(s: str) -> int
@@ -436,6 +444,40 @@ print(strlen("héllo"), getpid() > 0)   # 6 true
 ```
 
 A name the linker cannot find is an error that says so.
+
+## With nothing underneath
+
+`plank build --bare port.pk` makes `port.o`, an object file with no runtime in it: for a kernel, a driver, a chip with no system, or a C program. `--target aarch64-none-elf` builds it for another machine, by any name clang knows.
+
+```
+fn uart_put(base: int, byte: u8) -> bool
+  requires { base != 0 }
+  uses { memory }
+{
+  var looks = 0
+  unsafe {
+    while bit_and(peek_u32(base + 0x18), 0x20) != 0
+      invariant { looks >= 0 and looks <= 1000000 }
+      decreases { 1000000 - looks }
+    {
+      if looks == 1000000 { return false }
+      looks += 1
+    }
+    poke_u32(base, u32(byte))
+  }
+  return true
+}
+```
+
+`peek_u8(address)` and `poke_u8(address, value)`, and the same for `u16`, `u32`, `i8`, `i16` and `i32`, read and write raw memory. Each is one access of exactly that size, never left out and never moved past another. Nothing checks the address, so they only work inside `unsafe { }`, and a function that says what it `uses` has to say `memory`. They work in an ordinary program too, on memory that C gave it.
+
+- Every function in the file that takes and gives back numbers, bools and strs can be called from C by its own name. `main` is left out, so it can hold the tests.
+- There is nothing to make memory with, so what needs it does not compile: structs, lists, dicts, tuples, closures, `try`, and text put together as the program runs. `print` and the files are gone too. A text that is there from the start can be passed to C.
+- When a `requires`, an `assert`, an `invariant` or a division goes wrong, the program calls `void plank_panic(const char *file, long long line, const char *why)`, which you write and which must not return.
+- An `ensures` is not checked as it runs. `plank prove` is for that.
+- The object needs only `plank_panic` and what you name with `extern fn`. On a 32-bit machine dividing an `int` also takes `__divdi3`, as it does in C. It never touches the float registers on its own.
+
+The whole driver, with its tests, is [tests/native/uart.pk](https://github.com/nulljosh/plank/blob/main/tests/native/uart.pk). `plank prove` shows that its baud rate is the nearest one and that a port that is not there cannot hang the kernel.
 
 ## In a page
 
@@ -501,7 +543,7 @@ A broken clause is an ordinary error, so `try` catches it. It names the clause's
 - `open`: not settled. Z3 ran out of time (10 seconds a question), or it holds only if another function keeps a contract that is not proved, or an invariant says too little.
 - `skip`: outside what it can read, with the reason.
 
-It reads ints and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. It does not read `for` over a list, `while let`, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+It reads ints of every size and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, the bit functions, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. What `peek` reads and what an `extern fn` gives back can be anything of its type, so a proof holds whatever the hardware does. That C changes nothing it was not given is taken on trust. It does not read `for` over a list, `while let`, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs, and proves the ones it can when you ask.
 
@@ -554,7 +596,7 @@ fn total(prices: [float]) -> float
 }
 ```
 
-There are five: `files` (reading, writing, listing, `exists`), `network` (`http`), `shell` (`run`), `input` (`input`, `read_stdin`) and `c` (any `extern fn`). `uses { }` is a function that touches none of them. It covers everything the function can reach: what it calls, what that calls, and its closures, tasks, methods and defaults. When it does not hold, the program does not compile, and the message shows the way there: `total() says it uses nothing, but it can reach http(), by way of rate(); that is network`.
+There are six: `files` (reading, writing, listing, `exists`), `network` (`http`), `shell` (`run`), `input` (`input`, `read_stdin`), `memory` (`peek_u8` and the rest) and `c` (any `extern fn`). `uses { }` is a function that touches none of them. It covers everything the function can reach: what it calls, what that calls, and its closures, tasks, methods and defaults. When it does not hold, the program does not compile, and the message shows the way there: `total() says it uses nothing, but it can reach http(), by way of rate(); that is network`.
 
 Without a `uses`, a function may do anything, and nothing has to say so. On `main` it covers the whole program. On a trait's method it holds for every impl. A closure counts for the function that wrote it, not for the one it is handed to. `print`, `env`, `args`, `cwd`, `status`, the clock, `random`, `sleep` and `exit` need no leave. A generic function is checked for each type it is used with. `uses` is an ordinary name everywhere else.
 

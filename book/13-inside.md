@@ -61,6 +61,19 @@ plank build hello.pk -o hello.wasm
 
 The compiler in the page was made the same way, by Plank compiling itself.
 
+<!-- index: --bare; kernels and drivers; unsafe -->
+
+And there is one place even the runtime does not go: under the operating system. A driver has no collector and nobody to ask for memory, so `plank build --bare` leaves both out, and the compiler turns down anything that would need them. What is left is numbers, bits and raw memory, which is what hardware is made of:
+
+```
+unsafe {
+  while bit_and(peek_u32(base + 0x18), 0x20) != 0 { }  # wait until the port has room
+  poke_u32(base, u32(byte))                            # and hand it the byte
+}
+```
+
+`unsafe` means that nobody checks the address for you. Everything around it is checked as usual, and `plank prove` reads all of it.
+
 ## How fast is it?
 
 <!-- index: speed; Fibonacci numbers > timed in five languages -->

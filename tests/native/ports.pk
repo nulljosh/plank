@@ -1,0 +1,39 @@
+# what plank prove makes of hardware: ready() and peek can give back anything, so only what holds whatever they say is
+# proved. Nothing here is called, since there is no such port
+extern fn ready() -> bool
+
+fn wait() -> int
+  ensures { result >= 0 and result <= 1000 }
+{
+  var tries = 0
+  while not ready()
+    invariant { tries >= 0 and tries <= 1000 }
+    decreases { 1000 - tries }
+  {
+    if tries == 1000 {
+      return tries
+    }
+    tries += 1
+  }
+  return tries
+}
+
+fn reg(at: int) -> u8
+  ensures { result < 16 }
+{
+  unsafe {
+    return shift_right(peek_u8(at), 4)
+  }
+}
+
+fn reg_bad(at: int) -> u8
+  ensures { result < 16 }
+{
+  unsafe {
+    return shift_right(peek_u8(at), 3)
+  }
+}
+
+fn main() {
+  print("ok")
+}
