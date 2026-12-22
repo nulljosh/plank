@@ -1,0 +1,13 @@
+name: own backend
+on:
+  push:
+    branches: [native]
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: ./plank build compiler/plank.pk -o new
+      - run: python3 .github/own.py ./new
+      - run: PLANK_OWN=1 ./new build compiler/plank.pk -o newer && ./newer emit compiler/plank.pk > a.ll && ./new emit compiler/plank.pk | cmp - a.ll
