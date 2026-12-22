@@ -132,7 +132,7 @@ fn lent(xs: [int], all: [[int]]) -> int {
   let mine = [1]
   all.append(mine)
   if len(mine) > 0 {
-    all[len(all) - 1].pop()  # checked
+    all[len(all) - 1].pop()
     return mine[0]  # checked
   }
   return 0
