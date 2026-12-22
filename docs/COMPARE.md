@@ -70,7 +70,7 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | Agents that call tools | LangChain | langchainrb | none | `ai.agent` with `ai.tool` and file memory (4.1) |
 | Contracts on a function | no | no | `precondition` | `requires`, `ensures`, `old` (4.13) |
 | Random tests from a signature | hypothesis | prop_check | none | `plank check` (4.13) |
-| A proof that a contract holds | CrossHair looks for a break | no | no | `plank prove`, ints and bools (14.0) |
+| A proof that a contract holds | CrossHair looks for a break | no | no | `plank prove`, ints and bools (14.0), how long lists are (80.0) |
 | A proof that a loop is right, and ends | no | no | no | `invariant`, `decreases` (18.0) |
 | Code from a model, kept only if it is proved | no | no | no | `plank write` (25.0) |
 | A signature that limits files, network and shell | no | no | no | `uses { files }` (16.0) |

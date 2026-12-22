@@ -95,6 +95,49 @@ struct Bag {
   }
 }
 
+# a closure can move the index at any time after it is made
+fn moved(n: int) -> int {
+  let mine = [1, 2, 3]
+  var i = n
+  let far = fn() {
+    i = 99
+  }
+  if i >= 0 and i < len(mine) {
+    far()
+    return mine[i]  # checked
+  }
+  return 0
+}
+
+fn add(to: [int], n: int) {
+  to.append(n)
+}
+
+fn look(xs: [int]) -> int {
+  return if len(xs) > 0 { xs[0] } else { 0 }
+}
+
+# nothing else can stand for out, so growing it leaves xs as long as it was, and looking at it changes nothing
+fn alone(xs: [int]) -> int {
+  let out: [int] = []
+  for i in 0..len(xs) {
+    out.append(look(out))
+    out[len(out) - 1] = xs[i] + len(xs.filter(fn(x) => x > xs[i]))  # checked
+  }
+  return len(out)
+}
+
+# here the other name is in a list of lists
+fn lent(xs: [int], all: [[int]]) -> int {
+  let mine = [1]
+  all.append(mine)
+  if len(mine) > 0 {
+    all[len(all) - 1].pop()
+    return mine[0]  # checked
+  }
+  return 0
+}
+
 fn wrong(what: str, f: fn() -> int) {
   try {
     print("\(what) gave \(f())")
@@ -114,6 +157,9 @@ fn main() {
   wrong("emptied", fn() => emptied([1, 2]))
   wrong("two_names", fn() => two_names([1, 2, 3]))
   wrong("after_a_throw", fn() => after_a_throw([1, 2]))
+  wrong("moved", fn() => moved(0))
+  wrong("lent", fn() => lent([1], []))
+  assert(alone([3, 4]) == 2)
   let shared = [1, 2, 3, 4]
   wrong("last_of", fn() => Bag(shared).last_of(shared))
   try {

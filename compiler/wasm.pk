@@ -855,15 +855,21 @@ fn none_int() -> [int] {
   return []
 }
 
-fn seek(w: [str], what: str) -> int {
+fn seek(w: [str], what: str) -> int
+  ensures { result >= 0 and result < len(w) }
+{
   var i = 0
-  while w[i] != what {
+  while w[i] != what
+    invariant { i >= 0 }
+  {
     i += 1
   }
   return i
 }
 
-fn place_of(x: str, all: [str]) -> int {
+fn place_of(x: str, all: [str]) -> int
+  ensures { result >= -1 and result < len(all) }
+{
   for i, y in all {
     if x == y {
       return i
@@ -886,18 +892,27 @@ fn type_byte(kind: str) -> int {
 }
 
 # a count, 7 bits to a byte (LEB128)
-fn leb(out: [int], n: int) {
+fn leb(out: [int], n: int)
+  requires { n >= 0 }
+{
   var left = n
-  while left > 127 {
+  while left > 127
+    invariant { left >= 0 }
+    decreases { left }
+  {
     out.append(left % 128 + 128)
     left /= 128
   }
   out.append(left)
 }
 
-fn signed(out: [int], n: int) {
+fn signed(out: [int], n: int)
+  ensures { len(out) > 0 }
+{
   var left = n
-  while left < -64 or left > 63 {
+  while left < -64 or left > 63
+    decreases { if left < 0 { -(left + 1) } else { left } }
+  {
     let low = (left % 128 + 128) % 128
     out.append(low + 128)
     left = (left - low) / 128
@@ -962,7 +977,9 @@ fn label(out: [int], text: str, codes: [str: int]) {
   }
 }
 
-fn section(out: [int], id: int, body: [int]) {
+fn section(out: [int], id: int, body: [int])
+  requires { id >= 0 and id < 128 }
+{
   out.append(id)
   leb(out, len(body))
   for x in body {
@@ -1079,7 +1096,10 @@ fn to_wasm(ir: str) -> [int] {
   return out
 }
 
-fn counted(n: int, body: [int]) -> [int] {
+fn counted(n: int, body: [int]) -> [int]
+  requires { n >= 0 }
+  ensures { len(result) > 0 or len(body) == 0 }
+{
   let out: [int] = []
   leb(out, n)
   for x in body {
