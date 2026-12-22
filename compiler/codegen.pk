@@ -277,6 +277,24 @@ fn writes_to(a: Ast, outside: fn(str) -> bool) -> (int, str) {
   return (0, "")
 }
 
+# what a let at the top of a file can be made of: nothing that runs any code of its own
+fn steady(e: Ast) {
+  if e.kind in ["Num", "Str", "Bool", "Name"] {
+    return
+  }
+  if e.kind == "Unary" or e.kind == "Binary" {
+    for k in e.kids[1..] {
+      steady(k)
+    }
+    return
+  }
+  if e.kind == "Field" {
+    steady(e.kids[0])
+    return
+  }
+  throw "\(e.line): a let at the top of a file is a number, a bool or a str, made of others like it; put this in a function"
+}
+
 fn has_kind(a: Ast, kind: str) -> bool {
   if a.kind == kind {
     return true
@@ -437,6 +455,7 @@ fn simple(name: str) -> [str] {
     "read_stdin" { return ["pk_read_stdin", "", "str"] }
     "env" { return ["pk_env", "str", "str?"] }
     "exit" { return ["pk_exit", "int", "void"] }
+    "code" { return ["pk_code", "str", "int"] }
     "sleep" { return ["pk_sleep", "float", "void"] }
     "cores" { return ["pk_cores", "", "int"] }
     "time" { return ["pk_time", "", "float"] }
@@ -456,6 +475,8 @@ struct Gen {
   fns: [str: Sig] = [:]
   structs: [str: Sig] = [:]
   owns: [str: bool] = [:]  # the own structs
+  consts: [str: Item] = [:]  # every let at the top of a file
+  opening: [str] = []  # the ones being worked out
   holds: [str: bool] = [:]
   enums: [str: Cases] = [:]
   strings: [str: str] = [:]
@@ -847,6 +868,38 @@ struct Gen {
     throw "\(line): unknown variable '\(name)'"
   }
 
+  # a let at the top of a file: its value is worked out again wherever the name stands, so there is nothing for tasks
+  # to share and nothing to run before main. That is why it can only be a number, a bool or a str
+  fn constant(key: str, line: int) -> Val {
+    let t = self.consts[key]
+    let k = t.a.kids
+    if key in self.opening {
+      throw "\(t.a.line): '\(key)' is made from itself"
+    }
+    if key in self.broken {
+      throw ""  # its own line is wrong, and that has been said
+    }
+    steady(k[2])
+    let scopes = self.f.scopes
+    let binds = self.f.binds
+    let alone: [str: Var] = [:]
+    self.f.scopes = [alone]
+    self.f.binds = t.binds
+    self.opening.append(key)
+    let want = if k[1].kind == "s" { self.real(k[1].text) } else { "" }
+    if want != "" {
+      self.known(want, t.a.line)
+    }
+    let v = self.hinted(k[2], want)
+    self.opening.pop()
+    self.f.scopes = scopes
+    self.f.binds = binds
+    if want != "" and v.ty != want {
+      throw "\(t.a.line): '\(key)' is declared \(want) but assigned \(v.ty)"
+    }
+    return Val(v.v, v.ty)
+  }
+
   # a closure may outlive this call and a try's jump would lose a register, so those variables live on the heap
   fn declare(name: str, val: Val, mutable: bool, line: int) -> str {
     let scope = self.f.scopes[-1]
@@ -1223,6 +1276,13 @@ struct Gen {
         impls.append(t)
         continue
       }
+      if t.a.kind == "Let" {
+        if t.key in self.consts {
+          self.wrong("\(t.a.line): '\(t.key)' is defined twice")
+        }
+        self.consts[t.key] = t
+        continue
+      }
       if t.key in self.structs or t.key in self.enums or t.key in self.generics or t.key in self.traits {
         self.wrong("\(t.a.line): type '\(t.key)' defined twice")
         continue
@@ -1262,6 +1322,21 @@ struct Gen {
         self.broken[t.key] = true
       }
     }
+    for key, t in self.consts {
+      self.f = Frame()  # written once into nothing, to hear what is wrong with it
+      self.opening = []
+      try {
+        if key in self.fns or key in self.generics {
+          throw "\(t.a.line): '\(key)' is a function too"
+        }
+        self.constant(key, t.a.line)
+      } catch err {
+        self.wrong(err)
+        self.broken[key] = true
+      }
+    }
+    self.f = Frame()
+    self.opening = []
     let main = self.fns.get("main")
     if self.bare {
     } else if main == nil or len(main!.names) > 0 or main!.ret != "void" {
@@ -2069,6 +2144,9 @@ struct Gen {
       what = "'\(target.kids[1].text)'"
     } else {
       let name = target.kids[0].text
+      if self.find(name) == nil and self.real(name) in self.consts {
+        throw "\(x.line): '\(name)' is a let at the top of the file, and stays what it is"
+      }
       let slot = self.lookup(name, x.line)
       if not slot.mutable {
         throw "\(x.line): '\(name)' is a let, use var to reassign it"
@@ -2530,6 +2608,9 @@ struct Gen {
         if self.find(k[0].text) == nil and (name in self.fns or name in self.generics) {
           return self.fn_value(name, e.line)
         }
+        if self.find(k[0].text) == nil and name in self.consts {
+          return self.constant(name, e.line)
+        }
         let slot = self.lookup(k[0].text, e.line)
         if self.is_own(slot.ty) {
           let o = self.owner(slot.ptr)
@@ -2564,7 +2645,10 @@ struct Gen {
           if full in self.fns or full in self.generics {
             return self.fn_value(full, e.line)
           }
-          throw "\(e.line): module \(k[0].kids[0].text) has no function called \(k[1].text)"
+          if full in self.consts {
+            return self.constant(full, e.line)
+          }
+          throw "\(e.line): module \(k[0].kids[0].text) has nothing called \(k[1].text)"
         }
         let place = self.field_ptr(e)
         return Val(self.load(place.v, place.ty).v, place.ty, from: place.from)
@@ -2636,6 +2720,10 @@ struct Gen {
     if op == "in" {
       return self.contains(a, b, e.line)
     }
+    if op == "+" and is_list(a.ty) and is_list(b.ty) {  # [] fits a list of anything
+      a = if a.ty == "[]" { self.coerce(a, b.ty) } else { a }
+      b = if b.ty == "[]" { self.coerce(b, a.ty) } else { b }
+    }
     let ty = a.ty
     if op == "==" or op == "!=" {
       if let same = self.equality(a, b, op, e.line) {
@@ -2661,6 +2749,12 @@ struct Gen {
     }
     if ty == "str" and op == "+" {
       return self.concat(a, b)
+    }
+    if is_list(ty) and op == "+" {
+      if ty == "[]" {
+        return a
+      }
+      return self.call_c("pk_list_join", ty, [a, b, self.num(size_of(elem_of(ty)))])
     }
     if ty == "float" {
       return Val(self.op("\(float_op(op)) double \(a.v), \(b.v)"), ty)
@@ -3456,14 +3550,14 @@ struct Gen {
         throw "\(e.line): module \(parts[0]) has nothing called \(parts[1])"
       }
     }
-    if len(simple(name)) == 0 and not (name in ["print", "str", "len", "int", "float", "abs", "min", "max", "u8", "u16", "u32", "i8", "i16", "i32", "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right", "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32", "sqrt", "floor", "ceil", "round", "pow", "assert", "input", "random", "http", "clock", "parse_time", "zip", "json_parse", "spawn"]) {
+    if len(simple(name)) == 0 and not (name in ["print", "warn", "char", "str", "len", "int", "float", "abs", "min", "max", "u8", "u16", "u32", "i8", "i16", "i32", "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right", "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32", "sqrt", "floor", "ceil", "round", "pow", "assert", "input", "random", "http", "clock", "parse_time", "zip", "json_parse", "spawn"]) {
       throw "\(e.line): unknown function '\(name)'"
     }
     let vals: [Val] = []
     for a in args {
       let v = self.expr(a)
       # show a list as it is now, not after later arguments run
-      vals.append(if name == "print" and not (whole(v.ty) or v.ty in ["float", "bool"]) { self.to_str(v) } else { v })
+      vals.append(if name in ["print", "warn"] and not (whole(v.ty) or v.ty in ["float", "bool"]) { self.to_str(v) } else { v })
     }
     return self.builtin(e.line, name, vals)
   }
@@ -4325,6 +4419,17 @@ struct Gen {
     }
     match name {
       "print" { return self.print_call(args) }
+      "warn" {
+        var line_ = self.text("")
+        for i, a in args {
+          line_ = self.concat(if i > 0 { self.concat(line_, self.text(" ")) } else { line_ }, self.to_str(a))
+        }
+        return self.call_c("pk_warn", "void", [line_])
+      }
+      "char" {
+        self.typed(line, name, args, "int")
+        return self.call_c("pk_char", "str", self.at(args, line))
+      }
       "assert" { return self.assert_call(line, args) }
       "abs", "min", "max" { return self.pick(line, name, args) }
       "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right" { return self.bitwise(line, name, args) }

@@ -86,7 +86,7 @@ usage: greet name ...
 it failed
 ```
 
-`exit(1)` is how a program tells the shell that something went wrong. Zero means fine, and that is what you get by reaching the end of `main`. `input("name? ")` asks for a single line, and `env("HOME")` reads an environment variable as a `str?`.
+`exit(1)` is how a program tells the shell that something went wrong. Zero means fine, and that is what you get by reaching the end of `main`. For a real tool, say what went wrong with `warn` instead of `print`: it goes to the error stream, so it still shows when the output is sent to a file. `input("name? ")` asks for a single line, and `env("HOME")` reads an environment variable as a `str?`.
 
 ## The shell
 

@@ -172,7 +172,7 @@ import importlib.util
 spec_mod = importlib.util.spec_from_file_location("plankmod", "plank.py")
 builtins = set(re.findall(r"def b_(\w+)\(", open("plank.py").read())) | {"sqrt", "floor", "ceil", "round"} | {"spawn", "parallel", "cores", "Channel"}  # these and the rest are in compiler/ only
 sizes = {s + b for s in "ui" for b in ("8", "16", "32")}
-builtins |= sizes | {how + s for how in ("peek_", "poke_") for s in sizes} | {"bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"}
+builtins |= sizes | {how + s for how in ("peek_", "poke_") for s in sizes} | {"bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"} | {"warn", "char", "code"}
 docs_names = set(re.findall(r'^    "(\w+)": \(', open("plank.py").read(), re.M))
 undoc = sorted(builtins - docs_names)
 extra = sorted(docs_names - builtins)
@@ -229,6 +229,13 @@ def editor(plank):
 # what only the native plank can do: tests/native, three times with the collector running all the time, since tasks
 # do not run in the same order twice. Then the errors
 LATE = [
+    ("let a = b\nlet b = a\n\nfn main() {\n  print(1)\n}\n", ":1: 'a' is made from itself"),
+    ("let a = [1]\n\nfn main() {\n  print(1)\n}\n", ":1: a let at the top of a file is a number, a bool or a str"),
+    ("var a = 1\n\nfn main() {\n  print(1)\n}\n", ":1: a var at the top of a file could change under anybody"),
+    ("let a = 1\nlet a = 2\n\nfn main() {\n  print(1)\n}\n", ":2: 'a' is defined twice"),
+    ("let a: int = \"x\"\n\nfn main() {\n  print(1)\n}\n", ":1: 'a' is declared int but assigned str"),
+    ("let a = 1\n\nfn main() {\n  a = 2\n}\n", ":4: 'a' is a let at the top of the file, and stays what it is"),
+    ("fn main() {\n  print([1] + [\"a\"])\n}\n", ":2: [int] + [str]: types must match"),
     ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  eat(a)\n  print(a.n)\n}\n", ":14: 'a' was given away on line 13"),
     ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  for i in 0..2 {\n    eat(a)\n  }\n}\n", ":14: 'a' is given away here, and the next time round the loop it would be gone"),
     ("own struct F {\n  n: int\n}\n\nfn eat(f: own F) {\n}\n\nfn two(a: F, b: F) {\n}\n\nfn main() {\n  let a = F(1)\n  if a.n > 1 {\n    eat(a)\n  }\n  print(a.n)\n}\n", ":16: 'a' was given away on line 14"),

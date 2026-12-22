@@ -80,6 +80,29 @@ fn main() {
 
 Prefer `let`. It tells the reader that the name means one thing for the rest of the block.
 
+<!-- index: constants -->
+
+A `let` above your functions is a constant, and every function can use it:
+
+```plank
+let tax = 0.12
+let shipping = 9.5
+
+fn total(price: float) -> float {
+  return price * (1.0 + tax) + shipping
+}
+
+fn main() {
+  print(total(100.0))
+}
+```
+
+```output
+121.5
+```
+
+A number that means something deserves a name, and then there is one place to change it.
+
 ## Text
 
 <!-- index: str > putting values inside; strings => str -->

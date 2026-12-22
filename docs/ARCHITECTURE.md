@@ -91,6 +91,10 @@ The check needs no pass of its own. Every own value carries `Val.from`, the stac
 - `pk_own` tells the runtime of every slot when its function starts and `pk_disown` forgets them when it returns. `pk_panic` empties the slots of all the functions it is about to jump over. The slots of the function with the `try` are left to its `catch`, which knows which of them belong to the `try`.
 - `no_holding` keeps own types out of every other type, so there is no way to a second owner. That is what makes the rest enough.
 
+## Constants
+
+A `let` at the top of a file is a `Let` in the tree, an item like a function. `Gen.constant` works its value out again wherever the name stands, in a scope with nothing else in it, and LLVM folds that to one number. `steady` keeps it to literals, operators and other constants, so there is no code to run before `main` and nothing for tasks to share. `program` works each one out once into a frame it throws away, which is how a mistake in one nobody uses is still told. The prover does the same in `Prover.constant`.
+
 ## Sized ints and --bare
 
 A `u8` is an i64 like an `int`, always holding a number that fits; `cut` brings it back to size after each step. So lists, dicts, printing and closures needed next to nothing. `Val.plain` marks a number as it stands in the source, and `adapt` gives it the size the place wants. Only `to_c` and `from_c`, on the way to C and back, and `peek` and `poke` use the real width. What comes from C is widened here, since not every ABI promises clean upper bits.

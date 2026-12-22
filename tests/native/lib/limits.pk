@@ -1,0 +1,7 @@
+# constants another file can use
+let most = 40
+let twice: int = most * 2
+
+fn over(n: int) -> bool {
+  return n > most
+}
