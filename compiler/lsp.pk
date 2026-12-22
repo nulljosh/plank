@@ -241,13 +241,22 @@ fn doc_above(prog: Program, path: str, line: int) -> str {
 }
 
 # the first and last line of the function or type around a line, by what stands in the first column
-fn around(lines: [str], line: int) -> (int, int) {
+fn around(lines: [str], line: int) -> (int, int)
+  requires { line >= 0 and line < stride() }
+  ensures { result.0 <= line and result.1 >= line }
+{
   var from = line
-  while from > 1 and not starts_piece(lines, from) {
+  while from > 1 and not starts_piece(lines, from)
+    invariant { from >= 0 and from <= line }
+    decreases { from }
+  {
     from -= 1
   }
   var to = line + 1
-  while to <= len(lines) and not starts_piece(lines, to) {
+  while to <= len(lines) and not starts_piece(lines, to)
+    invariant { to > line }
+    decreases { max(0, len(lines) + 1 - to) }
+  {
     to += 1
   }
   return (from, to - 1)

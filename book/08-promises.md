@@ -129,7 +129,17 @@ ok   sum: proved for every input
 
 Both clauses are also checked as the program runs, so a wrong one stops it: `this invariant does not hold`.
 
-> **Note** `plank prove` needs Z3 (`brew install z3`), and it reads functions on whole numbers and bools. For the rest it says `skip` and why, and there is `plank check`. The idea comes from Rattle, a language where the proof comes first.
+> **Note** `plank prove` needs Z3 (`brew install z3`), and it reads functions on whole numbers and bools best. Of a list it knows only how long it is. For what it cannot read it says `skip` and why, and there is `plank check`. The idea comes from Rattle, a language where the proof comes first.
+
+With a list it knows one thing, how long it is, and that goes a long way. Plank's own lexer, the part that cuts a program into words, is proved like this. It walks over a list of letters, and these are the promises on the function that finds the end of a piece of text:
+
+```
+fn string_end(cs: [str], start: int, line: int) -> int
+  requires { start >= 0 and start < len(cs) }
+  ensures { result > start + 1 and result <= len(cs) }
+```
+
+The end comes after the start and never past the last letter, for every program anyone will ever write. That proof runs each time Plank itself is tested.
 
 A proof can also make a program faster. Every `xs[i]` is checked as the program runs, in case `i` is past the end. `plank build --proved` leaves out the checks it can prove are never needed, and says which ones stay:
 

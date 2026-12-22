@@ -32,7 +32,9 @@ fn nul() -> str {
 }
 
 # one character, or "" past the end, so lookahead never needs a bounds check
-fn at(cs: [str], i: int) -> str {
+fn at(cs: [str], i: int) -> str
+  requires { i >= 0 }
+{
   if i < len(cs) {
     return cs[i]
   }
@@ -69,10 +71,15 @@ fn text(cs: [str], a: int, b: int) -> str {
 }
 
 # index just past the ) that closes an interpolation opened before start
-fn close_paren(cs: [str], start: int, line: int) -> int {
+fn close_paren(cs: [str], start: int, line: int) -> int
+  requires { start >= 0 and start <= len(cs) }
+  ensures { result > start and result <= len(cs) }
+{
   var i = start
   var depth = 1
-  while depth > 0 {
+  while depth > 0
+    invariant { i >= start and i <= len(cs) and (i > start or depth == 1) }
+  {
     if i >= len(cs) {
       throw "\(line): \\( in a string needs a closing )"
     }
@@ -92,10 +99,15 @@ fn close_paren(cs: [str], start: int, line: int) -> int {
 }
 
 # index just past the closing quote of the string that opens at start
-fn string_end(cs: [str], start: int, line: int) -> int {
+fn string_end(cs: [str], start: int, line: int) -> int
+  requires { start >= 0 and start < len(cs) }
+  ensures { result > start + 1 and result <= len(cs) }
+{
   var i = start + 1
-  while i < len(cs) and cs[i] != "\"" {
-    if cs[i] == "\\" and at(cs, i + 1) == "(" {
+  while i < len(cs) and cs[i] != "\""
+    invariant { i > start and i <= len(cs) + 1 }
+  {
+    if cs[i] == "\\" and i + 1 < len(cs) and cs[i + 1] == "(" {
       i = close_paren(cs, i + 2, line)
     } else if cs[i] == "\\" {
       i += 2
@@ -110,17 +122,21 @@ fn string_end(cs: [str], start: int, line: int) -> int {
 }
 
 # decode escapes; text between holes goes in parts, the source inside each \( ) in holes
-fn unescape(body: [str], line: int) -> ([str], [str]) {
-  let parts = none()
-  let holes = none()
+fn unescape(body: [str], line: int) -> ([str], [str])
+  ensures { len(result.0) == len(result.1) + 1 }
+{
+  let parts: [str] = []
+  let holes: [str] = []
   var out = ""
   var i = 0
-  while i < len(body) {
+  while i < len(body)
+    invariant { i >= 0 and len(parts) == len(holes) }
+  {
     var c = body[i]
     if c == "\\" {
       i += 1
       let e = at(body, i)
-      if e == "(" {
+      if e == "(" and i < len(body) {
         let j = close_paren(body, i + 1, line)
         parts.append(out)
         holes.append(text(body, i + 1, j - 1))
@@ -149,6 +165,21 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
   return (parts, holes)
 }
 
+# index just past the digits at start, which is start when there are none
+fn past_digits(cs: [str], start: int) -> int
+  requires { start >= 0 and start <= len(cs) + 2 }
+  ensures { result >= start and result <= max(start, len(cs)) }
+{
+  var e = start
+  while e < len(cs) and is_digit(cs[e])
+    invariant { e >= start and e <= max(start, len(cs)) }
+    decreases { len(cs) - e }
+  {
+    e += 1
+  }
+  return e
+}
+
 # "```c", some lines and "```": code in another language, as the text it stands for
 fn is_fence(text: str) -> bool {
   let lines = text.split("\n")
@@ -160,43 +191,60 @@ fn is_fence(text: str) -> bool {
 
 # the block that opens at start, the first thing on its line: what it says without its indent, where it ends, and how
 # many lines down that is
-fn fenced(cs: [str], start: int, line: int) -> (str, int, int) {
+fn fenced(cs: [str], start: int, line: int) -> (str, int, int)
+  requires { start >= 0 and start < len(cs) }
+  ensures { result.1 > start and result.1 <= len(cs) }
+{
   var from = start
-  while from > 0 and cs[from - 1] != "\n" {
+  while from > 0 and cs[from - 1] != "\n"
+    invariant { from >= 0 and from <= start }
+    decreases { from }
+  {
     from -= 1
   }
   var to = start
-  var at = 0  # the line inside it
-  let said = none()
-  while true {
+  var down = 0  # the line inside it
+  let said: [str] = []
+  while true
+    invariant { to >= start and to <= len(cs) and down >= 0 and down <= to - start }
+    decreases { len(cs) + 1 - to }
+  {
     var next = to
-    while next < len(cs) and cs[next] != "\n" {
+    while next < len(cs) and cs[next] != "\n"
+      invariant { next >= to and next <= len(cs) }
+      decreases { len(cs) - next }
+    {
       next += 1
     }
     var skip = to
-    while at > 0 and skip < next and skip - to < start - from and cs[skip] in [" ", "\t"] {
+    while down > 0 and skip < next and skip - to < start - from and cs[skip] in [" ", "\t"]
+      invariant { skip >= to and skip <= next }
+      decreases { next - skip }
+    {
       skip += 1
     }
     let l = text(cs, skip, next).replace_all("[ \t\r]+$", "")
-    if at == 0 and not l.matches("^```[A-Za-z0-9+#.-]*$") {
+    if down == 0 and not l.matches("^```[A-Za-z0-9+#.-]*$") {
       throw "\(line): a ``` block starts with a line that has only ``` and the name of a language, like ```c"
     }
-    if at > 0 and l.trim() == "```" {
+    if down > 0 and l.trim() == "```" {
       said.append("```")
-      return (said.join("\n"), next, at)
+      return (said.join("\n"), next, down)
     }
     said.append(l)
     if next >= len(cs) {
       throw "\(line): this ``` block never ends, add a line with ```"
     }
     to = next + 1
-    at += 1
+    down += 1
   }
   return ("", start, 0)
 }
 
 # notes collects the comments, for plank fmt
-fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
+fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok]
+  ensures { len(result) >= 2 }  # there is always an end to find
+{
   let cs = src.chars()
   let n = len(cs)
   let toks: [Tok] = []
@@ -209,7 +257,10 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
   let blocks: [int] = []  # how deep in brackets each open { } began
   var docs = none()  # the comment lines just above
   var bare = true  # whether this line has had a token yet
-  while pos < n {
+  while pos < n
+    invariant { pos >= 0 and pos <= n }
+    decreases { n - pos }
+  {
     let c = cs[pos]
     if c == "\"" {
       docs = none()
@@ -219,7 +270,9 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
       let body_end = end - 1
       let (parts, holes) = unescape(cs[body_start..body_end], line)
       toks.append(Tok("str", "", line, parts: parts, holes: holes))
-      for k in pos..end {
+      for k in pos..end
+        invariant { k >= pos }
+      {
         if cs[k] == "\n" {
           line += 1
         }
@@ -241,8 +294,11 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
       continue
     }
     if c == "#" {
-      var e = pos
-      while e < n and cs[e] != "\n" {
+      var e = pos + 1
+      while e < n and cs[e] != "\n"
+        invariant { e > pos and e <= n }
+        decreases { n - e }
+      {
         e += 1
       }
       notes.append(Tok("comment", text(cs, pos, e), line))
@@ -271,33 +327,21 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
     if c == "0" and at(cs, pos + 1) == "x" {
       if let hex = text(cs, pos, min(pos + 19, len(cs))).captures("^(0x[0-9A-Fa-f]{1,16})([^A-Za-z0-9_]|$)") {
         toks.append(Tok("int", hex[1], line))  # as it was written, for plank fmt; decimal() makes a number of it
-        pos += len(hex[1])
+        pos = min(pos + max(1, len(hex[1])), n)
         continue
       }
     }
     if is_digit(c) {
-      var e = pos
-      while is_digit(at(cs, e)) {
-        e += 1
-      }
+      var e = past_digits(cs, pos + 1)
       var kind = "int"
-      if at(cs, e) == "." and is_digit(at(cs, e + 1)) {
-        e += 1
-        while is_digit(at(cs, e)) {
-          e += 1
-        }
+      if at(cs, e) == "." and past_digits(cs, e + 1) > e + 1 {
+        e = past_digits(cs, e + 1)
         kind = "float"
       }
       if at(cs, e) == "e" or at(cs, e) == "E" {
-        var k = e + 1
-        if at(cs, k) == "+" or at(cs, k) == "-" {
-          k += 1
-        }
-        if is_digit(at(cs, k)) {
-          while is_digit(at(cs, k)) {
-            k += 1
-          }
-          e = k
+        let k = if at(cs, e + 1) == "+" or at(cs, e + 1) == "-" { e + 2 } else { e + 1 }
+        if past_digits(cs, k) > k {
+          e = past_digits(cs, k)
           kind = "float"
         }
       }
@@ -318,8 +362,11 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
       continue
     }
     if is_alpha(c) {
-      var e = pos
-      while is_word(at(cs, e)) {
+      var e = pos + 1
+      while e < n and is_word(cs[e])
+        invariant { e > pos and e <= n }
+        decreases { n - e }
+      {
         e += 1
       }
       let t = text(cs, pos, e)
@@ -328,13 +375,11 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
       pos = e
       continue
     }
-    var op = c + at(cs, pos + 1)
-    if not (op in two) {
-      op = c
-      if not (c in one) {
-        throw "\(line): unexpected character \(c)"
-      }
+    let double = pos + 1 < n and (c + cs[pos + 1]) in two
+    if not double and not (c in one) {
+      throw "\(line): unexpected character \(c)"
     }
+    let op = if double { c + cs[pos + 1] } else { c }
     match op {
       "(", "[" { depth += 1 }
       ")", "]" { depth -= 1 }
@@ -346,7 +391,7 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
       else { }
     }
     toks.append(Tok(op, op, line))
-    pos += len(op)
+    pos += if double { 2 } else { 1 }
   }
   toks.append(Tok("nl", "", line))
   toks.append(Tok("eof", "", line))

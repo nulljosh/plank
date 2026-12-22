@@ -14,6 +14,7 @@ import "check.pk"
 struct Term {
   v: str
   ty: str
+  parts: [Term] = []  # of a tuple, when they are known. Only until it gets a name
 }
 
 # something that has to be true whenever path is. guess: it leans on what another function promises or on what a loop
@@ -22,7 +23,7 @@ struct Goal {
   path: str
   cond: str
   line: int
-  what: str
+  what: str  # "" for an index that is checked as the program runs when it is not proved
   guess: bool
   at: Ast? = nil  # the xs[i] it is about, with --proved
 }
@@ -30,6 +31,7 @@ struct Goal {
 struct Ret {
   path: str
   v: Term
+  given: [str: Term] = [:]  # the parameters as they are by then: a list may be longer
 }
 
 struct Fork {
@@ -124,9 +126,14 @@ struct Prover {
   # --proved follows how long the lists are, and lets what it does not understand be anything instead of giving up.
   # Then a term with no name is a value nothing is known about, and one of a list is how long that is
   world: Reach? = nil
+  strict: bool = false  # with a world, for plank prove: what is only checked as the program runs has to be proved too
+  gives: str = "void"
   clause: bool = false  # in a contract or an invariant, which are checked as they are
   moves: int = 0  # how often a list may have changed how long it is
   doubts: [Ast] = []
+  moving: [str: bool] = [:]  # every variable the function gives a new value, and those a closure in it does
+  wild: [str: bool] = [:]
+  own: [str: bool] = [:]  # lists no other name can stand for
 
   fn at(line: int) -> str {
     let (file, l) = locate(line, self.files)
@@ -162,8 +169,8 @@ struct Prover {
   }
 
   fn need(cond: str, line: int, what: str) {
-    if not self.assuming and self.world == nil {
-      self.goals.append(Goal(self.path, cond, line, what, len(self.known) > 0))
+    if not self.assuming and (self.world == nil or self.strict) {
+      self.goals.append(Goal(self.path, cond, line, what, self.strict or len(self.known) > 0))
     }
     self.given(cond)
   }
@@ -326,7 +333,7 @@ struct Prover {
     let c = self.name(if ranged { "(< \(self.scopes[-1][k[0].text].v) \(to))" } else { self.as_a(self.expr(k[0]), "bool").v }, "bool").v
     let out = self.fork()
     self.given(c)
-    let sizes = kept.filter(fn(t) => t.kids[0].text == "decreases" and self.world == nil)
+    let sizes = kept.filter(fn(t) => t.kids[0].text == "decreases" and (self.world == nil or self.strict))
     var before = ""
     if len(sizes) > 0 {
       before = self.expr(sizes[0].kids[2]).v
@@ -364,13 +371,21 @@ struct Prover {
 
   fn keeps(clauses: [Ast], what: str) {
     for t in clauses {
-      if t.kids[0].text == "invariant" and self.world != nil {
+      if t.kids[0].text == "invariant" and self.world != nil and not self.strict {
         self.told(t.kids[2], true)
       } else if t.kids[0].text == "invariant" {
-        let c = self.expr(t.kids[2]).v
-        self.need(c, int(t.kids[1].text), what)
+        self.need(self.holds(t.kids[2]), int(t.kids[1].text), what)
       }
     }
+  }
+
+  # what a clause says
+  fn holds(cond: Ast) -> str {
+    let was = self.clause
+    self.clause = true
+    let c = self.as_a(self.expr(cond), "bool").v
+    self.clause = was
+    return c
   }
 
   fn guess(what: str) {
@@ -452,7 +467,8 @@ struct Prover {
       "Bool" { return Term(k[0].text, "bool") }
       "Name" {
         if let i = self.find(k[0].text) {
-          return self.scopes[i][k[0].text]
+          let v = self.scopes[i][k[0].text]
+          return if k[0].text in self.wild { self.unknown(v.ty) } else { v }
         }
         return self.constant(swap_names(k[0].text, self.binds), e.line)
       }
@@ -557,11 +573,18 @@ struct Prover {
       self.out.append("(assert (<= 0 \(v) 1125899906842624))")  # no computer has room for more
       return Term(v, ty)
     }
+    if ty.starts_with("(") {
+      return Term("", ty, tuple_parts(ty).map(fn(t: str) => self.unknown(t)))
+    }
     return if readable(ty) { self.anything(ty) } else { Term("", ty) }
   }
 
   # a value going into a place of type ty
   fn as_a(v: Term, ty: str) -> Term {
+    let parts = if len(v.parts) > 0 { tuple_parts(ty) } else { [] }
+    if len(parts) > 0 and len(parts) == len(v.parts) {
+      return Term("", ty, parts.enumerate().map(fn(p) => self.as_a(v.parts[p.0], p.1)))
+    }
     if self.world == nil or (v.ty == ty and (v.v != "" or not readable(ty))) {
       return v
     }
@@ -576,8 +599,22 @@ struct Prover {
     self.moves += 1
     for scope in self.scopes {
       for name in scope.keys() {
-        if is_list(scope[name].ty) {
+        if is_list(scope[name].ty) and not (name in self.own) {
           scope[name] = self.unknown(scope[name].ty)
+        }
+      }
+    }
+  }
+
+  # the same for lists only this function has: those that grow or shrink somewhere in x
+  fn forget_own(x: Ast) {
+    let grown: [str: bool] = [:]
+    resized(x, grown)
+    for name in grown {
+      if name in self.own {
+        if let i = self.find(name) {
+          self.moves += 1
+          self.scopes[i][name] = self.unknown(self.scopes[i][name].ty)
         }
       }
     }
@@ -586,9 +623,10 @@ struct Prover {
   # what a loop or a try may do to lists, before nothing is known about which round it is
   fn stir(x: Ast) {
     if let w = self.world {
-      if not w.still(x, self.binds) {
+      if not w.still(x, self.binds, self.own) {
         self.forget()
       }
+      self.forget_own(x)
     }
   }
 
@@ -615,9 +653,14 @@ struct Prover {
     let i = self.expr(e.kids[1])
     if not is_list(xs.ty) or i.ty != "int" or i.v == "" or moves != self.moves {
       self.doubts.append(e)
+      if self.strict and not self.clause {
+        self.goals.append(Goal(self.path, "false", e.line, "", true))
+      }
       return if is_list(xs.ty) { self.unknown(elem_of(xs.ty)) } else { Term("", "?") }
     }
-    if not self.clause {
+    if self.strict and not self.clause {
+      self.goals.append(Goal(self.path, "(and (<= (- \(xs.v)) \(i.v)) (< \(i.v) \(xs.v)))", e.line, "", true))
+    } else if not self.clause {
       self.goals.append(Goal(self.path, "(and (<= 0 \(i.v)) (< \(i.v) \(xs.v)))", e.line, "", false, at: e))
     }
     self.given("(and (<= (- \(xs.v)) \(i.v)) (< \(i.v) \(xs.v)))")
@@ -630,19 +673,21 @@ struct Prover {
     match x.kind {
       "Let" {
         let v = self.expr(k[2])
-        self.scopes[-1][k[0].text] = if k[1].kind == "s" { self.as_a(v, k[1].text) } else { v }
+        let kept = if k[1].kind == "s" { self.as_a(v, k[1].text) } else { v }
+        self.scopes[-1][k[0].text] = Term(kept.v, kept.ty)
       }
       "LetTuple" {
-        self.expr(k[1])
-        for n in k[0].kids {
-          self.scopes[-1][n.text] = Term("", "?")
+        let v = self.expr(k[1])
+        for i, n in k[0].kids {
+          self.scopes[-1][n.text] = if len(v.parts) == len(k[0].kids) { Term(v.parts[i].v, v.parts[i].ty) } else { Term("", "?") }
         }
       }
       "Assign" {
         let v = self.expr(k[1])
         if k[0].kind == "Name" {
           let scope = self.scopes[self.find(k[0].kids[0].text)!]
-          scope[k[0].kids[0].text] = self.as_a(v, scope[k[0].kids[0].text].ty)
+          let kept = self.as_a(v, scope[k[0].kids[0].text].ty)
+          scope[k[0].kids[0].text] = Term(kept.v, kept.ty)
         } else if k[0].kind == "Index" {
           self.element(k[0])
         } else {
@@ -650,10 +695,13 @@ struct Prover {
         }
       }
       "Return" {
-        if k[0].kind != "r" {
+        var back = Term("", "?")
+        if self.strict and k[0].kind != "r" {
+          back = self.as_a(self.expr(k[0]), self.gives)
+        } else if k[0].kind != "r" {
           self.any(k[0])
         }
-        self.rets.append(Ret(self.path, Term("", "?")))
+        self.rets.append(Ret(self.path, back, copied([self.scopes[0]])[0]))
         self.live = false
       }
       "Throw" {
@@ -771,7 +819,16 @@ struct Prover {
         }
         return Term(str(len(k[0].kids)), "[?]")
       }
-      "Tuple", "Dict" {
+      "Tuple" {
+        let moves = self.moves
+        let parts: [Term] = []
+        for x in k[0].kids {
+          let v = self.expr(x)
+          parts.append(v)
+        }
+        return if moves == self.moves { Term("", "?", parts) } else { Term("", "?") }
+      }
+      "Dict" {
         for part in k {
           for x in part.kids {
             self.expr(x)
@@ -797,7 +854,12 @@ struct Prover {
         if k[0].kind == "Name" and self.find(k[0].kids[0].text) == nil {
           return if (k[0].kids[0].text + "." + k[1].text) in self.fns { nil } else { Term("", "?") }
         }
-        self.expr(k[0])
+        let on = self.expr(k[0])
+        for i, part in on.parts {
+          if k[1].text == "_\(i)" {
+            return part
+          }
+        }
         return Term("", "?")
       }
       "Binary" {
@@ -817,23 +879,22 @@ struct Prover {
       }
       "CallValue" {  # match as a value
         if not on_the_spot(e) {
-          throw "it calls a closure"
+          self.expr(k[0])
+          return self.anyone(k[1].kids)
         }
         let moves = self.moves
-        let rets = self.rets
-        let loops = self.loops
         let start = self.fork()
-        self.rets = []
-        self.loops = []
-        self.block(k[0].kids[2])
-        let mine = self.rets
-        self.rets = rets
-        self.loops = loops
+        let mine = self.apart(k[0].kids[2])
         self.go(start)
         if moves != self.moves {
           self.forget()
+          self.forget_own(k[0].kids[2])
         }
         self.path = if len(mine) == 0 { "false" } else { self.name("(or \(mine.map(fn(m) => m.path).join(" ")))", "bool").v }
+        return Term("", "?")
+      }
+      "Lambda" {
+        self.closure(e)
         return Term("", "?")
       }
       "Call" { return self.follow_call(e) }
@@ -842,12 +903,60 @@ struct Prover {
     }
   }
 
+  # a body with its own returns and loops: the ways out of it
+  fn apart(body: Ast) -> [Ret] {
+    let rets = self.rets
+    let loops = self.loops
+    let gives = self.gives
+    self.gives = "?"
+    self.rets = []
+    self.loops = []
+    self.block(body)
+    let mine = self.rets
+    self.gives = gives
+    self.rets = rets
+    self.loops = loops
+    return mine
+  }
+
+  # what a closure does is looked at where it is written, but it may run at any time after that, or never. So in it
+  # nothing is known of a variable that ever changes, or of how long a list is
+  fn closure(e: Ast) {
+    let moves = self.moves
+    let start = self.fork()
+    self.forget()
+    for scope in self.scopes {
+      for name in scope.keys() {
+        if name in self.moving {
+          scope[name] = self.unknown(scope[name].ty)
+        }
+      }
+    }
+    let scope: [str: Term] = [:]
+    for p in e.kids[0].kids {
+      scope[p.kids[0].text] = if p.kids[1].kind == "s" { self.unknown(p.kids[1].text) } else { Term("", "?") }
+    }
+    self.scopes.append(scope)
+    self.apart(e.kids[2])
+    self.go(start)
+    self.moves = moves
+  }
+
+  # a call to a closure, and nothing says which one
+  fn anyone(args: [Ast]) -> Term {
+    for a in args {
+      self.expr(a)
+    }
+    self.forget()
+    return Term("", "?")
+  }
+
   fn follow_call(e: Ast) -> Term? {
     let name = e.kids[0].text
     let args = e.kids[1].kids
     let w = self.world!
     if self.find(name) != nil {
-      throw "it calls a closure"
+      return self.anyone(args)
     }
     let key = self.binds.get(name, name)
     if key in self.fns {
@@ -864,18 +973,18 @@ struct Prover {
     if name in ["int", "float", "str"] or width(name) > 0 {
       return if name == "int" and got[0].v != "" and whole(got[0].ty) { Term(got[0].v, "int") } else { self.unknown(name) }
     }
-    if name in ["abs", "min", "max"] and len(got.filter(fn(t) => t.v == "" or not whole(t.ty))) == 0 {
+    if (name in ["abs", "min", "max"] or name.starts_with("bit_") or name.starts_with("shift_")) and len(got.filter(fn(t) => t.v == "" or not whole(t.ty))) == 0 {
       return nil  # nothing in it can change a list, so walking it twice is fine
     }
-    if not (name in harmless()) {
+    if not (name in harmless()) and not (key in w.structs and w.still(w.structs[key].a.kids[2], w.structs[key].binds, [:])) {
       self.forget()
     }
-    return Term("", if name in ["print", "warn"] { "void" } else { "?" })
+    return Term("", if key in w.structs { "?" } else if name in ["print", "warn"] { "void" } else { "?" })
   }
 
   fn follow_fn(key: str, e: Ast, args: [Ast]) -> Term? {
     let f = self.fns[key].a
-    if beyond(f) == nil and len(vows(f)) > 0 and len(args) == len(f.kids[1].kids) {
+    if f.kids[6].text != "true" and len(f.kids[5].kids) == 0 and len(vows(f)) > 0 and len(args) == len(f.kids[1].kids) {
       return nil
     }
     for a in args {
@@ -913,18 +1022,26 @@ struct Prover {
       if not grows {
         self.given("(> \(on.v) 0)")
       }
-      self.forget()
+      if k[0].kind == "Name" and k[0].kids[0].text in self.own {
+        self.moves += 1  # and no other list did
+      } else {
+        self.forget()
+      }
       if k[0].kind == "Name" {
         let scope = self.scopes[self.find(k[0].kids[0].text)!]
         scope[k[0].kids[0].text] = self.name("(\(if grows { "+" } else { "-" }) \(on.v) 1)", on.ty)
       }
       return if grows { Term("", "void") } else { self.unknown(elem_of(on.ty)) }
     }
-    if not w.gentle(name) {
+    if not w.gentle(name) and not w.still(e, self.binds, self.own) {
       self.forget()
     }
+    self.forget_own(e)
     if mine and name == "reversed" {
       return Term(on.v, on.ty)
+    }
+    if on.ty == "str" and name in ["chars", "split"] and not (name in w.methods) {
+      return self.unknown("[str]")
     }
     return Term("", "?")
   }
@@ -934,7 +1051,8 @@ struct Prover {
     let name = e.kids[0].text
     let args = e.kids[1].kids
     if name == "old" and self.ensuring and len(args) == 1 {  # an int never changes under its name
-      return self.expr(args[0])
+      let was = self.expr(args[0])
+      return if self.world == nil { was } else { self.unknown(was.ty) }  # a list may have been longer
     }
     if self.find(name) != nil {
       throw "it calls a closure on \(self.at(e.line))"
@@ -1110,8 +1228,9 @@ struct Prover {
     if f.kids[6].text == "true" {
       return self.call_extern(key, f, args, line)
     }
-    if let why = beyond(f) {
-      throw "it calls \(key)() on \(self.at(line)), and \(why)"
+    let why = beyond(f)
+    if why != nil and self.world == nil {
+      throw "it calls \(key)() on \(self.at(line)), and \(why!)"
     }
     let params = self.arrange(f, args, labels)
     let scopes = self.scopes
@@ -1143,8 +1262,14 @@ struct Prover {
       }
       self.guess("\(key)() is what it ensures")
       self.goes_down(key, terms, line)
+      if self.world != nil and not self.world!.calm(key) {  # lists are as long as the call left them
+        self.scopes = scopes
+        self.forget()
+        self.scopes = [params]
+        self.forget()
+      }
       if f.kids[2].text != "void" {
-        got = self.anything(f.kids[2].text)
+        got = self.unknown(f.kids[2].text)
         self.scopes[0]["result"] = got  # not params: an `and` in requires leaves copies behind
       }
       self.assuming = true
@@ -1221,6 +1346,46 @@ fn cannot_fail(e: Ast) -> bool {
   }
 }
 
+fn resizers() -> [str] {
+  return ["append", "insert", "pop", "remove_at"]
+}
+
+# the lists by name that grow or shrink in a
+fn resized(a: Ast, out: [str: bool]) {
+  if a.kind == "Method" and a.kids[0].kind == "Name" and a.kids[1].text in resizers() {
+    out[a.kids[0].kids[0].text] = true
+  }
+  for k in a.kids {
+    resized(k, out)
+  }
+}
+
+# how often a name is read, and how often it stands there for anything else, which is once when only one thing has it
+fn uses_of(a: Ast, name: str) -> int {
+  var n = if a.kind == "Name" and a.kids[0].text == name { 1 } else { 0 }
+  for k in a.kids {
+    n += uses_of(k, name)
+  }
+  return n
+}
+
+fn times(a: Ast, name: str) -> int {
+  var n = if a.kind == "s" and a.text == name { 1 } else { 0 }
+  for k in a.kids {
+    n += times(k, name) - (if a.kind == "Name" and k.kind == "s" and k.text == name { 1 } else { 0 })
+  }
+  return n
+}
+
+fn names_in_fn(f: Ast) -> [str: bool] {
+  let out: [str: bool] = [:]
+  declared_in(f.kids[3], out)
+  for p in f.kids[1].kids {
+    out[p.kids[0].text] = true
+  }
+  return out
+}
+
 # built-ins that leave every list as long as it was
 fn harmless() -> [str] {
   return ["print", "warn", "len", "str", "int", "float", "u8", "u16", "u32", "i8", "i16", "i32", "abs", "min", "max", "assert", "sqrt", "floor", "ceil", "round", "fixed", "char", "code", "time", "clock", "random", "bit_and", "bit_or", "bit_xor", "bit_not", "shift_left", "shift_right"]
@@ -1228,13 +1393,15 @@ fn harmless() -> [str] {
 
 # methods of lists, strings and dicts that do too
 fn gentle_methods() -> [str] {
-  return ["first", "last", "reverse", "reversed", "enumerate", "sum", "min", "max", "contains", "index_of", "join", "split", "trim", "upper", "lower", "starts_with", "ends_with", "replace", "chars", "keys", "values", "get", "matches", "captures", "find"]
+  return ["first", "last", "reverse", "reversed", "enumerate", "sum", "min", "max", "contains", "index_of", "join", "split", "trim", "upper", "lower", "starts_with", "ends_with", "replace", "replace_all", "chars", "keys", "values", "get", "matches", "captures", "find"]
 }
 
 # everything a program can call, to tell what may change how long a list is
 struct Reach {
   fns: [str: Item]
   methods: [str: [Item]] = [:]
+  owns: [str: [str: bool]] = [:]
+  structs: [str: Item] = [:]
 
   fn gentle(name: str) -> bool {
     return if name in self.methods { len(self.methods[name].filter(fn(m) => not self.still_in(m, [:]))) == 0 } else { name in gentle_methods() }
@@ -1245,8 +1412,116 @@ struct Reach {
     return self.still_in(self.fns[key], [:])
   }
 
-  fn still(a: Ast, binds: [str: str]) -> bool {
-    return self.quiet(a, binds, [:])
+  fn still(a: Ast, binds: [str: str], own: [str: bool]) -> bool {
+    return self.quiet(a, binds, [:], own)
+  }
+
+  # the lists a function makes and keeps to itself, so that no other name can stand for one. Giving one back is fine:
+  # by then the function is over
+  fn owned(it: Item) -> [str: bool] {
+    let id = "\(it.key) \(it.a.line)"
+    if not (id in self.owns) {
+      let mine: [str: bool] = [:]
+      if it.a.kind == "Fn" {
+        let made: [str: bool] = [:]
+        self.new_lists(it.a.kids[3], made)
+        let taken = names_in_fn(it.a)
+        for name in made {
+          if times(it.a, name) == 1 and self.keeps_in(it.a.kids[3], name, it, taken, true, [:]) {
+            mine[name] = true
+          }
+        }
+      }
+      self.owns[id] = mine
+    }
+    return self.owns[id]
+  }
+
+  # is every use of a list's name one that gives it no other name? grows: append and pop are fine too, and so is
+  # returning it
+  fn keeps_in(a: Ast, name: str, it: Item, taken: [str: bool], grows: bool, seen: [str: bool]) -> bool {
+    return uses_of(a, name) == self.fine_uses(a, name, it, taken, grows, grows, seen)
+  }
+
+  fn fine_uses(a: Ast, name: str, it: Item, taken: [str: bool], grows: bool, back: bool, seen: [str: bool]) -> int {
+    if on_the_spot(a) {
+      return self.fine_uses(a.kids[0].kids[2], name, it, taken, grows, false, seen)
+    }
+    let k = a.kids
+    var fine = noasts()  # what may be the list itself here
+    match a.kind {
+      "Lambda" { return 0 }
+      "Method" {
+        let does = k[1].text
+        if not (does in self.methods) and (does in gentle_methods() or does in ["map", "filter"] or (grows and does in resizers())) {
+          fine.append(k[0])
+        }
+      }
+      "Index", "Slice" { fine.append(k[0]) }
+      "ForIn" { fine.append(k[1]) }
+      "Binary" {
+        if k[0].text != "??" {
+          fine.append(k[1])
+          fine.append(k[2])
+        }
+      }
+      "Return" {
+        if back {
+          fine = if k[0].kind == "Tuple" { k[0].kids[0].kids } else { [k[0]] }
+        }
+      }
+      "Call" {
+        let to = it.binds.get(k[0].text, k[0].text)
+        let plain = to in self.fns and not (k[0].text in taken) and len(k[2].kids.filter(fn(l) => l.kind == "s")) == 0
+        for i, x in k[1].kids {
+          if k[0].text in ["len", "print", "str"] or (plain and self.borrows(self.fns[to], i, seen)) {
+            fine.append(x)
+          }
+        }
+      }
+      else { }
+    }
+    var n = 0
+    for x in fine {
+      if x.kind == "Name" and x.kids[0].text == name {
+        n += 1
+      }
+    }
+    for x in k {
+      n += self.fine_uses(x, name, it, taken, grows, back, seen)
+    }
+    return n
+  }
+
+  # does a function only look at the list it gets as argument i?
+  fn borrows(it: Item, i: int, seen: [str: bool]) -> bool {
+    let f = it.a
+    let id = "\(it.key) \(f.line) \(i)"
+    if id in seen {
+      return true
+    }
+    seen[id] = true
+    if f.kind != "Fn" or f.kids[6].text == "true" or i >= len(f.kids[1].kids) {
+      return false
+    }
+    let name = f.kids[1].kids[i].kids[0].text
+    return times(f, name) == 1 and self.keeps_in(f.kids[3], name, it, names_in_fn(f), false, seen)
+  }
+
+  # the names of lists made right where they are named
+  fn new_lists(a: Ast, out: [str: bool]) {
+    if a.kind == "Lambda" {
+      return
+    }
+    if a.kind == "Let" {
+      let v = a.kids[2]
+      if v.kind == "List" or (v.kind == "Method" and v.kids[1].text in ["chars", "split"] and not (v.kids[1].text in self.methods)) {
+        out[a.kids[0].text] = true
+      }
+    }
+    for k in a.kids {
+      self.new_lists(k, out)
+    }
   }
 
   # seen: the ones being looked at already. If only a circle is left, nothing on it changed anything
@@ -1258,30 +1533,26 @@ struct Reach {
     }
     seen[id] = true
     if f.kind != "Fn" {
-      return self.quiet(f, it.binds, seen)
+      return self.quiet(f, it.binds, seen, [:])
     }
     if f.kids[6].text == "true" {
       return len(f.kids[1].kids.filter(fn(p) => not readable(p.kids[1].text) and p.kids[1].text != "str" and p.kids[1].text != "float")) == 0
     }
-    let own: [str: bool] = [:]
-    declared_in(f.kids[3], own)
-    for p in f.kids[1].kids {
-      own[p.kids[0].text] = true
-    }
-    for name in own {  # it may be a closure that goes by the name of something harmless
+    for name in names_in_fn(f) {  # it may be a closure that goes by the name of something harmless
       if name in harmless() or it.binds.get(name, name) in self.fns {
         return false
       }
     }
-    return self.quiet(f, it.binds, seen)
+    return self.quiet(f, it.binds, seen, self.owned(it))
   }
 
-  fn quiet(a: Ast, binds: [str: str], seen: [str: bool]) -> bool {
+  # own: the lists that may change, since nothing else can see it
+  fn quiet(a: Ast, binds: [str: str], seen: [str: bool], own: [str: bool]) -> bool {
     if on_the_spot(a) {
-      return self.quiet(a.kids[0].kids[2], binds, seen)
+      return self.quiet(a.kids[0].kids[2], binds, seen, own)
     }
     match a.kind {
-      "Lambda", "CallValue", "OptChain" { return false }
+      "CallValue", "OptChain" { return false }
       "Name" {
         let key = binds.get(a.kids[0].text, a.kids[0].text)
         if key in self.fns and self.fns[key].a.kind == "Fn" {
@@ -1293,6 +1564,10 @@ struct Reach {
         let key = binds.get(name, name)
         if key in self.fns {
           if not self.still_in(self.fns[key], seen) {
+            return false
+          }
+        } else if key in self.structs {  # its defaults are worked out here
+          if not self.quiet(self.structs[key].a.kids[2], self.structs[key].binds, seen, [:]) {
             return false
           }
         } else if not (name in harmless()) {
@@ -1311,14 +1586,16 @@ struct Reach {
             return false
           }
         }
-        if len(known) == 0 and not (key in self.fns) and not (name in gentle_methods()) {
+        let alone = a.kids[0].kind == "Name" and a.kids[0].kids[0].text in own and name in resizers()
+        let through = name in ["map", "filter"] and a.kids[2].kids[0].kind == "Lambda"  # what that does is looked at below
+        if len(known) == 0 and not (key in self.fns) and not (name in gentle_methods()) and not alone and not through {
           return false
         }
       }
       else { }
     }
     for k in a.kids {
-      if not self.quiet(k, binds, seen) {
+      if not self.quiet(k, binds, seen, own) {
         return false
       }
     }
@@ -1393,6 +1670,17 @@ fn assigned(a: Ast, out: [str: bool]) {
   }
   for k in a.kids {
     assigned(k, out)
+  }
+}
+
+# the ones a closure in it does
+fn in_closures(a: Ast, out: [str: bool]) {
+  if a.kind == "Lambda" {
+    assigned(a, out)
+    return
+  }
+  for k in a.kids {
+    in_closures(k, out)
   }
 }
 
@@ -1492,50 +1780,63 @@ fn breaking(p: Prover, g: Goal, params: [Term]) -> str {
   return "?"
 }
 
-fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
+# with a world it takes any function, and follows its numbers and how long its lists are. The rest could be anything
+fn prove_one(key: str, fns: [str: Item], files: [str], world: Reach? = nil) -> Verdict {
   let item = fns[key]
   let f = item.a
-  if let why = beyond(f) {
-    return Verdict("skip", why)
+  let why = beyond(f)
+  if why != nil and (world == nil or f.kids[6].text == "true" or len(f.kids[5].kids) > 0) {
+    return Verdict("skip", why!)
   }
-  let p = Prover(fns, files, binds: item.binds, key: key)
+  let p = Prover(fns, files, binds: item.binds, key: key, world: world, strict: world != nil, gives: f.kids[2].text)
   let params: [Term] = []
   let scope: [str: Term] = [:]
   for a in f.kids[1].kids {
-    params.append(p.anything(a.kids[1].text))
+    params.append(p.unknown(a.kids[1].text))
     scope[a.kids[0].text] = params[-1]
   }
   p.scopes = [scope]
+  if world != nil {
+    p.own = world!.owned(item)
+    assigned(f.kids[3], p.moving)
+    in_closures(f.kids[3], p.wild)
+    p.endless = true  # it may throw
+  }
   var start = ""
   try {
     p.assuming = true
     for t in vows(f) {
       if t.kids[0].text == "requires" {
-        p.given(p.expr(t.kids[2]).v)
+        p.given(p.holds(t.kids[2]))
       }
     }
     for t in f.kids[9].kids {
       if t.kids[0].text == "decreases" {
-        p.measure = p.name(p.expr(t.kids[2]).v, "int").v
+        p.measure = p.name(p.as_a(p.expr(t.kids[2]), "int").v, "int").v
       }
     }
     p.assuming = false
     start = p.path
     p.block(f.kids[3])
     if p.live {
-      p.rets.append(Ret(p.path, Term("", "void")))
+      p.rets.append(Ret(p.path, Term("", "void"), copied([p.scopes[0]])[0]))
     }
     p.ensuring = true
     for back in p.rets {
       p.path = back.path
       let seen = copied([scope])
-      if back.v.ty != "void" {
-        seen[0]["result"] = Term(back.v.v, f.kids[2].text)
+      for name in scope {
+        if is_list(scope[name].ty) {
+          seen[0][name] = if name in p.moving { p.unknown(scope[name].ty) } else { back.given[name] }
+        }
       }
       p.scopes = seen
+      if back.v.ty != "void" {
+        seen[0]["result"] = Term(back.v.v, f.kids[2].text, back.v.parts)
+      }
       for t in vows(f) {
         if t.kids[0].text == "ensures" {
-          p.need(p.expr(t.kids[2]).v, int(t.kids[1].text), "\(key)() ensures this")
+          p.need(p.holds(t.kids[2]), int(t.kids[1].text), "\(key)() ensures this")
         }
       }
     }
@@ -1556,18 +1857,28 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
     return Verdict("skip", "nothing can meet its requires")
   }
   var unsure = ""
+  let checked: [str] = []
   for i, g in p.goals {
     let got = verdict_after(said, "goal \(i)")
     if got == "unsat" {
       continue
     }
     let (file, line) = locate(g.line, files)
+    if g.what == "" {
+      if not ("\(line)" in checked) {
+        checked.append("\(line)")
+      }
+      continue
+    }
     let place = "\(file):\(line): "
     if got != "sat" {
       if unsure == "" {
         unsure = "\(place)Z3 could not settle in \(seconds()) seconds whether \(g.what)"
       }
       continue
+    }
+    if world != nil {
+      return Verdict("open", "\(place)\(g.what), and that is not proved: all it follows is numbers and how long lists are", p.leans)
     }
     let with = breaking(p, g, params)
     let broken = (if with == "?" { "\(key)(), with arguments Z3 had no time to name" } else { "\(key)(\(with))" }) + "\n\(place)\(g.what)"
@@ -1578,7 +1889,8 @@ fn prove_one(key: str, fns: [str: Item], files: [str]) -> Verdict {
       unsure = "\(broken), or may: all that is known of \(p.known.join(", and of "))"
     }
   }
-  return if unsure == "" { Verdict("ok", leans: p.leans, endless: p.endless) } else { Verdict("open", unsure, p.leans) }
+  let still = if len(checked) == 0 { "" } else { ". Still checked as it runs: the index on line \(checked.join(", "))" }
+  return if unsure == "" { Verdict("ok", still, p.leans, p.endless) } else { Verdict("open", unsure, p.leans) }
 }
 
 # does key, or anything it leans on, have a loop or a call that nothing shows an end to?
@@ -1633,11 +1945,11 @@ fn prove_file(path: str, out: [str]) -> int {
       }
     }
   }
-  let done = settle(mine, fns, prog.files)
+  let done = settle(mine, fns, prog.files, world_of(prog, fns, []))
   for key in mine {
     let v = done[key]
     if v.kind == "ok" {
-      out.append("ok   \(key): proved for every input\(if can_go_on(key, done) { " it finishes on" } else { "" })")
+      out.append("ok   \(key): proved for every input\(if can_go_on(key, done) { " it finishes on" } else { "" })\(v.said)")
       continue
     }
     missing += 1
@@ -1653,14 +1965,24 @@ fn prove_file(path: str, out: [str]) -> int {
   return missing
 }
 
+fn has_lists(f: Ast) -> bool {
+  if is_list(f.kids[2].text) or len(f.kids[1].kids.filter(fn(p) => is_list(p.kids[1].text) or p.kids[1].text == "str")) > 0 {
+    return true
+  }
+  return contains_kind(f.kids[3], "Index") or contains_kind(f.kids[3], "List")
+}
+
 # what is known about these functions and all they lean on
-fn settle(keys: [str], fns: [str: Item], files: [str]) -> [str: Verdict] {
+fn settle(keys: [str], fns: [str: Item], files: [str], world: Reach? = nil) -> [str: Verdict] {
   let done: [str: Verdict] = [:]
   let todo = keys.map(fn(k) => k)
   while len(todo) > 0 {
     let key = todo.remove_at(0)
     if not (key in done) {
       done[key] = prove_one(key, fns, files)
+      if world != nil and done[key].kind == "skip" and has_lists(fns[key].a) {
+        done[key] = prove_one(key, fns, files, world)
+      }
       for k in done[key].leans {
         todo.append(k)
       }
@@ -1749,8 +2071,20 @@ fn prove_files(paths: [str]) {
 # an invariant that says something about a list is checked as ever, and what it says can be used
 fn prove_indexes(prog: Program) {
   let fns: [str: Item] = [:]
-  let world = Reach(fns)
   let todo: [Item] = []
+  if let world = world_of(prog, fns, todo) {
+    for it in todo {
+      if it.a.kind == "Fn" and contains_kind(it.a.kids[3], "Index") {
+        prove_in(it, fns, world, prog.files)
+      }
+    }
+  }
+}
+
+# every function and method of a program, by what it is called. todo gets those that are not generic. nil: nothing can be
+# told, since any closing brace may change a list
+fn world_of(prog: Program, fns: [str: Item], todo: [Item]) -> Reach? {
+  let world = Reach(fns)
   for it in prog.items {
     if it.a.kind in ["Fn", "Let"] {
       fns[it.key] = it
@@ -1758,6 +2092,9 @@ fn prove_indexes(prog: Program) {
       continue
     }
     let k = it.a.kids
+    if it.a.kind == "Struct" {
+      world.structs[it.key] = it
+    }
     let plain = it.a.kind != "Trait" and (it.a.kind == "Impl" or len(tparams_of(it.a)) == 0)
     for m in if it.a.kind == "Struct" { k[3].kids } else if it.a.kind in ["Enum", "Trait", "Impl"] { k[2].kids } else { noasts() } {
       if m.kind == "Fn" {
@@ -1772,14 +2109,10 @@ fn prove_indexes(prog: Program) {
       }
     }
   }
-  if not world.gentle("drop") and "drop" in world.methods {  # it runs at a closing brace, where nothing shows it
-    return
+  if "drop" in world.methods and not world.gentle("drop") {
+    return nil
   }
-  for it in todo {
-    if it.a.kind == "Fn" and contains_kind(it.a.kids[3], "Index") {
-      prove_in(it, fns, world, prog.files)
-    }
-  }
+  return world
 }
 
 fn prove_in(it: Item, fns: [str: Item], world: Reach, files: [str]) {
@@ -1796,6 +2129,9 @@ fn prove_in(it: Item, fns: [str: Item], world: Reach, files: [str]) {
     scope[a.kids[0].text] = p.unknown(a.kids[1].text)
   }
   p.scopes = [scope]
+  assigned(f.kids[3], p.moving)
+  in_closures(f.kids[3], p.wild)
+  p.own = world.owned(it)
   try {
     for t in vows(f) {
       if t.kids[0].text == "requires" {
@@ -1846,16 +2182,28 @@ fn build_proved(path: str, src: str, exe: str, static: bool, bare: bool) {
   let seen: [Program] = []
   build(path, src, exe, static, first: [fn(prog: Program) => look_into(prog, seen)])
   let prog = seen[0]
-  let left = none()
-  for n in prog.checked {
-    let (file, line) = locate(n, prog.files)
-    if file == path and not ("\(line)" in left) {
-      left.append("\(line)")
+  # this file first, then the ones it imports that belong to it
+  let files = [path]
+  for file in prog.files {
+    if file != path {
+      files.append(file)
     }
   }
-  let mine = prog.free.filter(fn(n) => locate(n, prog.files).0 == path)
-  let all = len(mine) + len(prog.checked.filter(fn(n) => locate(n, prog.files).0 == path))
-  warn("\(path): \(len(mine)) of \(all) index checks are proved and gone" + (if len(left) > 0 { "; still checked on line \(left.join(", "))" } else { "" }))
+  for file in files {
+    let gone = prog.free.filter(fn(n) => locate(n, prog.files).0 == file)
+    let kept = prog.checked.filter(fn(n) => locate(n, prog.files).0 == file)
+    if len(gone) + len(kept) == 0 {
+      continue
+    }
+    let left = none()
+    for n in kept {
+      let line = str(locate(n, prog.files).1)
+      if not (line in left) {
+        left.append(line)
+      }
+    }
+    warn("\(file): \(len(gone)) of \(len(gone) + len(kept)) index checks are proved and gone" + (if len(left) > 0 { "; still checked on line \(left.join(", "))" } else { "" }))
+  }
 }
 
 fn look_into(prog: Program, seen: [Program]) {

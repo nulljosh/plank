@@ -100,7 +100,7 @@ fn mean(xs: [int]) -> int
 
 `plank check mean.pk` fails it with `mean([])`: division by zero. The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. A pass means nothing broke in 200 tries.
 
-`plank prove` goes the rest of the way for functions on ints and bools. It asks [Z3](https://github.com/Z3Prover/z3) for an argument that breaks the contract, out of all of them, and either there is none or you see it:
+`plank prove` goes the rest of the way for functions on ints and bools, and follows how long lists are. It asks [Z3](https://github.com/Z3Prover/z3) for an argument that breaks the contract, out of all of them, and either there is none or you see it:
 
 ```
 $ plank prove middle.pk

@@ -545,16 +545,38 @@ Each clause holds one bool expression, and there can be any number of them. `req
 
 A broken clause is an ordinary error, so `try` catches it. It names the clause's line and the plain arguments: `divide() requires this, got a = 1, b = 0`. A throw out of the body skips the `ensures`. Contracts work on functions, methods and generics, not on `extern fn`. `requires`, `ensures` and `old` are ordinary names everywhere else.
 
-`plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts, optionals and structs of those. A method is called on a made-up struct, whose fields can hold anything, so its `requires` has to say what it counts on. A generic function is tried with int and with str. It skips, and says so: functions that take anything else, a type a generic function does not compile for, and functions that can reach files, the shell, the network, the terminal or C. The arguments are the same every time, so a check that passes keeps passing until the code changes; set `PLANK_SEED` to another number to try different ones. A pass means nothing broke in 200 tries. It is not a proof.
+`plank check file.pk` calls every function in the file that has a contract with 200 sets of random arguments that meet its `requires`, small ones first, or near the number when a `requires` says `n >= 1600`, and shows the first set that breaks anything: an `ensures`, the `requires` of something it calls, an index, a division. It exits 1 if it found one. It can make up ints, floats, bools, strings, lists, dicts, optionals and structs of those. A method is called on a made-up struct, whose fields can hold anything, so its `requires` has to say what it counts on. A generic function is tried with int and with str. It skips, and says so: functions that take anything else, a type a generic function does not compile for, and functions that can reach files, the shell, the network, the terminal or C. The arguments are the same every time, so a check that passes keeps passing until the code changes; set `PLANK_SEED` to another number to try different ones. A pass means nothing broke in 200 tries. It is not a proof.
 
 `plank prove file.pk` is. It shows that a function keeps its contract for every argument that meets its `requires`: each `ensures` holds, whatever it calls gets what that `requires`, nothing divides by zero, no `assert` fails and no `throw` is reached. It needs [Z3](https://github.com/Z3Prover/z3) installed (`brew install z3`, `apt install z3`). Each function gets one of four answers:
 
-- `ok`: proved. It says `proved for every input it finishes on` if the function has a `while` or calls itself with no `decreases` to show that it ends.
+- `ok`: proved. It says `proved for every input it finishes on` if the function has a `while` or calls itself with no `decreases` to show that it ends, or has lists or text in it.
 - `FAIL`: arguments that break it, and the line that breaks. They are real, so calling it with them goes wrong.
 - `open`: not settled. Z3 ran out of time (10 seconds a question), or it holds only if another function keeps a contract that is not proved, or an invariant says too little.
 - `skip`: outside what it can read, with the reason.
 
-It reads ints of every size and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, the bit functions, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. What `peek` reads and what an `extern fn` gives back can be anything of its type, so a proof holds whatever the hardware does. That C changes nothing it was not given is taken on trust. It does not read `for` over a list, `while let`, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+It reads ints of every size and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, the bit functions, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. What `peek` reads and what an `extern fn` gives back can be anything of its type, so a proof holds whatever the hardware does. That C changes nothing it was not given is taken on trust. It does not read methods, generics or floats. Lists and text are below. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+
+### Lists
+
+A function with lists or text in it is read another way: Plank follows its numbers and how long each list is, and anything else could be anything. That is enough to show that a scanner stays inside its text, or that two lists stay as long as each other:
+
+```
+fn halves(xs: [int]) -> ([int], [int])
+  ensures { len(result.0) == len(result.1) }
+{
+  let low: [int] = []
+  let high: [int] = []
+  for i in 0..len(xs)
+    invariant { len(low) == len(high) }
+  {
+    low.append(xs[i] / 2)
+    high.append(xs[i] - xs[i] / 2)
+  }
+  return (low, high)
+}
+```
+
+The answer is then `proved for every input it finishes on`: one that throws does not finish, and a function may throw. An index that is not proved is still checked as the program runs, and the answer says on which line. There is no `FAIL`, only `open`, since what looks like a way to break it may depend on something Plank does not follow. Two names can be the same list, so when one grows, nothing is known about how long the others are, unless it is a list the function made and never gave another name.
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs, and proves the ones it can when you ask.
 
@@ -607,7 +629,7 @@ fn dot(a: [int], b: [int]) -> int
 
 `a[i]` needs no help. `b[i]` is proved because of the `requires`, which is still checked once, when `dot` is called. It says what it did: `dot.pk: 2 of 2 index checks are proved and gone`, and the lines where a check stays. Those behave as ever, so the program does the same thing with `--proved` as without, only sooner.
 
-It follows the length of every list a function has a name for, through `if`, loops, `append`, `insert`, `pop`, `remove_at` and calls. Two names can be the same list, so when one list may have changed its length, nothing is known about the others either. An `invariant` can tell it what it cannot see, `invariant { j >= -1 and j < i }`, and one that is proved is left out of the program too. It knows nothing about a list inside a struct, a dict or another list, and it leaves a function with a closure in it, or a generic one, as it is. An index below 0, which counts from the end, stays checked. It needs Z3, and does not go with `--bare` or `.wasm`.
+It follows the length of every list a function has a name for, through `if`, loops, `append`, `insert`, `pop`, `remove_at` and calls. Two names can be the same list, so when one list may have changed its length, nothing is known about the others either. An `invariant` can tell it what it cannot see, `invariant { j >= -1 and j < i }`, and one that is proved is left out of the program too. It knows nothing about a list inside a struct, a dict or another list, and it leaves a generic function as it is. A variable that a closure changes can be anything. An index below 0, which counts from the end, stays checked. It needs Z3, and does not go with `--bare` or `.wasm`.
 
 ## What a function may touch
 

@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "70.0.0"
+VERSION = "80.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -1594,6 +1594,9 @@ __attribute__((import_module("plank"), import_name("longjmp"), noreturn)) void l
 #else
 #include <setjmp.h>
 #include <sys/wait.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <errno.h>
 #endif
 
 /* try blocks form a stack; a panic with a try open jumps to it instead of exiting */
@@ -2185,7 +2188,7 @@ char *pk_case(const char *s, long long upper) {
 
 char *pk_replace(const char *s, const char *a, const char *b) {
     my.hold++;
-    if (!*a) return pk_strndup(s, strlen(s));
+    if (!*a) { char *same = pk_strndup(s, strlen(s)); my.hold--; return same; }
     PkList *parts = pk_split(s, a);
     { void *pk_r = (void *)(pk_join(parts, b)); my.hold--; return pk_r; }
 }
@@ -2438,7 +2441,7 @@ static char *pk_slurp(FILE *f) {
 char *pk_read_file(const char *path) {
     my.hold++;
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!f) { my.hold--; return 0; }
     char *text = pk_slurp(f);
     fclose(f);
     my.hold--; return text;
@@ -2486,12 +2489,37 @@ PK_OWN PkRun pk_last_run;
 #ifdef __wasm__
 char *pk_run(const char *cmd) { pk_last_run.code = 127; return "a browser has no shell"; }
 #else
+extern char **environ;
+static pthread_mutex_t pk_spawning = PTHREAD_MUTEX_INITIALIZER;
+
+/* not popen: on macOS two tasks that use it at once can make each other fail. The lock keeps a command another task
+   starts from holding this pipe open */
 char *pk_run(const char *cmd) {
     my.hold++;
-    FILE *f = popen(cmd, "r");
+    int p[2], bad = 1;
+    pid_t pid;
+    char *argv[] = {"sh", "-c", (char *)cmd, 0};
+    posix_spawn_file_actions_t to;
+    pthread_mutex_lock(&pk_spawning);
+    if (!pipe(p)) {
+        posix_spawn_file_actions_init(&to);
+        if (p[1] != 1) {
+            fcntl(p[1], F_SETFD, FD_CLOEXEC);
+            posix_spawn_file_actions_adddup2(&to, p[1], 1);
+        }
+        fcntl(p[0], F_SETFD, FD_CLOEXEC);
+        bad = posix_spawn(&pid, "/bin/sh", &to, 0, argv, environ);
+        posix_spawn_file_actions_destroy(&to);
+        close(p[1]);
+        if (bad) close(p[0]);
+    }
+    pthread_mutex_unlock(&pk_spawning);
+    FILE *f = bad ? 0 : fdopen(p[0], "r");
     if (!f) { pk_last_run.code = 127; my.hold--; return ""; }
     char *out = pk_slurp(f);
-    int st = pclose(f);
+    fclose(f);
+    int st;
+    while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) { st = -1; break; }
     pk_last_run.code = st == -1 ? 127 : WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
     my.hold--; return out;
 }
@@ -2528,7 +2556,7 @@ char *pk_http(const char *method, const char *url, const char *body, PkList *hea
     q += sprintf(q, "%s 2>&1", pk_quote(url));
     char *out = pk_run(cmd);
     free(cmd);
-    if (pk_last_run.code) return out;  /* curl itself failed: its message is the body, code is nonzero */
+    if (pk_last_run.code) { my.hold--; return out; }  /* curl itself failed: its message is the body, code is nonzero */
     char *nl = strrchr(out, '\n');
     if (nl) { pk_last_run.code = atoll(nl + 1); *nl = 0; }
     my.hold--; return out;
@@ -3643,7 +3671,7 @@ enum Json {
                 raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
             for f in [x] + (getattr(x, "methods", None) or []):
                 for kind, line, _ in getattr(f, "contracts", None) or []:
-                    if kind in ("uses", "decreases"):
+                    if kind in ("uses", "decreases") and not self.itself():
                         raise PlankError(line, f"{kind} is held to by the plank written in Plank; plank.py only builds that one")
         structs = [x for x in items if isinstance(x, Struct) and not x.tparams]
         for st in items:
@@ -3993,8 +4021,12 @@ enum Json {
         if isinstance(s.cond, Bool) and s.cond.val and not broke:  # `while true` with no break never ends
             self.builder.unreachable()
 
+    def itself(self):
+        """Is this the compiler? It is built again by the one that comes out of this, and that one holds it to every clause."""
+        return os.path.realpath(self.files[0]) == os.path.join(os.path.dirname(os.path.realpath(__file__)), "compiler", "plank.pk")
+
     def no_clauses(self, s):
-        if s.kept:
+        if s.kept and not self.itself():
             raise PlankError(s.kept[0][1], f"{s.kept[0][0]} is held to by the plank written in Plank; plank.py only builds that one")
 
     def s_For(self, s):

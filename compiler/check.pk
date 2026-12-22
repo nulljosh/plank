@@ -171,11 +171,51 @@ fn goes_outside(f: Ast, items: [Item]) -> str? {
   return nil
 }
 
+# the smallest and largest int a clause lets a name be, when it says so with a plain number: n >= 1600 and n < 4000
+fn limits(cond: Ast, name: str, out: [str: int]) {
+  if cond.kind != "Binary" {
+    return
+  }
+  let op = cond.kids[0].text
+  let a = cond.kids[1]
+  let b = cond.kids[2]
+  if op == "and" {
+    limits(a, name, out)
+    limits(b, name, out)
+  } else if a.kind == "Name" and a.kids[0].text == name and b.kind == "Num" and b.kids[1].text == "int" {
+    let n = int(b.kids[0].text)
+    if op in [">", ">="] {
+      out["low"] = max(out.get("low", n), n)
+    } else if op in ["<", "<="] {
+      out["high"] = min(out.get("high", n), n)
+    }
+  }
+}
+
+# Plank that makes one argument. An int its requires keeps between two numbers is picked there, half of them near the first
+fn argument(name: str, ty: str, needs: [Ast], make: [str: [str]]) -> str {
+  let any = "\(maker(ty, make)!)(plank_size)"
+  if ty != "int" {
+    return any
+  }
+  let found: [str: int] = [:]
+  for t in needs {
+    limits(t, name, found)
+  }
+  let low = found.get("low", 0)
+  let high = found.get("high", 0)
+  if "low" in found and "high" in found and low < high {
+    return "random(\(low), if random(0, 1) == 0 { min(\(high), \(low) + plank_size) } else { \(high) })"
+  }
+  return if "low" in found { "\(low) + abs(\(any))" } else if "high" in found { "\(high) - abs(\(any))" } else { any }
+}
+
 # the loop that tries one function. With same, the name of a C function that has to give the same answer. A method is
 # called on a self made up like any other argument, so its requires reads as it was written
 fn trial(k: int, t: Tried, make: [str: [str]], same: str = "") -> str {
   let f = t.f
   let needs = none()
+  let clauses = f.kids[9].kids.filter(fn(c) => c.kids[0].text == "requires").map(fn(c) => c.kids[2])
   for c in f.kids[9].kids {
     if c.kids[0].text == "requires" {
       needs.append("(" + Fmt([]).expr(c.kids[2], 0) + ")")
@@ -189,7 +229,7 @@ fn trial(k: int, t: Tried, make: [str: [str]], same: str = "") -> str {
   }
   var lets = ""
   for i, ty in t.wants() {
-    lets += "    let \(given[i]) = \(maker(ty, make)!)(plank_size)\n"
+    lets += "    let \(given[i]) = \(argument(given[i], ty, clauses, make))\n"
   }
   let name = f.kids[0].text
   let shown = (if t.on != "" { "\\(str([self])[1..-1])." } else { "" }) + name + "(" + names.map(fn(n) => "\\(str([\(n)])[1..-1])").join(", ") + ")"

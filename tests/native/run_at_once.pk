@@ -1,0 +1,32 @@
+# Commands from many tasks at once: on macOS some used to come back empty, or bring the program down.
+# And what fails has to leave the collector working: memory was never given back after a read_file of a missing file
+fn size() -> int {
+  return int(run("ps -o rss= -p $PPID").trim()) / 1024
+}
+
+fn main() {
+  let all: [int] = []
+  for i in 0..400 {
+    all.append(i)
+  }
+  let right = parallel(all, fn(i) {
+    let said = run("echo \(i); exit \(i % 5)")
+    return said == "\(i)\n" and status() == i % 5
+  })
+  assert(not (false in right), "a command went wrong")
+
+  assert(read_file("/no/such/file") == nil)
+  assert("same".replace("", "x") == "same")
+  http("GET", "http://127.0.0.1:1/")
+  assert(status() != 0)
+  var page = "0123456789"
+  for i in 0..7 {
+    page += page
+  }
+  var letters = 0
+  for i in 0..300000 {
+    letters += len(page + str(i))
+  }
+  assert(size() < 200, "\(size()) MB after \(letters / 1000000) MB of text, one page at a time")
+  print("ok")
+}

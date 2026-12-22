@@ -458,7 +458,9 @@ fn no_names() -> [str: Var] {
 }
 
 # a line as its own file counts it
-fn at_line(line: int) -> int {
+fn at_line(line: int) -> int
+  ensures { result < stride() }
+{
   return line % stride()
 }
 

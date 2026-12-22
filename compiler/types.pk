@@ -133,7 +133,9 @@ fn plain_types() -> [str] {
 }
 
 # how many bits a sized int has: 8 for u8 and i8. 0 for any other type
-fn width(ty: str) -> int {
+fn width(ty: str) -> int
+  ensures { result >= 0 and result <= 32 }
+{
   match ty {
     "u8", "i8" { return 8 }
     "u16", "i16" { return 16 }
@@ -149,12 +151,19 @@ fn whole(ty: str) -> bool {
 }
 
 # the smallest and the largest number a sized type holds
-fn ends_of(ty: str) -> (int, int) {
+fn ends_of(ty: str) -> (int, int)
+  ensures { result.0 <= 0 and result.1 >= 0 }
+{
   var all = 1
-  for i in 0..width(ty) {
+  for i in 0..width(ty)
+    invariant { all == shift_left(1, i) }
+  {
     all *= 2
   }
-  return if ty[0] == "u" { (0, all - 1) } else { (-all / 2, all / 2 - 1) }
+  if ty[0] == "u" {
+    return (0, all - 1)
+  }
+  return (-all / 2, all / 2 - 1)
 }
 
 # the LLVM type; c_int is C's own, "c u8" one that comes from C, and "to u8" one that goes there. Anything that is not a number is a pointer

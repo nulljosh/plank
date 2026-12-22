@@ -7,11 +7,16 @@ import "types.pk"
 import "embed.pk"
 
 # the k-th file's lines are numbered from k million, so one number says the file and the line
-fn stride() -> int {
+fn stride() -> int
+  ensures { result == 1000000 }
+{
   return 1000000
 }
 
-fn locate(line: int, files: [str]) -> (str, int) {
+fn locate(line: int, files: [str]) -> (str, int)
+  requires { line >= 0 and len(files) > 0 }
+  ensures { result.1 >= 0 and result.1 < stride() }
+{
   let k = line / stride()
   let n = line % stride()
   if k >= 900 {
