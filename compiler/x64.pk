@@ -370,9 +370,9 @@ struct X64 {
     }
   }
 
-  fn done(lasts: [(int, int): [str]], i: int, j: int) {
-    if (i, j) in lasts {
-      for name in lasts[(i, j)] {
+  fn done(lasts: [int: [str]], i: int, j: int) {
+    if spot_of(i, j) in lasts {
+      for name in lasts[spot_of(i, j)] {
         if self.slots[name] < 0 {
           self.spare.append(self.slots[name])
         } else if self.slots[name] > 15 {
@@ -387,7 +387,7 @@ struct X64 {
   # Gives a place of its own to every value that another block uses: a register to the five that are used most, where a use
   # in a loop counts for ten. The rest live in one block, and their places go round: gives back what each line is the last
   # to use. A longjmp comes back to old places and old registers, so there every value has its own on the stack
-  fn places(f: Func) -> [(int, int): [str]] {
+  fn places(f: Func) -> [int: [str]] {
     let home: [str: int] = [:]
     let born: [str: int] = [:]
     let last: [str: int] = [:]
@@ -476,7 +476,7 @@ struct X64 {
         }
       }
     }
-    let lasts: [(int, int): [str]] = [:]
+    let lasts: [int: [str]] = [:]
     for name, i in home {
       if name in self.slots {
         continue
@@ -499,10 +499,10 @@ struct X64 {
             continue
           }
         }
-        if not ((i, to) in lasts) {
-          lasts[(i, to)] = []
+        if not (spot_of(i, to) in lasts) {
+          lasts[spot_of(i, to)] = []
         }
-        lasts[(i, to)].append(name)
+        lasts[spot_of(i, to)].append(name)
         if to == from + 1 and uses[name] == deep[i] and not (name in self.real) {
           self.brief[name] = true
         }
@@ -868,6 +868,11 @@ struct X64 {
       self.put([if reg > 7 { 77 } else { 72 }, 15, if kind == "i8 signext" { 190 } else { 191 }, 192 + reg % 8 * 9])
     }
   }
+}
+
+# a line of a block, as one number
+fn spot_of(block: int, line: int) -> int {
+  return block * 1000000 + line
 }
 
 fn little(out: [int], n: int, size: int) {
