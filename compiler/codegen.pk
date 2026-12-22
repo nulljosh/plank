@@ -309,7 +309,8 @@ fn touches(name: str) -> (str, str) {
 # that is called on the spot, so every return in it lands in `result`, and the conditions still see the parameters
 fn contracted(key: str, f: Ast) -> Ast {
   let terms = promises(f)
-  if len(terms) == 0 {
+  let sizes = f.kids[9].kids.filter(fn(t) => t.kids[0].text == "decreases")
+  if len(terms) == 0 and len(sizes) == 0 {
     return f.kids[3]
   }
   let plain = ["int", "float", "bool", "str"]
@@ -321,6 +322,10 @@ fn contracted(key: str, f: Ast) -> Ast {
     }
   }
   let body = noasts()
+  for t in sizes {  # only plank prove uses it, so it is checked to be an int and never run
+    let line = int(t.kids[1].text)
+    body.append(node("If", line, [node("Bool", line, [flag(false)]), seq([node("Let", line, [s("decreases"), s("int"), t.kids[2], flag(false)])]), seq(noasts())]))
+  }
   let after = terms.filter(fn(t) => t.kids[0].text == "ensures")
   for t in terms {
     if t.kids[0].text == "requires" {
@@ -965,7 +970,7 @@ struct Gen {
   # follow that from every function that has one, and complain when it gets to something it does not name. A closure
   # counts for the function that wrote it, not for the one that calls it
   fn hold_to_uses(items: [Item]) {
-    let limited = self.jobs.filter(fn(t) => len(t.a.kids[9].kids) > len(promises(t.a)))
+    let limited = self.jobs.filter(fn(t) => len(t.a.kids[9].kids.filter(fn(c) => c.kids[0].text == "uses")) > 0)
     if len(limited) == 0 {
       return
     }
@@ -1867,13 +1872,63 @@ struct Gen {
     let top = self.fresh("while")
     let body = self.fresh("body")
     let done = self.fresh("endwhile")
+    self.open()
+    let last = self.measured(x.kids[2])
     self.jump(top)
     self.label(top)
+    self.kept(x.kids[2])
     self.branch(self.cond(x.kids[0]), body, done)
     self.label(body)
+    self.shrinks(x.kids[2], last)
     let broke = self.round(x.kids[1], top, done)
+    self.close()
     let c = x.kids[0]
     self.merge(done, broke or c.kind != "Bool" or c.kids[0].text != "true")  # `while true` with no break never ends
+  }
+
+  # invariant { cond }: checked before each round and once more at the end
+  fn kept(clauses: Ast) {
+    for t in clauses.kids {
+      if t.kids[0].text == "invariant" {
+        let line = int(t.kids[1].text)
+        self.stmt(check(line, t.kids[2], [word("this invariant does not hold", line)]))
+      }
+    }
+  }
+
+  # decreases { n }: a slot for what n was a round ago, which starts as nothing
+  fn measured(clauses: Ast) -> bool {
+    for t in clauses.kids {
+      if t.kids[0].text == "decreases" {
+        let line = int(t.kids[1].text)
+        self.declare("a round ago", self.num(-1), true, line)
+        return true
+      }
+    }
+    return false
+  }
+
+  # each round n is at least 0 and less than it was, so there cannot be rounds forever
+  fn shrinks(clauses: Ast, any: bool) {
+    if not any {
+      return
+    }
+    let t = clauses.kids.filter(fn(c) => c.kids[0].text == "decreases")[0]
+    let line = int(t.kids[1].text)
+    let last = node("Name", line, [s("a round ago")])
+    let zero = node("Num", line, [r("0"), s("int")])
+    self.open()
+    let now = self.expr(t.kids[2])
+    if now.ty != "int" {
+      throw "\(line): decreases takes an int, got \(now.ty)"
+    }
+    self.declare("this round", now, false, line)
+    let n = node("Name", line, [s("this round")])
+    let less = node("Binary", line, [s("or"), node("Binary", line, [s("<"), last, zero]), node("Binary", line, [s("<"), n, last])])
+    self.stmt(check(line, node("Binary", line, [s(">="), n, zero]), [word("this decreases went below 0, to ", line), n]))
+    self.stmt(check(line, less, [word("this decreases did not get smaller: ", line), last, word(", then ", line), n]))
+    self.stmt(node("Assign", line, [last, n]))
+    self.close()
   }
 
   fn while_let(x: Ast) {
@@ -1907,8 +1962,12 @@ struct Gen {
     let body = self.fresh("body")
     let step = self.fresh("step")
     let done = self.fresh("endfor")
+    if len(x.kids[4].kids.filter(fn(c) => c.kids[0].text == "decreases")) > 0 {
+      throw "\(x.line): a range always ends, so this needs no decreases"
+    }
     self.jump(top)
     self.label(top)
+    self.kept(x.kids[4])
     self.branch(self.op("icmp slt i64 \(self.load(i, "int").v), \(to.v)"), body, done)
     self.label(body)
     self.round(x.kids[3], step, done)

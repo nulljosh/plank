@@ -59,9 +59,9 @@ fn effects() -> [str] {
   return ["files", "network", "shell", "input", "c"]
 }
 
-# the requires and ensures of a function, without its uses
+# the requires and ensures of a function, without its uses and decreases
 fn promises(f: Ast) -> [Ast] {
-  return f.kids[9].kids.filter(fn(t) => t.kids[0].text != "uses")
+  return f.kids[9].kids.filter(fn(t) => t.kids[0].text in ["requires", "ensures"])
 }
 
 fn table(kv: [Ast]) -> Ast {
@@ -482,19 +482,35 @@ struct Parser {
     return node("Fn", line, [s(name), seq(params), s(ret), body, table(defaults), tparams, flag(false), flag(tool), s(doc), contracts])
   }
 
-  # requires { cond }, ensures { cond } and uses { files } between a signature and its body, usually a line each
+  # requires { cond }, ensures { cond }, uses { files } and decreases { n } between a signature and its body, usually a
+  # line each
   fn contracts() -> Ast {
+    return self.clauses(["requires", "ensures", "uses", "decreases"])
+  }
+
+  # a loop's body, with invariant { cond } and decreases { n } in front of it
+  fn loop_body() -> (Ast, Ast) {
+    let kept = self.clauses(["invariant", "decreases"])
+    let brace = self.tok().line
+    let body = self.block()
+    return (if len(kept.kids) > 0 { from(body, brace) } else { body }, kept)
+  }
+
+  fn clauses(kinds: [str]) -> Ast {
     let out = noasts()
     while true {
       let mark = self.i
       self.skip_nl()
-      if not self.sees("name") or not (self.tok().text in ["requires", "ensures", "uses"]) {
+      if not self.sees("name") or not (self.tok().text in kinds) {
         if len(out) == 0 {
           self.i = mark
         }
         return seq(out)
       }
       let t = self.take()
+      if t.text == "decreases" and len(out.filter(fn(c) => c.kids[0].text == "decreases")) > 0 {
+        throw "\(t.line): one decreases is enough"
+      }
       out.append(Ast("<", kids: [s(t.text), r(str(t.line)), if t.text == "uses" { self.outside(t.line) } else { self.braced_expr() }]))
     }
   }
@@ -698,7 +714,8 @@ struct Parser {
         return node("WhileLet", t.line, [s(name), opt, self.block()])
       }
       let cond = self.expr(0)
-      return node("While", t.line, [cond, self.block()])
+      let (body, kept) = self.loop_body()
+      return node("While", t.line, [cond, body, kept])
     }
     if self.sees("for") {
       self.take()
@@ -718,7 +735,8 @@ struct Parser {
       }
       self.take()
       let stop = self.expr(0)
-      return node("For", t.line, [s(name), start, stop, self.block()])
+      let (body, kept) = self.loop_body()
+      return node("For", t.line, [s(name), start, stop, body, kept])
     }
     if self.sees("return") {
       self.take()

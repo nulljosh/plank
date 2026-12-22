@@ -478,14 +478,45 @@ A broken clause is an ordinary error, so `try` catches it. It names the clause's
 
 `plank prove file.pk` is. It shows that a function keeps its contract for every argument that meets its `requires`: each `ensures` holds, whatever it calls gets what that `requires`, nothing divides by zero, no `assert` fails and no `throw` is reached. It needs [Z3](https://github.com/Z3Prover/z3) installed (`brew install z3`, `apt install z3`). Each function gets one of four answers:
 
-- `ok`: proved. For a function that calls itself, `proved for every input it finishes on`, since nothing here shows that it finishes.
+- `ok`: proved. It says `proved for every input it finishes on` if the function has a `while` or calls itself with no `decreases` to show that it ends.
 - `FAIL`: arguments that break it, and the line that breaks. They are real, so calling it with them goes wrong.
-- `open`: not settled. Z3 ran out of time (10 seconds a question), or it holds only if another function keeps a contract that is not proved.
+- `open`: not settled. Z3 ran out of time (10 seconds a question), or it holds only if another function keeps a contract that is not proved, or an invariant says too little.
 - `skip`: outside what it can read, with the reason.
 
-It reads ints and bools: `let` and `var`, `if`, `match` on numbers and bools, arithmetic, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. It does not read loops, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+It reads ints and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. It does not read `for` over a list, `while let`, methods, generics, floats, strings or anything that holds other values. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
 
 The clauses come from [Rattle](https://github.com/anthropics/rattle), which proves them before the program runs. Plank checks them while it runs, and proves the ones it can when you ask.
+
+## Loops that prove
+
+A loop is known by what stays true in it. `invariant` says that, and `decreases` says why it ends. They go between the head of a `while`, or of a `for` over a range, and its `{`:
+
+```
+fn sum(n: int) -> int
+  requires { n >= 0 and n < 1000000 }
+  ensures { result * 2 == n * (n + 1) }
+{
+  var i = 0
+  var total = 0
+  while i < n
+    invariant { 0 <= i and i <= n }
+    invariant { total * 2 == i * (i + 1) }
+    decreases { n - i }
+  {
+    i += 1
+    total += i
+  }
+  return total
+}
+```
+
+An `invariant` holds before the first round, after each round, and so when the loop is done. In a `for`, `i` is the round that comes next, and the end of the range once it is over. It need not hold after a `break`. `decreases` is an int that is never below 0 when a round starts, and smaller than the round before. A `while` can have one; a `for` over a range always ends and takes none.
+
+Both are checked while the program runs: `this invariant does not hold`, `this decreases did not get smaller: 2, then 2`. `plank prove` shows them for every input instead. All it knows about a loop is its invariants and that its condition is false at the end, so an `open` that points at a loop usually wants a stronger `invariant`.
+
+`decreases` also goes on a function that calls itself, beside `requires` and `ensures`: each call has to be for less than the one it came from. Only `plank prove` looks at it there; it is not checked as the program runs. When everything a function does is shown to end, the answer is `proved for every input`, and that includes that it finishes.
+
+`invariant` and `decreases` are ordinary names everywhere else.
 
 ## What a function may touch
 

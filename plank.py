@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "16.0.0"
+VERSION = "18.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -221,9 +221,9 @@ class Assign(Node): target: Node; expr: Node
 @dataclass
 class If(Node): cond: Node; then: list; other: list
 @dataclass
-class While(Node): cond: Node; body: list
+class While(Node): cond: Node; body: list; kept: list = field(default_factory=list)
 @dataclass
-class For(Node): name: str; start: Node; stop: Node; body: list
+class For(Node): name: str; start: Node; stop: Node; body: list; kept: list = field(default_factory=list)
 @dataclass
 class ForIn(Node): name: str; items: Node; body: list; second: str = None
 @dataclass
@@ -552,16 +552,28 @@ class Parser:
         return f
 
     def contracts(self):
+        return self.clauses(("requires", "ensures", "uses", "decreases"))
+
+    def loop_body(self, loop):
+        """A loop's body, with invariant { cond } and decreases { n } in front of it."""
+        loop.kept = self.clauses(("invariant", "decreases"))
+        loop.brace = self.tok.line
+        loop.body = self.block()
+        return loop
+
+    def clauses(self, kinds):
         """requires { cond }, ensures { cond } and uses { files } between a signature and its body, usually a line each. Not keywords anywhere else."""
         out = []
         while True:
             mark = self.i
             self.skip_nl()
-            if not (self.at("name") and self.tok.val in ("requires", "ensures", "uses")):
+            if not (self.at("name") and self.tok.val in kinds):
                 if not out:
                     self.i = mark
                 return out
             t = self.next()
+            if t.val == "decreases" and any(kind == "decreases" for kind, _, _ in out):
+                raise PlankError(t.line, "one decreases is enough")
             out.append((t.val, t.line, self.outside(t.line) if t.val == "uses" else self.braced_expr()))
 
     def outside(self, line):
@@ -712,7 +724,7 @@ class Parser:
                 opt = self.expr()
                 return WhileLet(t.line, name, opt, self.block())
             cond = self.expr()
-            return While(t.line, cond, self.block())
+            return self.loop_body(While(t.line, cond, None))
         if self.at("for"):
             self.next()
             name = self.expect("name").val
@@ -728,7 +740,7 @@ class Parser:
                 raise PlankError(t.line, "a range gives one number at a time: for i in 0..n")
             self.next()
             stop = self.expr()
-            return For(t.line, name, start, stop, self.block())
+            return self.loop_body(For(t.line, name, start, stop, None))
         if self.at("return"):
             self.next()
             return Return(t.line, None if self.at("nl", "}") else self.expr())
@@ -1163,18 +1175,30 @@ class Fmt:
         if f.extern:
             return self.emit(indent, f"extern fn {f.name}({self.params(f, indent)}){ret}", f.line)
         self.emit(indent, f"{'tool ' if f.tool else ''}fn {f.name}{self.tparams(f.tparams)}({self.params(f, indent)}){ret}{'' if f.contracts or f.body is None else ' {'}", f.line)
-        prev = f.line
-        for kind, line, cond in f.contracts:
+        self.under(f.contracts, f.brace if f.body is not None else 0, indent, f.line)
+        if f.body is None:
+            return
+        self.block(f.body, indent + 2, f.brace)
+        self.lines.append(" " * indent + "}")
+
+    def loop(self, s, indent, head):
+        """A loop: like any other body, unless it has clauses, which get a line each."""
+        if not s.kept:
+            return self.body(s.body, indent, head, s.line)
+        self.emit(indent, head, s.line)
+        self.under(s.kept, s.brace, indent, s.line)
+        self.block(s.body, indent + 2, s.brace)
+        self.lines.append(" " * indent + "}")
+
+    def under(self, terms, brace, indent, prev):
+        """The clauses between a head and its {, and the {."""
+        for kind, line, cond in terms:
             prev = self.leading(line, indent + 2, prev, gap=False)
             said = ", ".join(n.name for n in cond.items) if kind == "uses" else self.expr(cond, indent + 2)
             self.emit(indent + 2, f"{kind} {{ {said} }}" if said else "uses { }", line)
-        if f.body is None:
-            return
-        if f.contracts:
-            self.leading(f.brace, indent + 2, prev, gap=False)
-            self.emit(indent, "{", f.brace)
-        self.block(f.body, indent + 2, f.brace)
-        self.lines.append(" " * indent + "}")
+        if terms and brace:
+            self.leading(brace, indent + 2, prev, gap=False)
+            self.emit(indent, "{", brace)
 
     # -- statements
     def block(self, stmts, indent, opened):
@@ -1231,11 +1255,11 @@ class Fmt:
         if isinstance(s, (If, IfLet)):
             return self.if_(s, indent, "if")
         if isinstance(s, While):
-            return self.body(s.body, indent, f"while {e(s.cond)}", s.line)
+            return self.loop(s, indent, f"while {e(s.cond)}")
         if isinstance(s, WhileLet):
             return self.body(s.body, indent, f"while let {s.name} = {e(s.expr)}", s.line)
         if isinstance(s, For):
-            return self.body(s.body, indent, f"for {s.name} in {e(s.start)}..{e(s.stop)}", s.line)
+            return self.loop(s, indent, f"for {s.name} in {e(s.start)}..{e(s.stop)}")
         if isinstance(s, ForIn):
             names = s.name + (f", {s.second}" if s.second else "")
             return self.body(s.body, indent, f"for {names} in {e(s.items)}", s.line)
@@ -3430,8 +3454,8 @@ enum Json {
                 raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
             for f in [x] + (getattr(x, "methods", None) or []):
                 for kind, line, _ in getattr(f, "contracts", None) or []:
-                    if kind == "uses":
-                        raise PlankError(line, "uses is held to by the plank written in Plank; plank.py only builds that one")
+                    if kind in ("uses", "decreases"):
+                        raise PlankError(line, f"{kind} is held to by the plank written in Plank; plank.py only builds that one")
         structs = [x for x in items if isinstance(x, Struct) and not x.tparams]
         for st in items:
             if isinstance(st, Struct) and st.tparams:
@@ -3763,6 +3787,7 @@ enum Json {
             b.unreachable()
 
     def s_While(self, s):
+        self.no_clauses(s)
         cond_bb = self.builder.append_basic_block("while")
         body_bb = self.builder.append_basic_block("body")
         end_bb = self.builder.append_basic_block("endwhile")
@@ -3779,7 +3804,12 @@ enum Json {
         if isinstance(s.cond, Bool) and s.cond.val and not broke:  # `while true` with no break never ends
             self.builder.unreachable()
 
+    def no_clauses(self, s):
+        if s.kept:
+            raise PlankError(s.kept[0][1], f"{s.kept[0][0]} is held to by the plank written in Plank; plank.py only builds that one")
+
     def s_For(self, s):
+        self.no_clauses(s)
         start, t1 = self.expr(s.start)
         stop, t2 = self.expr(s.stop)
         if t1 != "int" or t2 != "int":

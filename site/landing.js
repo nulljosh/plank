@@ -5,7 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = 'v' + D.version;
 
-  var KW = /(#[^\n]*)|("(?:\\.|[^"\\])*")|\b(fn|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|self|tool|extern|test|requires(?= {)|ensures(?= {)|uses(?= {))\b/g;
+  var KW = /(#[^\n]*)|("(?:\\.|[^"\\])*")|\b(fn|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|self|tool|extern|test|requires(?= {)|ensures(?= {)|uses(?= {)|invariant(?= {)|decreases(?= {))\b/g;
   var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
   var paint = function (s) {
     return esc(s).replace(KW, function (m, c, q) { return '<span class="' + (c ? 'c' : q ? 's' : 'k') + '">' + m + '</span>'; });

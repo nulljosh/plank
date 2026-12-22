@@ -161,7 +161,45 @@ $ plank prove middle.pk
 ok   middle: proved for every input
 ```
 
-> **Note** `plank prove` needs Z3 (`brew install z3`), and so far it reads functions on ints and bools without loops. It says `skip` and why for the rest, and `plank check` is there for those. The idea comes from Rattle, a language where the proof comes first.
+<!-- index: invariant; decreases; loops, proving -->
+
+A loop needs a word from you. The prover cannot run it, since nobody knows how many rounds there will be, so you say what is true at the start of every round. That is an `invariant`. `decreases` is a number that gets smaller each round and never drops below 0, which is why the loop has to end:
+
+```plank
+fn sum(n: int) -> int
+  requires { n >= 0 and n < 1000000 }
+  ensures { result * 2 == n * (n + 1) }
+{
+  var i = 0
+  var total = 0
+  while i < n
+    invariant { 0 <= i and i <= n }
+    invariant { total * 2 == i * (i + 1) }
+    decreases { n - i }
+  {
+    i += 1
+    total += i
+  }
+  return total
+}
+
+fn main() {
+  print(sum(100))
+}
+```
+
+```output
+5050
+```
+
+```
+$ plank prove sum.pk
+ok   sum: proved for every input
+```
+
+Legend has the young Gauss adding 1 to 100 in his head this way. The prover did a million sums at once. Both clauses are also checked as the program runs, so a wrong one stops it: `this invariant does not hold`.
+
+> **Note** `plank prove` needs Z3 (`brew install z3`), and so far it reads functions on ints and bools. It says `skip` and why for the rest, and `plank check` is there for those. The idea comes from Rattle, a language where the proof comes first.
 
 ## Result
 

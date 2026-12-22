@@ -260,6 +260,12 @@ LATE = [
     ('fn b() -> int {\n  write_file("/tmp/plank-fx", "x")\n  return 1\n}\nfn f(n: int = b()) -> int\n  uses { }\n{\n  return n\n}\nfn g() -> int\n  uses { }\n{\n  return f()\n}\nfn main() { print(g()) }\n', 'g() says it uses nothing'),
     ('fn b() -> bool {\n  write_file("/tmp/plank-fx", "x")\n  return true\n}\nfn f()\n  uses { }\n  requires { b() }\n{\n}\nfn main() { f() }\n', 'by way of b()'),
     ('fn f()\n  uses { disk }\n{\n}\nfn main() { f() }\n', ":2: uses takes files, network, shell, input, c, not 'disk'"),
+    ('fn main() {\n  var n = 3\n  while n != 0\n    invariant { n > 1 }\n  {\n    n -= 1\n  }\n}\n', '4: this invariant does not hold'),
+    ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    if n > 2 {\n      n -= 1\n    }\n  }\n}\n', '4: this decreases did not get smaller: 2, then 2'),
+    ('fn main() {\n  var n = 3\n  while n != 0\n    decreases { n }\n  {\n    n -= 2\n  }\n}\n', '4: this decreases went below 0, to -1'),
+    ('fn main() {\n  for i in 0..3\n    decreases { 3 - i }\n  {\n    print(i)\n  }\n}\n', '2: a range always ends, so this needs no decreases'),
+    ('fn main() {\n  var n = 3\n  while n > 0\n    decreases { n }\n    decreases { n }\n  {\n    n -= 1\n  }\n}\n', '5: one decreases is enough'),
+    ('fn main() {\n  var n = 3\n  while n > 0\n    decreases { n > 1 }\n  {\n    n -= 1\n  }\n}\n', '4: decreases takes an int, got bool'),
 ]
 def english(plank, bad):
     """plank write, with a pretend model that answers from files and keeps what it was asked."""
@@ -372,8 +378,10 @@ fn main() {
 # contract have to break it when the program really runs
 PROVED = {"middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
           "sign_times": "ok", "guarded": "ok", "unguarded": "FAIL", "days": "ok", "quarter_of": "ok", "only_small": "ok", "only_small_wrong": "FAIL",
-          "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "skip",
-          "asks_forever": "skip", "half": "skip"}
+          "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "open",
+          "asks_forever": "skip", "half": "skip",
+          "sum": "ok", "product": "ok", "nested": "ok", "gcd": "ok", "fact": "ok", "down": "ok", "endless": "ok", "weak_bad": "open", "start_bad": "FAIL",
+          "step_bad": "open", "cont_bad": "open", "break_bad": "open", "inner_bad": "open", "return_bad": "open", "wrap_bad": "open", "down_bad": "open"}
 def prover(plank):
     if not shutil.which("z3"):
         if os.environ.get("CI"):
@@ -390,7 +398,7 @@ def prover(plank):
     open(again, "w").write(open(src).read().split("fn main()")[0].replace("lib/scale.pk", lib).replace("-9223372036854775808", "-9223372036854775807 - 1") + "fn main() {\n" + calls.replace("-9223372036854775808", "-9223372036854775807 - 1") + "}\n")
     ran = subprocess.run([plank, again], capture_output=True, text=True)
     alone = subprocess.run([plank, "prove", "examples/fib.pk"], capture_output=True, text=True)
-    ok = got == PROVED and out.returncode == 1 and ran.stdout.split() == ["broke"] * list(PROVED.values()).count("FAIL") and alone.returncode == 0
+    ok = got == PROVED and out.returncode == 1 and ran.stdout.split() == ["broke"] * list(PROVED.values()).count("FAIL") and alone.returncode == 0 and "endless: proved for every input it finishes on" in out.stdout and "gcd: proved for every input\n" in out.stdout
     print(("ok   " if ok else "FAIL ") + f"plank prove settles {len(PROVED)} contracts, and the {len(broken)} it breaks do break")
     if not ok:
         print(out.stdout + out.stderr + ran.stdout + ran.stderr + alone.stdout + alone.stderr)

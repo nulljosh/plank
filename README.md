@@ -77,7 +77,7 @@ fn mean(xs: [int]) -> int
 
 `plank check mean.pk` fails it with `mean([])`: division by zero. The idea comes from Anthropic's [Rattle](https://github.com/anthropics/rattle), which proves its contracts. A pass means nothing broke in 200 tries.
 
-`plank prove` goes the rest of the way for functions on ints and bools with no loops. It asks [Z3](https://github.com/Z3Prover/z3) for an argument that breaks the contract, out of all of them, and either there is none or you see it:
+`plank prove` goes the rest of the way for functions on ints and bools. It asks [Z3](https://github.com/Z3Prover/z3) for an argument that breaks the contract, out of all of them, and either there is none or you see it:
 
 ```
 $ plank prove middle.pk
@@ -87,6 +87,15 @@ FAIL middle
 ```
 
 That is `(a + b) / 2`, which goes wrong when the sum no longer fits. `plank check` never finds it.
+
+A loop says what stays true in it, and why it ends:
+
+```
+while i < n
+  invariant { total * 2 == i * (i + 1) }
+  decreases { n - i }
+{
+```
 
 ## Limits
 
