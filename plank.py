@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "70.0.0"
+VERSION = "80.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -3643,7 +3643,7 @@ enum Json {
                 raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
             for f in [x] + (getattr(x, "methods", None) or []):
                 for kind, line, _ in getattr(f, "contracts", None) or []:
-                    if kind in ("uses", "decreases"):
+                    if kind in ("uses", "decreases") and not self.itself():
                         raise PlankError(line, f"{kind} is held to by the plank written in Plank; plank.py only builds that one")
         structs = [x for x in items if isinstance(x, Struct) and not x.tparams]
         for st in items:
@@ -3993,8 +3993,12 @@ enum Json {
         if isinstance(s.cond, Bool) and s.cond.val and not broke:  # `while true` with no break never ends
             self.builder.unreachable()
 
+    def itself(self):
+        """Is this the compiler? It is built again by the one that comes out of this, and that one holds it to every clause."""
+        return os.path.realpath(self.files[0]) == os.path.join(os.path.dirname(os.path.realpath(__file__)), "compiler", "plank.pk")
+
     def no_clauses(self, s):
-        if s.kept:
+        if s.kept and not self.itself():
             raise PlankError(s.kept[0][1], f"{s.kept[0][0]} is held to by the plank written in Plank; plank.py only builds that one")
 
     def s_For(self, s):

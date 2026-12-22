@@ -439,6 +439,10 @@ fn main() {
     want(read("asked1"), "It does not do what the C does:\ngcd(", "the C gives ")
     want(ask("page.md"), '6 2 ["b", "c"]\nexit 0')
     want(ask("fmt", "--check", "page.written.pk"), "exit 0")
+    put("days.pk", "fn day(y: int, m: int) -> int\n  requires { y >= 1600 and y < 4000 and m >= 1 and m <= 12 }\n{\n  ```c\n  return (y / 4 - y / 100 + m) % 7;\n  ```\n}\n\nfn main() {\n  print(day(2026, 12))\n}\n")
+    answers("fn day(y: int, m: int) -> int {\n  return (y / 4 - y / 99 + m) % 7\n}\n", "fn day(y: int, m: int) -> int {\n  return (y / 4 - y / 100 + m) % 7\n}\n")
+    want(ask("write", "--checked", "days.pk"), "wrote day in days.written.pk, 3 lines, checked on 200 calls, not proved, the same as the C on 200 calls")
+    want(read("asked1"), "It does not do what the C does:\nday(")
     put("page.md", page.replace("      return xs", "    return xs"))  # an indent means something in Python
     want(ask("page.md"), "the Plank for tail was made from other words")
     put("odd.pk", "fn f(a: int) -> int {\n  ```c\n  return 10 / a;;; }\n  ```\n}\n\nfn main() {\n  print(f(1))\n}\n")
@@ -495,6 +499,26 @@ def prover(plank):
     if not ok:
         print(out.stdout + out.stderr + ran.stdout + ran.stderr + alone.stdout + alone.stderr)
         sys.exit(1)
+
+
+LISTS = {"at": "ok", "past": "ok", "off_by_one": "open", "grown": "ok", "forgets": "open", "halves": "ok", "first_word": "ok", "too_far": "open"}
+ITSELF = {"lexer": 7, "types": 2, "loader": 2, "wasm": 6, "codegen": 1, "lsp": 1}  # how many promises each file of the compiler makes
+
+
+def itself(plank):
+    """plank prove follows how long lists are, and the compiler's own promises hold for every input."""
+    if not shutil.which("z3"):
+        return
+    ask = lambda src: subprocess.run([plank, "prove", src], capture_output=True, text=True)
+    out = ask("tests/native/lists.pk")
+    got = {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|open|skip) +(\w+)", out.stdout, re.M)}
+    if got != LISTS or "first_word: proved for every input it finishes on. Still checked as it runs: the index on line" not in out.stdout:
+        sys.exit("FAIL plank prove tests/native/lists.pk\n" + out.stdout + out.stderr)
+    for name, n in ITSELF.items():
+        out = ask(f"compiler/{name}.pk")
+        if out.returncode or re.findall(r"^\w+", out.stdout, re.M) != ["ok"] * n:
+            sys.exit(f"FAIL plank prove compiler/{name}.pk, wanted {n} ok\n" + out.stdout + out.stderr)
+    print(f"ok   the compiler proves {sum(ITSELF.values())} promises about itself, the whole lexer among them")
 
 
 # the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
@@ -585,14 +609,14 @@ def bounds(plank):
     src, exe = "tests/native/bounds.pk", tempfile.mkdtemp() + "/bounds"
     got = subprocess.run([plank, "build", "--proved", src, "-o", exe], capture_output=True, text=True)
     stay = [str(n) for n, l in enumerate(open(src), 1) if l.rstrip().endswith("# checked")]
-    want = f"{src}: 9 of 14 index checks are proved and gone; still checked on line {', '.join(stay)}\n"
+    want = f"{src}: 13 of 21 index checks are proved and gone; still checked on line {', '.join(stay)}\n"
     ran = subprocess.run([exe], capture_output=True, text=True) if got.returncode == 0 else got
     if got.stderr != want or ran.stdout != "ok\n":
         sys.exit(f"FAIL --proved\nwanted {want}got {got.stderr}{ran.stdout}{ran.stderr}")
     no = subprocess.run([plank, "build", "--proved", "--bare", src], capture_output=True, text=True)
     if no.returncode != 2 or "--proved is for a normal binary" not in no.stderr:
         sys.exit(f"FAIL --proved --bare\n{no.stderr}")
-    print("ok   --proved: 9 of 14 index checks go, and the 5 that are needed stay")
+    print("ok   --proved: 13 of 21 index checks go, and the 8 that are needed stay")
 
 
 def live(plank):
@@ -681,6 +705,7 @@ if PLANK != "./plank":
     newer(PLANK)
     bare(PLANK)
     bounds(PLANK)
+    itself(PLANK)
     live(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
@@ -758,6 +783,7 @@ prover(selfc)
 newer(selfc)
 bare(selfc)
 bounds(selfc)
+itself(selfc)
 live(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet

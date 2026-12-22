@@ -101,6 +101,12 @@ A `let` at the top of a file is a `Let` in the tree, an item like a function. `G
 
 What makes it safe is what it forgets. Lists are shared, so `forget` drops every length whenever any list may have grown or shrunk, and `Reach` decides what may do that: anything it does not know to be harmless. A clause it leans on is either proved or still checked while the program runs. `drop` runs where nothing shows it, so a program with a `drop` that changes a list is left alone. To test it, keep the checks it takes out, make them abort, and run random programs with shared lists, pops, throws and helpers.
 
+A list nothing else can stand for keeps its length when others change. `owned` finds those: made by a `[]`, `chars` or `split` right where they get their name, and every use of the name is one that gives it no other (`keeps_in`). A closure is walked where it is written, knowing nothing of a variable that ever changes, and a variable that a closure changes is never known (`wild`). `test.py` has a program for each of these that is wrong without it.
+
+`plank prove` uses the same walk, with `strict` set, for a function with lists or text in it: what is only checked as the program runs has to be proved too, and what an index needs is only reported.
+
+The compiler makes promises about itself: the whole lexer, what writes numbers in a wasm file, and what finds a file and a line. `itself` in `test.py` proves them. `plank.py` skips `invariant` and `decreases` when it builds the compiler, and only then, because the one it builds then builds itself and keeps to them.
+
 An `ensures`, and a `match` used as a value, are a closure called where it is written. `in_place` compiles that without the closure: each `return` stores its value and jumps to the end of it.
 
 ## Sized ints and --bare

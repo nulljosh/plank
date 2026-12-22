@@ -1,0 +1,79 @@
+# plank prove on functions with lists in them: it follows how long each one is. test.py knows what it says about these
+fn at(cs: [str], i: int) -> str
+  requires { i >= 0 }
+{
+  return if i < len(cs) { cs[i] } else { "" }
+}
+
+# just past the bracket that closes the one before start. It calls itself in the middle of its own loop
+fn past(cs: [str], start: int) -> int
+  requires { start >= 0 and start <= len(cs) }
+  ensures { result > start and result <= len(cs) }
+{
+  var i = start
+  while i < len(cs) and cs[i] != ")"
+    invariant { i >= start and i <= len(cs) }
+    decreases { len(cs) - i }
+  {
+    i = if at(cs, i) == "(" { past(cs, i + 1) } else { i + 1 }
+  }
+  if i >= len(cs) {
+    throw "this never closes"
+  }
+  return i + 1
+}
+
+fn off_by_one(cs: [str], start: int) -> int
+  requires { start >= 0 and start <= len(cs) }
+  ensures { result <= len(cs) }
+{
+  return start + 1
+}
+
+fn grown(xs: [int]) -> int
+  ensures { result == len(xs) }
+{
+  xs.append(1)
+  return len(xs)
+}
+
+# xs is longer now, whatever n says
+fn forgets(xs: [int]) -> int
+  ensures { result == len(xs) }
+{
+  let n = len(xs)
+  grown(xs)
+  return n
+}
+
+fn halves(xs: [int]) -> ([int], [int])
+  ensures { len(result.0) == len(result.1) }
+{
+  let low: [int] = []
+  let high: [int] = []
+  for i in 0..len(xs)
+    invariant { len(low) == len(high) }
+  {
+    low.append(xs[i] / 2)
+    high.append(xs[i] - xs[i] / 2)
+  }
+  return (low, high)
+}
+
+fn first_word(s: str) -> str
+  ensures { len(s) >= 0 }
+{
+  return s.split(" ")[0]
+}
+
+fn too_far(cs: [str]) -> str
+  ensures { len(cs) >= 0 }
+{
+  return at(cs, len(cs) - 1)
+}
+
+fn main() {
+  assert(past("a(b)c)d".chars(), 0) == 6)
+  assert(grown([1, 2]) == 3 and halves([5, 8]) == ([2, 4], [3, 4]) and first_word("a b") == "a")
+  print("ok")
+}
