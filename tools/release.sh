@@ -52,7 +52,7 @@ git -C "$tap" pull -q --rebase  # other projects release through the same tap
 tools/formula.sh "$url" "$pack" >"$tap/Formula/plank-lang.rb"
 git -C "$tap" commit -qam "plank $v" && git -C "$tap" push -q
 
-python3 tools/gen-book.py --pdf >/dev/null
+"$plank" run tools/gen-book.pk --pdf >/dev/null
 PLANK="$plank" python3 tools/gen-live.py >/dev/null
 npx wrangler deploy 2>&1 | grep -E "Deployed|rror"
 echo "released $v"

@@ -1,5 +1,5 @@
 # Draws the book's two charts from real numbers: book/art/collatz.svg from the loop in chapter 3, book/art/bench.svg from
-# bench/results.json, which bench/run.pk measures. Then run tools/gen-book.py.
+# bench/results.json, which bench/run.pk measures. Then run tools/gen-book.pk.
 #
 #     plank run tools/gen-charts.pk            # from the top of the repo; --check fails if either drawing is stale
 let sans = "font-family=\"-apple-system, Helvetica, Arial, sans-serif\""

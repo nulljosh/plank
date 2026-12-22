@@ -1,0 +1,657 @@
+# The Plank book: book/*.md, and docs/SPEC.md as the appendix, to site/book/index.html, with every program in it checked.
+# The appendix is read from docs/ each time, so the book and the docs cannot drift.
+#
+# Markdown it knows beyond paragraphs, headings and lists: ```plank and ```output blocks, `> **Note**` and
+# `> **Try it yourself**` boxes, `![caption](art/name.svg)` figures (put in the page itself so they take its colours,
+# numbered Figure <chapter>-<n>) and `|` tables. Three more, for chapters that build something:
+#
+# - ```plank log.pk names the file a listing lives in. Later programs in the chapter can import it, and the check writes it
+#   to disk first.
+# - ```session is a terminal: lines starting `$ ` are commands, the rest is what they print. The check runs them in order in
+#   one shell, in a folder holding the chapter's named files.
+# - <!-- index: closures; lists > sorting; GC => garbage collector --> puts entries in the index at the back. `>` files one
+#   under another, `=>` is a "see". The marker sits by the text it is about, so it moves when the text does.
+#
+#     plank run tools/gen-book.pk            # from the top of the repo; writes the page
+#
+# `--pdf` also prints site/book/plank-book.pdf with headless Chrome (gitignored, release.sh makes it before deploying). It
+# prints twice: once to learn which page everything landed on, once with those numbers in the contents and the index.
+# `--check` compiles every ```plank block that has a fn main, runs it, compares it with the ```output block right under it,
+# checks it is laid out the way plank fmt would, and fails if the page is stale. test.py runs the check. PLANK=path uses
+# another plank for the programs.
+let web_page = "site/book/index.html"
+let pdf_file = "site/book/plank-book.pdf"
+
+fn read(path: str) -> str {
+  if let text = read_file(path) {
+    return text
+  }
+  throw "cannot read \(path)"
+}
+
+# Text with every match of a pattern swapped for what `make` says, given the match and its groups. Not for ^ and $
+fn swap(text: str, pattern: str, make: fn([str]) -> str) -> str {
+  var rest = text
+  var out = ""
+  while let m = rest.captures(pattern) {
+    let at = rest.find(m[0]) ?? 0
+    out += rest[..at] + make(m)
+    rest = rest[at + len(m[0])..]
+  }
+  return out + rest
+}
+
+fn escape(s: str) -> str {
+  return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+fn attribute(s: str) -> str {
+  return escape(s).replace("\"", "&quot;").replace("'", "&#x27;")
+}
+
+fn plain(s: str) -> str {
+  return s.replace("&quot;", "\"").replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+fn slug(s: str) -> str {
+  return s.lower().find_all("[a-z0-9]+").join("-")
+}
+
+fn wordy(c: str) -> bool {
+  return c.matches("^[A-Za-z0-9_]$") or code(c) > 191
+}
+
+# What is wrong with a program
+struct Block {
+  lang: str
+  name: str
+  body: str
+}
+
+struct Job {
+  at: str
+  kind: str  # program, listing or session
+  name: str
+  body: str
+  files: [str: str]  # the ones named before it
+  output: str?
+}
+
+# How many backquotes a line starts with
+fn ticks(line: str) -> int {
+  var n = 0
+  while n < len(line) and line[n] == "`" {
+    n += 1
+  }
+  return n
+}
+
+# Every block between ``` lines, in order
+fn blocks(text: str) -> [Block] {
+  let found: [Block] = []
+  let lines = text.split("\n")
+  var i = 0
+  while i < len(lines) {
+    if ticks(lines[i]) == 3 {
+      let head = lines[i][3..].trim()
+      let lang = (head + " ").split(" ")[0]
+      var body = ""
+      i += 1
+      while lines[i] != "```" {
+        body += lines[i] + "\n"
+        i += 1
+      }
+      found.append(Block(lang, head[len(lang)..].trim(), body))
+    }
+    i += 1
+  }
+  return found
+}
+
+fn chapters() -> [str] {
+  return list_dir("book").filter(fn(f) => f.ends_with(".md")).map(fn(f) => "book/" + f)
+}
+
+fn programs() -> [Job] {
+  let found: [Job] = []
+  for path in chapters() {
+    let files: [str: str] = [:]
+    let all = blocks(read(path))
+    for i, b in all {
+      let at = "\(path) block \(i + 1)"
+      if b.lang == "plank" and b.name != "" {
+        files[b.name] = b.body
+      }
+      if b.lang == "plank" and ("\n" + b.body).find("\nfn main()") != nil {
+        var output: str? = nil
+        if i + 1 < len(all) and all[i + 1].lang == "output" {
+          output = all[i + 1].body
+        }
+        let before: [str: str] = [:]
+        for name, body in files {
+          before[name] = body
+        }
+        # a named program with no output under it is run by a session further down, so here it is only laid out
+        found.append(Job(at, if b.name != "" and output == nil { "listing" } else { "program" }, if b.name == "" { "prog.pk" } else { b.name }, b.body, before, output))
+      } else if b.lang == "session" {
+        found.append(Job(at, "session", "", b.body, files, nil))  # every file in the chapter, so it can open on the finished tool
+      }
+    }
+  }
+  return found
+}
+
+# The output of a shell command run in a folder, then the exit code on the last line
+fn shell(dir: str, cmd: str) -> (int, str) {
+  let out = run("cd \(quote(dir)) && { \(cmd)\n} </dev/null 2>&1; printf '\\n%s' $?")
+  let lines = out.split("\n")
+  return (int(lines[-1]), lines[..-1].join("\n"))
+}
+
+# The `$ ` lines of a session, run in one shell and laid out again with what they really printed
+fn session(body: str, dir: str, root: str) -> str {
+  let mark = "<<<next>>>"
+  let commands = body.split("\n").filter(fn(l) => l.starts_with("$ ")).map(fn(l) => l[2..])
+  let script = commands.map(fn(c) => "\(c)\nprintf '%s' '\(mark)'\n").join("")
+  let (_, said) = shell(dir, "PATH=\(quote(root)):\"$PATH\" sh -c \(quote("exec 2>&1\n" + script))")
+  let parts = said.split(mark)
+  var out = ""
+  for i, c in commands {
+    out += "$ \(c)\n\(if i < len(parts) { parts[i] } else { "" })"
+  }
+  return out
+}
+
+# What is wrong with a program in the book, or ""
+fn wrong(job: Job, root: str, plank: str) -> str {
+  # a scratch folder per program, so files it writes vanish; lib/ is linked in so `import "lib/ai.pk"` resolves
+  let dir = run("mktemp -d").trim()
+  let kept: [str: str] = [:]
+  for name, body in job.files {
+    kept[name] = body
+  }
+  if job.kind != "session" {
+    kept[job.name] = job.body
+  }
+  run("ln -s \(quote(root + "/lib")) \(quote(dir + "/lib"))")
+  for name, body in kept {
+    run("mkdir -p \"$(dirname \(quote(dir + "/" + name)))\"")
+    write_file(dir + "/" + name, body)
+  }
+  var problem = ""
+  if job.kind == "session" {
+    let said = session(job.body, dir, root)
+    if said != job.body {
+      problem = "\(job.at): the session went\n\(said)but the book says\n\(job.body)"
+    }
+  } else {
+    if job.kind == "program" {
+      let (code, said) = shell(dir, "\(quote(plank)) run \(quote(job.name)) 2>.errors")
+      if code != 0 {
+        problem = "\(job.at): did not run\n\(job.body)\n\(read_file(dir + "/.errors") ?? "")"
+      } else if said != (job.output ?? said) {
+        problem = "\(job.at): printed\n\(said)but the book says\n\(job.output ?? "")"
+      }
+    }
+    if problem == "" {
+      let (code, said) = shell(dir, "\(quote(plank)) fmt --check " + kept.keys().map(fn(f) => quote(f)).join(" "))
+      if code != 0 {
+        problem = "\(job.at): not laid out the way plank fmt would\n\(said)"
+      }
+    }
+  }
+  run("rm -r \(quote(dir))")
+  return problem
+}
+
+# Markdown to HTML
+# *text* between spaces, but not 2 * 3 * 4 and not the ** of bold
+fn slanted(s: str) -> str {
+  let cs = s.chars()
+  var out = ""
+  var i = 0
+  while i < len(cs) {
+    if cs[i] == "*" and (i == 0 or not (wordy(cs[i - 1]) or cs[i - 1] == "*")) and i + 2 < len(cs) and cs[i + 1].trim() != "" and cs[i + 1] != "*" {
+      var j = i + 2
+      while j < len(cs) and cs[j] != "*" {
+        j += 1
+      }
+      if j < len(cs) and (j + 1 == len(cs) or not (wordy(cs[j + 1]) or cs[j + 1] == "*")) {
+        out += "<em>" + cs[i + 1..j].join("") + "</em>"
+        i = j + 1
+        continue
+      }
+    }
+    out += cs[i]
+    i += 1
+  }
+  return out
+}
+
+fn inline(s: str) -> str {
+  var t = swap(escape(s), "`([^`]+)`", fn(m) => "<code>" + m[1] + "</code>")
+  t = swap(t, "\\*\\*([^*]+)\\*\\*", fn(m) => "<b>" + m[1] + "</b>")
+  if "*" in t {
+    t = slanted(t)
+  }
+  return swap(t, "\\[([^]]+)\\]\\(([^)]+)\\)", fn(m) => "<a href=\"\(m[2])\">\(m[1])</a>")
+}
+
+# k for a keyword, t for a type, n for a number, "" for any other word; `after` is what comes next
+fn class_of(word: str, after: str) -> str {
+  if word in "fn tool let var if else while for in return break continue true false and or not struct enum match nil import as try catch throw extern self".split(" ") {
+    return "k"
+  }
+  if word == "own" and after.matches("^( struct| [A-Z])") {
+    return "k"
+  }
+  if word in "unsafe requires ensures uses invariant decreases".split(" ") and after.starts_with(" {") {
+    return "k"
+  }
+  if word in ["int", "float", "bool", "str"] or word.matches("^[A-Z]") {
+    return "t"
+  }
+  return if word.matches("^[0-9]+(e[0-9]+)?$") { "n" } else { "" }
+}
+
+# Plank source to HTML: comments, strings (with their \( ) holes), keywords, types and numbers
+fn highlight(source: str) -> str {
+  let cs = source.chars()
+  var out = ""
+  var i = 0
+  while i < len(cs) {
+    var j = i + 1
+    var class = ""
+    if cs[i] == "#" {
+      while j < len(cs) and cs[j] != "\n" {
+        j += 1
+      }
+      class = "c"
+    } else if cs[i] == "\"" {
+      while j < len(cs) and cs[j] != "\"" {
+        j += if cs[j] == "\\" { 2 } else { 1 }
+      }
+      if j < len(cs) {
+        j += 1
+        class = "s"
+      } else {
+        j = i + 1
+      }
+    } else if wordy(cs[i]) {
+      while j < len(cs) and wordy(cs[j]) {
+        j += 1
+      }
+      class = class_of(cs[i..j].join(""), cs[j..j + 8].join(""))
+      if class == "n" and not ("e" in cs[i..j]) and j + 1 < len(cs) and cs[j] == "." {
+        var k = j + 1
+        while k < len(cs) and wordy(cs[k]) {
+          k += 1
+        }
+        if class_of(cs[j + 1..k].join(""), "") == "n" {
+          j = k
+        }
+      }
+    }
+    let text = escape(cs[i..j].join(""))
+    out += if class == "" { text } else { "<span class=\"\(class)\">\(text)</span>" }
+    i = j
+  }
+  return out
+}
+
+struct Figures {
+  chapter: str
+  count: int = 0
+}
+
+fn figure(caption: str, src: str, number: str) -> str {
+  let svg = read("book/" + src).trim()
+  let moves = if svg.matches("class=\"(step|only|gone|draw)[ \"]") { " moves" } else { "" }
+  return "<figure class=\"fig\(moves)\"><div class=\"fig-art\">\(svg)</div><figcaption><b>Figure \(number):</b> \(inline(caption))</figcaption></figure>"
+}
+
+fn table(rows: [str]) -> str {
+  let out: [str] = []
+  for r in rows {
+    if not r.trim().matches("^\\|[ :|-]+\\|$") {
+      let tag = if len(out) == 0 { "th" } else { "td" }
+      let cells = r.trim()[1..-1].split("|")
+      out.append("<tr>" + cells.map(fn(c) => "<\(tag)>\(inline(c.trim()))</\(tag)>").join("") + "</tr>")
+    }
+  }
+  return "<div class=\"table\"><table><thead>\(out[0])</thead><tbody>\(out[1..].join(""))</tbody></table></div>"
+}
+
+# A block between ``` lines. `kind` is the word after the first of them
+fn listing(kind: str, name: str, body: str) -> str {
+  if kind == "plank" {
+    let file = if name == "" { "" } else { " data-file=\"\(attribute(name))\"" }
+    return "<pre class=\"code\"\(file)><code>\(highlight(body))</code></pre>"
+  }
+  if kind == "session" {
+    let typed = body.split("\n").map(fn(l) => if l.starts_with("$ ") { "<b>\(escape(l))</b>" } else { escape(l) })
+    return "<pre class=\"shell session\"><code>\(typed.join("\n"))</code></pre>"
+  }
+  return "<pre class=\"\(if kind == "output" { "output\" aria-label=\"Output" } else { "shell" })\"><code>\(escape(body))</code></pre>"
+}
+
+struct Chapter {
+  title: str
+  number: str
+  html: str
+}
+
+let item = "^(- |[0-9]+\\. )"
+
+# One chapter to HTML. `label` stands in for the number ("Appendix A"); `bare` is how a ``` block with no word after it is
+# shown, so the examples in the docs get their colours like the book's
+fn render(lines: [str], id: str, label: str, bare: str, figures: Figures) -> Chapter {
+  let out: [str] = []
+  let para: [str] = []
+  var title = ""
+  var number = label
+  var i = 0
+  while i < len(lines) {
+    let line = lines[i]
+    let words = line.captures("^(#+) (.*)")
+    let picture = line.captures("^!\\[([^]]*)\\]\\(([^)]+)\\)$")
+    let entry = line.captures("^<!-- index: (.*) -->$")
+    let special = line.trim() == "" or line.matches("^(```|>|\\|)") or line.matches(item) or words != nil or picture != nil or entry != nil
+    if not special {
+      para.append(line.trim())
+      i += 1
+      continue
+    }
+    if len(para) > 0 {
+      out.append("<p>" + inline(para.join(" ")) + "</p>")
+      while len(para) > 0 {
+        para.pop()
+      }
+    }
+    if line.starts_with("```") {
+      let mark = line[..ticks(line)]  # four when there is a block of three inside
+      let said = line[len(mark)..].trim()
+      let head = if said == "" { bare } else { said }
+      let kind = head.split(" ")[0]
+      let start = i + 1
+      i = start
+      while not lines[i].starts_with(mark) {
+        i += 1
+      }
+      out.append(listing(kind, head[len(kind)..].trim(), lines[start..i].join("\n")))
+    } else if let m = words {
+      var text = m[2]
+      if len(m[1]) == 1 {
+        if label == "" {
+          if let n = text.captures("^([0-9]+)\\. (.*)") {
+            number = "Chapter " + n[1]
+            text = n[2]
+            figures.chapter = n[1]
+          }
+        }
+        title = text
+        out.append("<h1 id=\"\(id)\">\(inline(text))</h1>")
+      } else {
+        out.append("<h\(len(m[1])) id=\"\(id)-\(slug(text))\">\(inline(text))</h\(len(m[1]))>")
+      }
+    } else if let m = picture {
+      figures.count += 1
+      out.append(figure(m[1], m[2], "\(if figures.chapter == "" { id[-1].upper() } else { figures.chapter })-\(figures.count)"))
+    } else if let m = entry {
+      out.append("<a class=\"ix\" data-ix=\"\(attribute(m[1]))\"></a>")
+    } else if line.starts_with(">") {
+      let said: [str] = []
+      while i < len(lines) and lines[i].starts_with(">") {
+        said.append(if lines[i].starts_with("> ") { lines[i][2..] } else { lines[i][1..] })
+        i += 1
+      }
+      var kind = "Note"
+      if let m = said[0].captures("^\\*\\*([^*]+)\\*\\* *") {
+        kind = m[1]
+        said[0] = said[0][len(m[0])..]
+      }
+      let inner = render(said, id, "box", bare, figures)
+      out.append("<aside class=\"box \(slug(kind).split("-")[0])\"><p class=\"box-h\">\(inline(kind))</p>\(inner.html)</aside>")
+      continue
+    } else if line.starts_with("|") {
+      let rows: [str] = []
+      while i < len(lines) and lines[i].starts_with("|") {
+        rows.append(lines[i])
+        i += 1
+      }
+      out.append(table(rows))
+      continue
+    } else if line.matches(item) {
+      let tag = if line.starts_with("- ") { "ul" } else { "ol" }
+      var items = ""
+      while i < len(lines) and lines[i].matches(item) {
+        items += "<li>" + inline(lines[i][lines[i].find(" ") ?? 0..].trim()) + "</li>"
+        i += 1
+      }
+      out.append("<\(tag)>\(items)</\(tag)>")
+      continue
+    }
+    i += 1
+  }
+  if len(para) > 0 {
+    out.append("<p>" + inline(para.join(" ")) + "</p>")
+  }
+  return Chapter(title, number, out.join("\n"))
+}
+
+# A chapter opener in the No Starch way: a big number, the title, a halftone plate; then the text
+fn section(path: str, c: Chapter, n: int) -> str {
+  # details of the hero print (site/art/sawyers.webp), as zoom, x and y in percent
+  let art = [(230, 47, 22), (300, 22, 66), (250, 100, 62), (330, 60, 34), (280, 14, 96), (300, 78, 22), (320, 36, 88), (260, 92, 92), (340, 4, 72), (300, 60, 92)]
+  let (z, x, y) = art[n % len(art)]
+  let number = if c.number == "" { "" } else { "<p class=\"chap-no\"><span>\(c.number)</span><b>\(c.number.split(" ")[-1])</b></p>" }
+  return "<section class=\"chapter\" data-src=\"\(path)\">\n<header class=\"opener\"><div class=\"plate\" style=\"--z: \(z)%; --x: \(x)%; --y: \(y)%\" aria-hidden=\"true\"></div>\(number)</header>\n\(c.html)\n<a class=\"edit\" href=\"https://github.com/nulljosh/plank/edit/main/\(path)\">Edit this page</a>\n</section>"
+}
+
+# The index at the back
+struct Place {
+  anchor: str
+  chapter: str
+}
+
+fn is_letter(c: str) -> bool {
+  return c.matches("^[A-Za-z]$")
+}
+
+# How a name is sorted: without its punctuation first
+fn sort_key(name: str) -> str {
+  return name.lower().replace_all("[^a-z0-9 ]", "").trim() + "\n" + name.lower()
+}
+
+fn in_order(names: [str]) -> [str] {
+  return names.sorted(by: fn(a, b) => sort_key(a) < sort_key(b))
+}
+
+# Links to the places: on the web by chapter, in the PDF by page
+fn locators(places: [Place], pages: [str: int]?) -> str {
+  let out: [str] = []
+  let seen: [str] = []
+  for p in places {
+    var at = p.chapter
+    var label = " aria-label=\"\(if is_letter(p.chapter) { "appendix" } else { "chapter" }) \(p.chapter)\""
+    if let known = pages {
+      at = if p.anchor in known { str(known[p.anchor]) } else { "?" }
+      label = ""
+    }
+    if not (at in seen) {
+      seen.append(at)
+      out.append("<a href=\"#\(p.anchor)\"\(label)>\(at)</a>")
+    }
+  }
+  return out.join(", ")
+}
+
+# Gives every marker in the text an id, and returns the parts with those and then the index itself
+fn index(parts: [(str, str)], pages: [str: int]?) -> [str] {
+  let entries: [str: [str: [Place]]] = [:]
+  let see: [str: str] = [:]
+  let out: [str] = []
+  var count = 0
+  for part in parts {
+    let pieces = part.1.split("<a class=\"ix\" data-ix=\"")
+    var text = pieces[0]
+    for piece in pieces[1..] {
+      count += 1
+      let end = piece.find("\"></a>") ?? 0
+      for term in plain(piece[..end]).split(";") {
+        let sides = term.split("=>")
+        if len(sides) == 2 {
+          see[sides[0].trim()] = sides[1].trim()
+          continue
+        }
+        let names = term.trim().split(" > ")
+        let name = names[0].trim()
+        let sub = if len(names) > 1 { names[1].trim() } else { "" }
+        if not (name in entries) {
+          entries[name] = [:]
+        }
+        if not (sub in entries[name]) {
+          entries[name][sub] = []
+        }
+        entries[name][sub].append(Place("ix-\(count)", part.0))
+      }
+      text += "<a class=\"ix\" id=\"ix-\(count)\"></a>" + piece[end + 6..]
+    }
+    out.append(text)
+  }
+  for name, target in see {
+    if not (target in entries) or name in entries {
+      throw "index: \(name) points at \(target), which is not an entry of its own"
+    }
+  }
+  let groups: [str: str] = [:]
+  for name in in_order(entries.keys() + see.keys()) {
+    let first = sort_key(name)[0]
+    let letter = if is_letter(first) { first.upper() } else { "Symbols" }
+    var row = ""
+    if name in see {
+      row = "<li>\(inline(name)), <em>see</em> \(inline(see[name]))</li>"
+    } else {
+      let subs = entries[name]
+      let own = if "" in subs { " " + locators(subs[""], pages) } else { "" }
+      let nested = in_order(subs.keys().filter(fn(s) => s != "")).map(fn(s) => "<li>\(inline(s)) \(locators(subs[s], pages))</li>").join("")
+      row = "<li>\(inline(name))\(own)\(if nested == "" { "" } else { "<ul>\(nested)</ul>" })</li>"
+    }
+    groups[letter] = groups.get(letter, "") + row
+  }
+  let how = if pages == nil { "Numbers are chapters, and each one takes you to the spot." } else { "Numbers are pages." }
+  let list = groups.keys().map(fn(letter) => "<div class=\"ix-group\"><h2>\(letter)</h2><ul>\(groups[letter])</ul></div>").join("")
+  out.append("<section class=\"chapter index\">\n<h1 id=\"index\">Index</h1>\n<p class=\"ix-how\">\(how)</p>\n<div class=\"ix-list\">\n\(list)\n</div>\n</section>")
+  return out
+}
+
+# The whole page. `pages` says on which page of the PDF each anchor landed; without it this is the web page
+fn page(pages: [str: int]?) -> str {
+  let parts: [(str, str)] = []
+  let contents: [str] = []
+  let entry = fn(id: str, mark: str, title: str) {
+    var at = ""
+    if let known = pages {
+      at = "<span>\(if id in known { str(known[id]) } else { "" })</span>"
+    }
+    contents.append("<li><a href=\"#\(id)\"><small>\(mark)</small>\(title)\(at)</a></li>")
+  }
+  let all = chapters()
+  for n, path in all {
+    let id = slug(path[5..-3])
+    let c = render(read(path).split("\n"), id, "", "shell", Figures(""))
+    let mark = c.number.replace("Chapter ", "")
+    entry(id, mark, inline(c.title))
+    parts.append((if mark == "" { "P" } else { mark }, section(path, c, n)))
+  }
+  let lines = read("docs/SPEC.md").split("\n")
+  lines[0] = "# The language reference"
+  let c = render(lines, "appendix-a", "Appendix A", "plank", Figures(""))
+  entry("appendix-a", "A", inline(c.title))
+  parts.append(("A", section("docs/SPEC.md", c, len(all))))
+  entry("index", "", "Index")
+  let version = read("plank.py").captures("\nVERSION = \"([^\"]+)\"") ?? ["", "?"]
+  return read("book/page.html").replace("{{toc}}", contents.join("\n")).replace("{{chapters}}", index(parts, pages).join("\n")).replace("{{version}}", version[1])
+}
+
+# Prints the page to a PDF the way a reader's browser would, with the print styles in book.css
+fn pdf(root: str) {
+  let places = [env("CHROME") ?? "", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", run("command -v google-chrome").trim(), run("command -v chromium").trim()]
+  let chromes = places.filter(fn(c) => c != "" and exists(c))
+  if len(chromes) == 0 {
+    throw "no Chrome found for --pdf; set CHROME=/path/to/chrome"
+  }
+  let draft = "site/book/print.html"
+  # served over http, not file://: Chrome refuses CSS masks from file URLs
+  let port = random(20000, 60000)
+  let server = run("python3 -m http.server \(port) --bind 127.0.0.1 --directory site >/dev/null 2>&1 & echo $!").trim()
+  var pages: [str: int] = [:]
+  var problem = ""
+  for turn in 0..2 {  # the first finds the pages, the second prints their numbers
+    write_file(draft, page(pages))
+    var printed = false
+    for try_again in 0..3 {  # it quits now and then on a busy machine
+      if not printed {
+        # its own profile each time: a second Chrome on the same one quits, and that left the first pass, all question marks, as the book
+        let profile = run("mktemp -d").trim()
+        run("curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:\(port)/book/print.html")
+        run("\(quote(chromes[0])) --headless --disable-gpu --no-pdf-header-footer --virtual-time-budget=4000 --user-data-dir=\(quote(profile)) --print-to-pdf=\(quote(root + "/" + pdf_file)) http://127.0.0.1:\(port)/book/print.html >/dev/null 2>&1")
+        printed = status() == 0
+        run("rm -r \(quote(profile)) 2>/dev/null")
+      }
+    }
+    if not printed {
+      problem = "Chrome would not print the book"
+      break
+    }
+    if turn == 0 {
+      # where every linked anchor landed, read out of the PDF; pypdf comes from uv, which plank needs anyway
+      let ask = "import sys; from pypdf import PdfReader; r = PdfReader(sys.argv[1]); [print(r.get_destination_page_number(d) + 1, k.lstrip('/')) for k, d in r.named_destinations.items()]"
+      for line in run("uv run -q --no-project --with pypdf python -c \(quote(ask)) \(quote(pdf_file))").trim().split("\n") {
+        if let m = line.captures("^([0-9]+) (.+)$") {
+          pages[m[2]] = int(m[1])
+        }
+      }
+      if len(pages) == 0 {
+        problem = "the PDF names no places"
+        break
+      }
+    }
+  }
+  run("kill " + server)
+  remove_file(draft)
+  if problem != "" {
+    throw problem
+  }
+  print("wrote \(pdf_file), \(len(pages)) places numbered")
+}
+
+fn main() {
+  let root = cwd()
+  if "--check" in args() {
+    let jobs = programs()
+    var plank = env("PLANK") ?? "plank"
+    if "/" in plank and not plank.starts_with("/") {
+      plank = root + "/" + plank
+    }
+    let bad = parallel(jobs, fn(job) => wrong(job, root, plank)).filter(fn(problem) => problem != "")
+    for problem in bad {
+      print("FAIL", problem)
+    }
+    let stale = read_file(web_page) != page(nil)
+    if stale {
+      print("FAIL \(web_page) is stale, run plank run tools/gen-book.pk")
+    }
+    print("\(len(jobs)) programs in the book, \(len(bad)) wrong")
+    if stale or len(bad) > 0 {
+      exit(1)
+    }
+    return
+  }
+  mkdir("site/book")
+  write_file(web_page, page(nil))
+  print("wrote \(web_page), \(len(chapters())) chapters, 1 appendix, \(len(programs())) programs")
+  if "--pdf" in args() {
+    pdf(root)
+  }
+}

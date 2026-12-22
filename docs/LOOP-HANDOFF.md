@@ -13,7 +13,7 @@ Edit the C runtime, the built-in types, the help text, the `DOCS` table and the 
 
 ## Known gaps
 
-- `plank.py` reads and formats every `.pk`, so new syntax goes in its lexer, parser and `Fmt` as well as in `compiler/` (traits did), and `test.py` diffs the two. It compiles none of what came after 6, so `tests/native` runs on the native plank only, and `tools/gen-book.py --check` needs `PLANK` set to one.
+- `plank.py` reads and formats every `.pk`, so new syntax goes in its lexer, parser and `Fmt` as well as in `compiler/` (traits did), and `test.py` diffs the two. It compiles none of what came after 6, so `tests/native` runs on the native plank only, and `tools/gen-book.pk --check` needs `PLANK` set to one.
 - clang 14 and older do not read the IR.
 - The suite runs programs that keep scratch files in `/tmp`, so never run two copies of it at once on one machine.
 

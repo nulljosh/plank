@@ -1003,7 +1003,7 @@ if not ok:
     sys.exit(1)
 
 # every program in the book compiles, prints what the book says, and is formatted; the book page is current
-book = subprocess.run([sys.executable, "tools/gen-book.py", "--check"], capture_output=True, text=True, env={**os.environ, "PLANK": selfc})
+book = subprocess.run([selfc, "run", "tools/gen-book.pk", "--check"], capture_output=True, text=True, env={**os.environ, "PLANK": selfc})
 print(("ok   " if book.returncode == 0 else "FAIL ") + "the book: " + book.stdout.strip().splitlines()[-1])
 if book.returncode:
     print(book.stdout); sys.exit(1)
