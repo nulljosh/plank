@@ -2043,7 +2043,7 @@ spend: cannot read this line of the log: half a line</code></pre>
 </svg></div><figcaption><b>Figure 14-2:</b> Seconds to run each program; shorter is better. The compiled languages are timed as finished programs, without the time to compile them.</figcaption></figure>
 <p>On <code>fib</code>, Plank and C land in the same place, because LLVM makes nearly the same machine code of both. Swift does a little more checking, because it stops the program when a sum gets too big for an <code>int</code>, and Plank does not. Python and Ruby read the program as they run it and take more than thirty times as long.</p>
 <p>The dict test is kinder to them, since their dicts are written in C and most of the work happens there. C sits it out because it has no dict of its own.</p>
-<p>Small programs do not describe a language. Run <code>python3 bench/run.py</code> to get the numbers for your machine.</p>
+<p>Small programs do not describe a language. Run <code>plank run bench/run.pk</code> to get the numbers for your machine.</p>
 <h2 id="14-inside-where-to-go-next">Where to go next</h2>
 <p>What you have learned stays true. The language is finished since Plank 100, and every new version has to run the programs of every old one, back to 5.0, before it goes out.</p>
 <ul><li>Appendix A is the reference: every rule of the language on one page.</li><li><a href="https://github.com/nulljosh/plank/blob/main/docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a> is the map of the compiler, for when you want to change it.</li><li><code>apps/calc.pk</code> is a calculator with its own tokenizer and parser. It is the first two steps in miniature.</li></ul>

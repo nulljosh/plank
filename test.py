@@ -1008,11 +1008,7 @@ print(("ok   " if book.returncode == 0 else "FAIL ") + "the book: " + book.stdou
 if book.returncode:
     print(book.stdout); sys.exit(1)
 
-# the landing demo must match the compiler's real output
-timed = subprocess.run([sys.executable, "tools/gen-bench.py", "--check"], capture_output=True, text=True)
-print("ok   the benchmark page is current" if timed.returncode == 0 else "FAIL " + timed.stderr)
-if timed.returncode:
-    sys.exit(1)
-fresh = subprocess.run([sys.executable, "tools/gen-demo.py", "--check"], capture_output=True, text=True)
-print(("ok   " if fresh.returncode == 0 else "FAIL ") + "site/demo.js is current")
-sys.exit(1 if fresh.returncode else 0)
+# what the scripts written in Plank make: the landing's demo has to match the compiler's real output
+bad = [r for r in (subprocess.run([selfc, "run", f"tools/gen-{name}.pk", "--check"], capture_output=True, text=True) for name in ("bench", "charts", "demo")) if r.returncode]
+print("ok   the benchmark page, the book's charts and site/demo.js are current" if not bad else "FAIL " + "".join(r.stdout + r.stderr for r in bad))
+sys.exit(1 if bad else 0)

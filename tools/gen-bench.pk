@@ -1,0 +1,65 @@
+# The benchmark page, site/bench/index.html, from bench/results.json, which bench/run.pk measures.
+#
+#     plank run tools/gen-bench.pk             # from the top of the repo; --check fails if the page is stale
+let page_file = "site/bench/index.html"
+let source = "https://github.com/nulljosh/plank/blob/main/bench/"
+
+struct Test {
+  key: str
+  title: str
+  what: str
+}
+
+fn tests() -> [Test] {
+  return [
+    Test("fib", "Calling functions", "fib(35), which is 30 million calls and nothing else."),
+    Test("mandel", "Arithmetic", "490,000 points of the Mandelbrot set, up to 200 steps each."),
+    Test("count", "A dict of numbers", "Two million numbers counted into 50,000 keys. C has no dict, so it sits this one out."),
+    Test("words", "Text", "Build a text of 400,000 words, split it, put each in capitals and count it. Also without C."),
+    Test("sort", "Sorting", "300,000 people by age and then number, with a function that compares two."),
+  ]
+}
+
+fn ending(lang: str) -> str {
+  return ["C": "c", "Plank": "pk", "Swift": "swift", "Ruby": "rb", "Python": "py"][lang]
+}
+
+fn escape(text: str) -> str {
+  return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+# One test: a bar for each language, the fastest first, and the Plank program
+fn race(t: Test, times: Json) -> str {
+  let langs = times.keys().sorted(by: fn(a, b) => times.get(a).num() < times.get(b).num())
+  let most = times.get(langs[-1]).num()
+  var rows = ""
+  for lang in langs {
+    let s = times.get(lang).num()
+    rows += "<li\(if lang == "Plank" { " class=\"mine\"" } else { "" })><a href=\"\(source)\(t.key).\(ending(lang))\">\(lang)</a>"
+    rows += "<i style=\"--w: \(fixed(max(0.4, s / most * 100.0), 1))%\"></i><b>\(fixed(s, 2))<small> s</small></b></li>"
+  }
+  let program = escape((read_file("bench/\(t.key).pk") ?? "").trim())
+  return "<section class=\"race\"><h2>\(t.title)</h2><p>\(t.what)</p>\n<ol class=\"bars\">\(rows)</ol>\n<details><summary>The Plank program</summary><pre>\(program)</pre></details></section>"
+}
+
+fn page() -> str {
+  let r = json_parse(read_file("bench/results.json") ?? "")
+  let races = tests().map(fn(t) => race(t, r.get(t.key))).join("\n")
+  let said = r.get("versions")
+  let versions = said.keys().map(fn(lang) => "\(if lang == "C" { "clang" } else { lang }) \(said.get(lang).str().find_all("[0-9][0-9.]*")[0])")
+  return "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n<title>How fast is Plank? Five programs in five languages.</title>\n<meta name=\"description\" content=\"Plank timed against C, Swift, Ruby and Python on five small programs, with the source of every one.\">\n<meta name=\"theme-color\" content=\"#ffffff\" media=\"(prefers-color-scheme: light)\">\n<meta name=\"theme-color\" content=\"#0f1012\" media=\"(prefers-color-scheme: dark)\">\n<meta property=\"og:title\" content=\"How fast is Plank?\">\n<meta property=\"og:image\" content=\"https://plank.jaybulb.com/og.png\">\n<link rel=\"canonical\" href=\"https://plank.jaybulb.com/bench/\">\n<link rel=\"icon\" href=\"../icon.svg\">\n<link rel=\"stylesheet\" href=\"../tokens.css?v=7\">\n<link rel=\"stylesheet\" href=\"../landing.css?v=10\">\n<style>\nmain { max-width: 720px; margin: 0 auto; padding: 128px 20px 72px; }\nh1 { font: 600 clamp(34px, 6vw, 48px)/1.08 var(--display); letter-spacing: -.028em; text-align: center; text-wrap: balance; }\n.sub { text-wrap: balance; }\n.race { padding: 40px 0 8px; }\n.race h2 { font-size: 24px; line-height: 30px; text-align: left; }\n.race > p { margin-top: 4px; color: var(--sub); font-size: 15px; line-height: 22px; }\n.bars { list-style: none; margin: 16px 0 0; padding: 0; }\n.bars li { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 12px; min-height: 36px; position: relative; padding-right: 64px; }\n.bars a { color: var(--text); text-decoration: none; text-align: right; font-size: 15px; padding: 7px 0; }\n.bars a:hover { text-decoration: underline; }\n.bars i { display: block; height: 18px; width: var(--w); border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--sub) 42%, var(--bg)); }\n.bars b { position: absolute; right: 0; font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--sub); }\n.bars small { font-size: 13px; }\n.bars .mine a, .bars .mine b { font-weight: 700; color: var(--accent); }\n.bars .mine i { background: var(--accent); }\n.race details { margin-top: 8px; }\n.race summary { padding: 12px 0; color: var(--accent); font-size: 15px; font-weight: 600; cursor: pointer; }\n.race pre { padding: 14px 16px; border-radius: 8px; background: var(--card); font: 13px/20px var(--mono); letter-spacing: 0; overflow-x: auto; }\n.how { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--sub); font-size: 15px; line-height: 23px; }\n.how p + p { margin-top: 12px; }\n</style>\n</head>\n<body>\n<nav class=\"localnav\" aria-label=\"Plank\">\n  <div class=\"pill\">\n    <a class=\"brand\" href=\"../\" aria-label=\"Plank, home\"><i></i><span>Plank</span></a>\n    <a class=\"link\" href=\"../#programs\">Programs</a><a class=\"link\" href=\"../#language\">Language</a><a class=\"link\" href=\"../book/\">Book</a>\n    <a class=\"get\" href=\"../#install\">Install</a>\n  </div>\n</nav>\n<main>\n<h1>How fast is Plank?</h1>\n<p class=\"sub\">Five small programs, written the same way in up to five languages. Shorter is better.</p>\n\(races)\n<div class=\"how\">\n<p>Each time is the best of \(r.get("runs").int()) runs of the whole program, start to exit, on \(r.get("computer").str()). Plank, C and Swift are timed as finished programs, without the time to compile them.</p>\n<p>\(versions.join(", ")).</p>\n<p>Small programs do not describe a language, so do not trust a chart you cannot rerun: every program is in <a href=\"https://github.com/nulljosh/plank/tree/main/bench\">the bench folder</a>, and <code>plank run bench/run.pk</code> times them on your computer.</p>\n</div>\n</main>\n</body>\n</html>\n"
+}
+
+fn main() {
+  let new = page()
+  if "--check" in args() {
+    if read_file(page_file) != new {
+      print("\(page_file) is stale: run plank run tools/gen-bench.pk")
+      exit(1)
+    }
+    return
+  }
+  mkdir("site/bench")
+  write_file(page_file, new)
+  print("\(page_file) \(len(new)) letters")
+}

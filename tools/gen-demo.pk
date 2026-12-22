@@ -1,0 +1,46 @@
+# Writes site/demo.js from the real examples, source and output, and the files they import.
+# The landing page never shows anything the compiler did not produce.
+#
+#     plank run tools/gen-demo.pk             # from the top of the repo; --check fails if the file is stale
+let demo_file = "site/demo.js"
+
+fn read(path: str) -> str {
+  if let text = read_file(path) {
+    return text
+  }
+  throw "cannot read \(path)"
+}
+
+fn object(fields: [str: str]) -> Json {
+  let all: [str: Json] = [:]
+  for key, value in fields {
+    all[key] = Json.string(value)
+  }
+  return Json.object(all)
+}
+
+fn demo() -> str {
+  let examples = "hello fib fizzbuzz primes sqrt strings text lists structs dicts enums optionals closures textkit world errors contracts scripting generics containers collections tuples interop files equality modules sets dates results packages loops".split(" ")
+  let apps = "agent calc todo wordfreq ledger maze life".split(" ")
+  let version = read("plank.py").captures("\nVERSION = \"([0-9.]+)\"") ?? ["", "?"]
+  let imported = list_dir("examples/lib").filter(fn(name) => name.ends_with(".pk"))
+  return "window.PLANK_DEMO = " + Json.object([
+    "version": Json.string(version[1]),
+    "examples": Json.array(examples.map(fn(name) => object(["name": name, "src": read("examples/\(name).pk"), "out": read("examples/\(name).out")]))),
+    "apps": Json.array(apps.map(fn(name) => object(["name": name, "about": read("apps/\(name).pk").split("\n")[0].replace("# ", ""), "out": read("apps/\(name).out")]))),
+    "files": Json.array(imported.map(fn(name) => Json.array([Json.string("lib/" + name), Json.string(read("examples/lib/" + name))]))),
+  ]).text() + ";\n"
+}
+
+fn main() {
+  let new = demo()
+  if "--check" in args() {
+    if read_file(demo_file) != new {
+      print("\(demo_file) is stale: run plank run tools/gen-demo.pk")
+      exit(1)
+    }
+    return
+  }
+  write_file(demo_file, new)
+  print("\(demo_file) \(len(new)) letters")
+}

@@ -1,0 +1,87 @@
+# Time every program in bench/ and write the results to bench/results.json, which tools/gen-charts.pk draws.
+#
+#     plank run bench/run.pk            # from the top of the repo: best of 5, whole process, start to exit
+#
+# Compiled languages are timed as finished binaries, so compile time is not in the number. C has no dict of its own, so
+# it sits out the two that count things. A language that is not installed is skipped. PLANK=path times another plank.
+let runs = 5
+
+fn first_line(cmd: str) -> str {
+  return run(cmd + " 2>/dev/null").split("\n")[0].trim()
+}
+
+fn installed(tool: str) -> bool {
+  run("command -v " + quote(tool))
+  return status() == 0
+}
+
+# The command that runs this program, or nil when the tool or the file is missing
+fn build(name: str, ext: str, plank: str, dir: str) -> str? {
+  let src = "bench/\(name).\(ext)"
+  let exe = "\(dir)/\(name)-\(ext)"
+  let tool = ["pk": plank, "c": "cc", "swift": "swiftc", "rb": "ruby", "py": "python3"][ext]
+  if not exists(src) or not installed(tool) {
+    return nil
+  }
+  if ext in ["py", "rb"] {
+    return "\(tool) \(src)"
+  }
+  let how = ["pk": "build", "c": "-O2", "swift": "-O"][ext]
+  let said = run("\(quote(tool)) \(how) \(src) -o \(quote(exe)) 2>&1")
+  if status() != 0 {
+    throw "\(src) does not build:\n\(said)"
+  }
+  return quote(exe)
+}
+
+# The shortest of a few runs, in seconds, and what the program printed
+fn best(cmd: str) -> (float, str) {
+  var least = 0.0
+  var out = ""
+  for i in 0..runs {
+    let start = time()
+    out = run("exec " + cmd)
+    let took = time() - start
+    if status() != 0 {
+      throw "\(cmd) stopped with exit code \(status())"
+    }
+    least = if i == 0 { took } else { min(least, took) }
+  }
+  return (least, out)
+}
+
+fn main() {
+  let plank = env("PLANK") ?? "plank"
+  let dir = run("mktemp -d").trim()
+  let system = first_line("uname -s")
+  let chip = first_line(if system == "Darwin" { "sysctl -n machdep.cpu.brand_string" } else { "uname -p" })
+  let results: [str: Json] = [:]
+  results["machine"] = Json.string("\(system) \(first_line("uname -m"))")
+  results["computer"] = Json.string(env("COMPUTER") ?? "a computer with " + chip)
+  results["runs"] = Json.number(float(runs))
+  let versions: [str: Json] = [:]
+  for lang, tool in ["Plank": quote(plank), "Python": "python3", "Ruby": "ruby", "Swift": "swiftc", "C": "cc"] {
+    versions[lang] = Json.string(first_line(tool + " --version"))
+  }
+  results["versions"] = Json.object(versions)
+  let (shell, _) = best("true")  # what starting a program costs by itself
+  for name in ["fib", "mandel", "count", "words", "sort"] {
+    let times: [str: Json] = [:]
+    var answer: str? = nil
+    for lang, ext in ["C": "c", "Plank": "pk", "Swift": "swift", "Ruby": "rb", "Python": "py"] {
+      if let cmd = build(name, ext, plank, dir) {
+        let (took, out) = best(cmd)
+        if out != (answer ?? out) {
+          throw "\(name): the languages disagree: \(answer ?? "") and \(out)"
+        }
+        answer = out
+        times[lang] = Json.number(float(fixed(took, 3)))
+        print("\(name) \(lang): \(fixed(took, 3)) s, \(out.trim())")
+      }
+    }
+    results[name] = Json.object(times)
+  }
+  print("starting a program takes \(fixed(shell, 3)) s of each")
+  let lines = results.keys().map(fn(key) => "  \(json_quote(key)): \(results[key].text())")
+  write_file("bench/results.json", "{\n" + lines.join(",\n") + "\n}\n")
+}

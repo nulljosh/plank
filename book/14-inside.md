@@ -88,7 +88,7 @@ On `fib`, Plank and C land in the same place, because LLVM makes nearly the same
 
 The dict test is kinder to them, since their dicts are written in C and most of the work happens there. C sits it out because it has no dict of its own.
 
-Small programs do not describe a language. Run `python3 bench/run.py` to get the numbers for your machine.
+Small programs do not describe a language. Run `plank run bench/run.pk` to get the numbers for your machine.
 
 ## Where to go next
 

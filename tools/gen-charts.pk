@@ -1,0 +1,81 @@
+# Draws the book's two charts from real numbers: book/art/collatz.svg from the loop in chapter 3, book/art/bench.svg from
+# bench/results.json, which bench/run.pk measures. Then run tools/gen-book.py.
+#
+#     plank run tools/gen-charts.pk            # from the top of the repo; --check fails if either drawing is stale
+let sans = "font-family=\"-apple-system, Helvetica, Arial, sans-serif\""
+
+# 9232 as 9,232
+fn commas(n: int) -> str {
+  return if n < 1000 { str(n) } else { "\(commas(n / 1000)),\(fixed(float(n % 1000) / 1000.0, 3)[2..])" }
+}
+
+fn collatz(start: int) -> str {
+  let seen = [start]
+  while seen[-1] != 1 {
+    let n = seen[-1]
+    seen.append(if n % 2 == 0 { n / 2 } else { 3 * n + 1 })
+  }
+  let left = 52
+  let right = 664
+  let bottom = 214
+  let steps = len(seen) - 1
+  let x = fn(i: int) => fixed(float(left) + float(right - left) * float(i) / float(steps), 1)
+  let y = fn(v: int) => fixed(float(bottom) - 192.0 * float(v) / 10000.0, 1)
+  let below = fn(v: int) => fixed(float(y(v)) + 4.0, 1)
+  let peak = seen.reduce(0, fn(a, b) => max(a, b))
+  let at = seen.index_of(peak) ?? 0
+  let grid = [2500, 5000, 7500, 10000].map(fn(v) => "<path d=\"M\(left) \(y(v))H\(right)\"/>").join("")
+  let heights = [0, 5000, 10000].map(fn(v) => "<text x=\"\(left - 8)\" y=\"\(below(v))\" text-anchor=\"end\">\(commas(v))</text>").join("")
+  let counts = [0, 25, 50, 75, 100].map(fn(i) => "<text x=\"\(x(i))\" y=\"\(bottom + 18)\" text-anchor=\"middle\">\(i)</text>").join("")
+  let points: [str] = []
+  for i, v in seen {
+    points.append("\(x(i)),\(y(v))")
+  }
+  return "<svg viewBox=\"0 0 680 254\" role=\"img\" aria-label=\"The value of n at each of the \(steps) steps from \(start) to 1: it stays low, climbs to \(peak) at step \(at), then falls to 1\" \(sans) font-size=\"12\">\n  <g class=\"fig-grid\">\(grid)</g>\n  <path d=\"M\(left) \(bottom)H\(right)\" stroke=\"currentColor\" stroke-width=\"1.5\"/>\n  <polyline class=\"draw fig-line\" pathLength=\"1\" points=\"\(points.join(" "))\"/>\n  <circle class=\"step fig-dot\" style=\"--i: 4\" cx=\"\(x(at))\" cy=\"\(y(peak))\" r=\"4.5\"/>\n  <g class=\"step\" style=\"--i: 4\" fill=\"currentColor\"><text x=\"\(fixed(float(x(at)) - 12.0, 1))\" y=\"\(below(peak))\" text-anchor=\"end\" font-weight=\"700\">\(commas(peak)) at step \(at)</text></g>\n  <g fill=\"currentColor\" class=\"fig-sub\">\(heights)\(counts)<text x=\"\(fixed(float(left + right) / 2.0, 1))\" y=\"\(bottom + 36)\" text-anchor=\"middle\">steps</text><text x=\"\(left)\" y=\"12\">n</text></g>\n</svg>\n"
+}
+
+fn bench() -> str {
+  let r = json_parse(read_file("bench/results.json") ?? "")
+  let panels = ["fib": "fib(35): 30 million calls", "count": "counting 2 million numbers in a dict"]
+  let left = 70
+  var most = 0.0
+  for key, _ in panels {
+    for lang in r.get(key).keys() {
+      most = max(most, r.get(key).get(lang).num())
+    }
+  }
+  var top = 18
+  let out: [str] = []
+  let says: [str] = []
+  for key, title in panels {
+    let times = r.get(key)
+    out.append("<text x=\"0\" y=\"\(top)\" font-weight=\"700\" fill=\"currentColor\">\(title)</text>")
+    for i, lang in times.keys().sorted(by: fn(a, b) => times.get(a).num() < times.get(b).num()) {
+      let s = times.get(lang).num()
+      let y = top + 12 + i * 26
+      let w = max(3.0, float(fixed(530.0 * s / most, 1)))
+      let mine = lang == "Plank"
+      let bold = if mine { " font-weight=\"700\"" } else { "" }
+      out.append("<text x=\"\(left - 10)\" y=\"\(y + 14)\" text-anchor=\"end\" fill=\"currentColor\"\(bold)>\(lang)</text>" + "<path class=\"\(if mine { "fig-mine" } else { "fig-other" })\" d=\"M\(left) \(y)h\(fixed(w - 2.0, 1))q2 0 2 2v14q0 2 -2 2h-\(fixed(w - 2.0, 1))z\"/>" + "<text x=\"\(fixed(float(left) + w + 8.0, 1))\" y=\"\(y + 14)\" fill=\"currentColor\" class=\"fig-sub\">\(fixed(s, 2)) s</text>")
+    }
+    top += 12 + len(times.keys()) * 26 + 30
+    says.append("\(title): " + times.keys().map(fn(lang) => "\(lang) \(fixed(times.get(lang).num(), 2)) seconds").join(", "))
+  }
+  return "<svg viewBox=\"0 0 680 \(top - 22)\" role=\"img\" aria-label=\"\(says.join("; "))\" \(sans) font-size=\"13\">\n  \(out.join("\n  "))\n</svg>\n"
+}
+
+fn main() {
+  var stale = false
+  for path, svg in ["book/art/collatz.svg": collatz(27), "book/art/bench.svg": bench()] {
+    if not ("--check" in args()) {
+      write_file(path, svg)
+      print("wrote \(path)")
+    } else if read_file(path) != svg {
+      print("\(path) is stale: run plank run tools/gen-charts.pk")
+      stale = true
+    }
+  }
+  if stale {
+    exit(1)
+  }
+}
