@@ -1,4 +1,5 @@
 # tool fn: the compiler reads the signature, so the model's schema never drifts from the code.
+# Uses the mock model by default. `plank run examples/toolfn.pk --live` asks Anthropic too, with the key in ANTHROPIC_API_KEY.
 import "../lib/ai.pk" as ai
 
 # Adds two whole numbers
@@ -20,4 +21,8 @@ fn main() {
   let bot = ai.agent(ai.mock(), [add_tool(), greet_tool()])
   print(bot.run("use add {\"a\": 20, \"b\": 22}"))
   print(bot.run("use greet {\"name\": \"ada\", \"loud\": true}"))
+  if "--live" in args() {
+    let live = ai.agent(ai.model("claude-haiku-5-5"), [add_tool(), greet_tool()])
+    print(live.run("Use the add tool to add 20 and 22, then tell me the sum."))
+  }
 }
