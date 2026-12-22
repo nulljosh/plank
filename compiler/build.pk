@@ -2,12 +2,22 @@
 # every command needs: an error on stderr, and a file's text.
 import "codegen.pk"
 
+import "wasm.pk"
+
 extern fn system(cmd: str) -> int
 
 extern fn strlen(text: str) -> int
 
+extern fn write(file: int, text: str, size: int) -> int
+
+extern fn fopen(path: str, mode: str) -> int
+
+extern fn fputc(byte: int, file: int) -> int
+
+extern fn fclose(file: int) -> int
+
 fn warn(text: str) {
-  run("printf '%s\\n' \(quote(text)) >&2")
+  write(2, text + "\n", strlen(text) + 1)
 }
 
 fn fail(text: str) {
@@ -58,6 +68,19 @@ fn report(prog: Program) -> str {
     return said[..20].join("\n") + "\nand \(len(said) - 20) more"
   }
   return said.join("\n")
+}
+
+# a WebAssembly module, for a page that has the runtime (site/live). No clang in it
+fn build_wasm(path: str, src: str, out: str) {
+  let ir = emit(path, src)
+  let file = fopen(out, "wb")
+  if file == 0 {
+    throw "\(path):0: cannot write \(out)"
+  }
+  for byte in to_wasm(ir) {
+    fputc(byte, file)
+  }
+  fclose(file)
 }
 
 # clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do

@@ -22,6 +22,7 @@ fi
 # the plank people install, built the way Homebrew will build it
 pack=$(tools/pack.sh)
 try=$(mktemp -d)
+plank=$try/plank
 tar -xzf "$pack" -C "$try" --strip-components 1
 make -C "$try" >/dev/null
 if ! python3 test.py "$try/plank" >/tmp/plank-native-test.log; then
@@ -53,5 +54,6 @@ tools/formula.sh "$url" "$pack" >"$tap/Formula/plank-lang.rb"
 git -C "$tap" commit -qam "plank $v" && git -C "$tap" push -q
 
 python3 tools/gen-book.py --pdf >/dev/null
+PLANK="$plank" python3 tools/gen-live.py >/dev/null
 npx wrangler deploy 2>&1 | grep -E "Deployed|rror"
 echo "released $v"

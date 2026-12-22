@@ -1,0 +1,1086 @@
+# The IR codegen.pk writes, as a WebAssembly module, with no clang. It covers the LLVM that Plank writes and no more.
+#
+# The module joins the C runtime, built once for the web, and shares its memory, its table of functions and its stack.
+# A pointer is 32 bits in a local and takes 8 bytes in memory, so everything lies where the IR says it does. A `var`
+# whose address goes nowhere is a local. Blocks turn into wasm's own loops and ifs by their dominators (Ramsey, "Beyond
+# Relooper"); a function with a try is a loop around a switch instead, since a throw can land in the middle of it.
+import "lexer.pk"
+
+# a block of a function: its lines in words, and the blocks it can go on to
+struct Chunk {
+  name: str
+  lines: [[str]] = []
+  next: [int] = []
+}
+
+struct Func {
+  name: str
+  sig: str  # "il:d" takes an i32 and an i64 and gives an f64
+  params: [str]
+  spots: [Chunk] = []
+}
+
+# what a function's code is written with
+struct Body {
+  out: [int] = []
+  kinds: [str: str] = [:]  # each name's wasm type: i, l or d
+  slots: [str: int] = [:]  # and its local
+  locals: [str] = []
+  held: [str: int] = [:]  # an alloca that needs memory: where in the frame
+  loose: [str: str] = [:]  # an alloca that does not: the type it holds
+  frame: int = 0
+  at: [str: int] = [:]  # block names
+  order: [int] = []  # reverse postorder, and each block's place in it
+  place: [int] = []
+  above: [int] = []  # the immediate dominator
+  meets: [bool] = []  # more than one way in, not counting loops
+  loops: [bool] = []
+  around: [int] = []  # what encloses the code being written: a block's number to branch to, -1 for an if
+  spots: [Chunk] = []
+}
+
+struct Wasm {
+  types: [str: int] = [:]
+  funcs: [str: int] = [:]
+  sigs: [str: str] = [:]
+  names: [str: str] = [:]  # a quoted name, and the short one it goes by here
+  data: [int] = []
+  where: [str: int] = [:]  # a constant's place in data
+  inside: [str: int] = [:]  # a function's place in the table
+  tabled: [int] = []
+  fixes: [int: str] = [:]  # places in data that hold an address
+  codes: [str: int]
+  b: Body
+
+  # -- reading the IR
+
+  # the words of a line. Commas go, brackets stand alone, and a name in quotes becomes one plain word
+  fn words(line: str) -> [str] {
+    var text = line
+    if "\"" in line {
+      let parts = line.split("\"")
+      for i in 0..len(parts) {
+        if i % 2 == 1 {
+          if not (parts[i] in self.names) {
+            self.names[parts[i]] = "q\(len(self.names))"
+          }
+          parts[i] = self.names[parts[i]]
+        }
+      }
+      text = parts.join("")
+    }
+    if "ptrtoint (" in text {  # the address of a constant, as a number
+      text = text.replace("ptrtoint (ptr ", "").replace(" to i64)", "")
+    }
+    return text.replace("(", " ( ").replace(")", " ) ").replace(",", " ").split(" ").filter(fn(w) => w != "")
+  }
+
+  fn read(ir: str) -> [Func] {
+    let funcs: [Func] = []
+    let texts: [str: str] = [:]
+    var open = false
+    for line in ir.split("\n") {
+      if open {
+        if line == "}" {
+          open = false
+        } else if line.ends_with(":") and not line.starts_with(" ") {
+          funcs[-1].spots.append(Chunk(line[..-1]))
+        } else if line != "" {
+          if len(funcs[-1].spots) == 0 {
+            funcs[-1].spots.append(Chunk("entry"))
+          }
+          funcs[-1].spots[-1].lines.append(self.words(line))
+        }
+      } else if line.starts_with("define ") {
+        let w = self.words(line).filter(fn(x) => x != "internal")
+        let params = none()
+        var sig = ""
+        for i in 4..len(w) {
+          if w[i].starts_with("%") {
+            params.append(w[i])
+            sig += kind_of(w[i - 1])
+          }
+        }
+        sig += ":" + kind_of(w[1])
+        funcs.append(Func(w[2], sig, params))
+        self.sigs[w[2]] = sig
+        open = true
+      } else if line.starts_with("declare ") {
+        let w = self.words(line)
+        var sig = ""
+        for i in 4..seek(w, ")") {
+          sig += if w[i] == "..." { "i" } else { kind_of(w[i]) }
+        }
+        self.sigs[w[2]] = sig + ":" + kind_of(w[1])
+      } else if line.starts_with("@") {
+        if " c\"" in line {
+          texts[line.split(" ")[0]] = line.split(" c\"")[1][..-1]
+        } else {
+          self.table(self.words(line))
+        }
+      }
+    }
+    for name, text in texts {
+      self.where[name] = len(self.data)
+      self.text(text)
+    }
+    return funcs
+  }
+
+  # @x = private constant { ptr ptr ptr } { ptr @f ptr null ptr null }
+  fn table(w: [str]) {
+    self.where[w[0]] = len(self.data)
+    var i = seek(w, "}") + 2
+    while w[i] != "}" {
+      if w[i + 1] != "null" {
+        self.fixes[len(self.data)] = w[i + 1]
+      }
+      for z in 0..8 {
+        self.data.append(0)
+      }
+      i += 2
+    }
+  }
+
+  # the text of a c"..." constant, where \0A is a byte
+  fn text(data: str) {
+    for i, part in data.split("\\") {
+      var rest = part
+      if i > 0 {
+        self.data.append(self.codes["hex " + part[..2]])
+        rest = part[2..]
+      }
+      for c in rest.chars() {
+        self.data.append(self.codes[c])
+      }
+    }
+  }
+
+  # -- writing instructions
+  fn op(code: int) {
+    self.b.out.append(code)
+  }
+
+  fn with(code: int, n: int) {
+    self.b.out.append(code)
+    leb(self.b.out, n)
+  }
+
+  fn get(name: str) {
+    self.with(32, self.b.slots[name])
+  }
+
+  fn set(name: str) {
+    self.with(33, self.b.slots[name])
+  }
+
+  fn whole(n: int) {
+    self.b.out.append(65)
+    signed(self.b.out, n)
+  }
+
+  # a new local
+  fn local(name: str, kind: str) {
+    self.b.kinds[name] = kind
+    self.b.slots[name] = len(self.b.slots)
+    self.b.locals.append(kind)
+  }
+
+  fn push(ty: str, v: str) {
+    if v.starts_with("%") or v == "spare" {
+      if v in self.b.held {
+        self.get("frame")
+        self.whole(self.b.held[v])
+        self.op(106)
+      } else {
+        self.get(v)
+      }
+    } else if v.starts_with("@") {
+      if v in self.where {
+        self.with(35, 1)
+        self.whole(self.where[v])
+      } else {
+        self.with(35, 2)
+        self.whole(self.seat(v))
+      }
+      self.op(106)
+      if ty == "i64" {
+        self.op(173)
+      }
+    } else if ty == "double" {
+      self.op(68)
+      for x in float_bytes(float(v)) {
+        self.op(x)
+      }
+    } else if ty == "i64" {
+      self.op(66)
+      signed(self.b.out, int(v))
+    } else {
+      self.whole(if v == "true" { 1 } else if v in ["false", "null"] { 0 } else { int(v) })
+    }
+  }
+
+  # a function's place in the table, so it can be called through a pointer
+  fn seat(name: str) -> int {
+    if not (name in self.inside) {
+      self.inside[name] = len(self.tabled)
+      self.tabled.append(self.funcs[name])
+    }
+    return self.inside[name]
+  }
+
+  fn type_of(sig: str) -> int {
+    if not (sig in self.types) {
+      self.types[sig] = len(self.types)
+    }
+    return self.types[sig]
+  }
+
+  # memory at an address already pushed
+  fn load(ty: str) {
+    match ty {
+      "i64" { self.touch(41, 3) }
+      "double" { self.touch(43, 3) }
+      "ptr", "i32" { self.touch(40, 2) }
+      else { self.touch(45, 0) }
+    }
+  }
+
+  fn store(ty: str) {
+    match ty {
+      "ptr" {  # all 8 bytes, since some are read back as an int
+        self.op(173)
+        self.touch(55, 3)
+      }
+      "i64" { self.touch(55, 3) }
+      "double" { self.touch(57, 3) }
+      "i32" { self.touch(54, 2) }
+      else { self.touch(58, 0) }
+    }
+  }
+
+  fn touch(code: int, align: int, past: int = 0) {
+    self.op(code)
+    self.op(align)
+    self.op(past)
+  }
+
+  # -- a function
+  fn function(f: Func) -> [int] {
+    let b = Body(spots: f.spots)
+    self.b = b
+    for i, p in f.params {
+      b.kinds[p] = f.sig[i..i + 1]
+      b.slots[p] = i
+    }
+    let tries = self.plan(f)
+    self.order_blocks()
+    let framed = b.frame > 0 or tries
+    if framed {
+      self.local("frame", "i")
+      self.with(35, 0)
+      self.whole(b.frame)
+      self.op(107)
+      self.with(34, b.slots["frame"])
+      self.with(36, 0)
+    }
+    if tries {
+      self.with_trys()
+    } else {
+      self.tree(0)
+    }
+    self.op(0)
+    self.op(11)
+    let out: [int] = []
+    let runs: [int] = []  # how many of a kind in a row, and the kind
+    for kind in b.locals {
+      if len(runs) > 0 and runs[-1] == type_byte(kind) {
+        runs[-2] += 1
+      } else {
+        runs.append(1)
+        runs.append(type_byte(kind))
+      }
+    }
+    leb(out, len(runs) / 2)
+    for n in runs {
+      leb(out, n)
+    }
+    for x in b.out {
+      out.append(x)
+    }
+    return out
+  }
+
+  # a local for every name, and a place for every alloca. Gives back whether it has a try
+  fn plan(f: Func) -> bool {
+    let b = self.b
+    var tries = false
+    var spare = 0  # room for what printf is given
+    for spot in f.spots {
+      for w in spot.lines {
+        if len(w) > 3 and w[2] == "alloca" {
+          b.loose[w[0]] = w[3]
+        }
+      }
+    }
+    for i, spot in f.spots {
+      b.at["%" + spot.name] = i
+      for w in spot.lines {
+        let named = len(w) > 2 and w[1] == "="
+        let op = if named { w[2] } else { w[0] }
+        if op != "alloca" {
+          for j in 0..len(w) {
+            if w[j] in b.loose {
+              let fine = (op == "load" and j == 5 and w[3] == b.loose[w[j]]) or (op == "store" and j == 4 and w[1] == b.loose[w[j]])
+              if not fine {
+                b.loose.remove(w[j])
+                b.held[w[j]] = b.frame
+                b.frame += 8
+              }
+            }
+          }
+        }
+        if op == "call" {
+          if "@_setjmp" in w {
+            tries = true
+          } else if "..." in w {
+            spare = max(spare, 8 * len(w))
+          }
+        }
+        if named and op != "alloca" {
+          self.local(w[0], kind_of(match op {
+            "icmp", "fcmp", "getelementptr" { "ptr" }
+            "select" { w[5] }
+            "trunc", "zext", "sitofp", "fptosi", "ptrtoint", "inttoptr", "bitcast" { w[6] }
+            else { w[3] }
+          }))
+        }
+      }
+    }
+    for name, ty in b.loose {
+      self.local(name, kind_of(ty))
+    }
+    b.held["spare"] = b.frame
+    b.frame = (b.frame + spare + (if tries { 16 } else { 15 })) / 16 * 16  # one with a try has a frame to know it by
+    return tries
+  }
+
+  # runs first: constants that hold an address get it now that everything has one
+  fn start() -> [int] {
+    self.b = Body()
+    self.op(0)
+    for at, name in self.fixes {
+      self.with(35, 1)
+      self.whole(at)
+      self.op(106)
+      self.push("ptr", name)
+      self.store("ptr")
+    }
+    self.op(11)
+    return self.b.out
+  }
+
+  # -- the order of things
+  fn order_blocks() {
+    let b = self.b
+    let ways: [int] = []
+    for spot in b.spots {
+      let w = spot.lines[-1]
+      for j in 0..len(w) - 1 {
+        if w[j] == "label" and w[0] in ["br", "switch"] {
+          spot.next.append(b.at[w[j + 1]])
+        }
+      }
+      ways.append(0)
+      b.place.append(-1)
+      b.above.append(-1)
+      b.loops.append(false)
+      b.meets.append(false)
+    }
+    # depth first, by hand: a long function would be a deep recursion
+    let path = [0]
+    let step = [0]
+    b.place[0] = 0
+    let done: [int] = []
+    while len(path) > 0 {
+      let x = path[-1]
+      if step[-1] < len(b.spots[x].next) {
+        let to = b.spots[x].next[step[-1]]
+        step[-1] += 1
+        if b.place[to] < 0 {
+          b.place[to] = 0
+          path.append(to)
+          step.append(0)
+        }
+      } else {
+        done.append(x)
+        path.pop()
+        step.pop()
+      }
+    }
+    b.order = done.reversed()
+    for i, x in b.order {
+      b.place[x] = i
+    }
+    # immediate dominators (Cooper, Harvey and Kennedy)
+    let from = b.spots.map(fn(s) => none_int())
+    for x in b.order {
+      for to in b.spots[x].next {
+        from[to].append(x)
+        if b.place[to] <= b.place[x] {
+          b.loops[to] = true
+        } else {
+          ways[to] += 1
+        }
+      }
+    }
+    b.above[0] = 0
+    var changed = true
+    while changed {
+      changed = false
+      for x in b.order[1..] {
+        var best = -1
+        for p in from[x] {
+          if b.above[p] >= 0 {
+            best = if best < 0 { p } else { self.shared(best, p) }
+          }
+        }
+        if b.above[x] != best {
+          b.above[x] = best
+          changed = true
+        }
+      }
+    }
+    for x in b.order {
+      b.meets[x] = ways[x] > 1
+    }
+  }
+
+  fn shared(one: int, other: int) -> int {
+    let b = self.b
+    var x = one
+    var y = other
+    while x != y {
+      if b.place[x] > b.place[y] {
+        x = b.above[x]
+      } else {
+        y = b.above[y]
+      }
+    }
+    return x
+  }
+
+  # a block and everything it dominates. Those with several ways in come after it, each past the end of a wasm block
+  # that the ways in break out of
+  fn tree(x: int) {
+    let b = self.b
+    if b.loops[x] {
+      self.op(3)
+      self.op(64)
+      b.around.append(x)
+    }
+    let after = b.order.filter(fn(y) => y != x and b.above[y] == x and b.meets[y])
+    for y in after.reversed() {
+      self.op(2)
+      self.op(64)
+      b.around.append(y)
+    }
+    self.lines(x)
+    for y in after {
+      self.op(11)
+      b.around.pop()
+      self.tree(y)
+    }
+    if b.loops[x] {
+      self.op(11)
+      b.around.pop()
+    }
+  }
+
+  fn go(x: int, label: str) {
+    let b = self.b
+    let to = b.at[label]
+    self.meet(x, to)
+    if "switch" in b.slots {
+      self.whole(b.place[to])
+      self.set("switch")
+      self.with(12, self.depth(-2))
+    } else if b.place[to] <= b.place[x] or b.meets[to] {
+      self.with(12, self.depth(to))
+    } else {
+      self.tree(to)
+    }
+  }
+
+  fn depth(to: int) -> int {
+    let around = self.b.around
+    var n = 0
+    while around[-1 - n] != to {
+      n += 1
+    }
+    return n
+  }
+
+  # what each phi of the next block is, coming from this one: all read first, then all set
+  fn meet(x: int, to: int) {
+    let me = "%" + self.b.spots[x].name
+    let set = none()
+    for w in self.b.spots[to].lines {
+      if len(w) < 3 or w[2] != "phi" {
+        break
+      }
+      var i = 4
+      while w[i + 2] != me {
+        i += 4
+      }
+      self.push(w[3], w[i + 1])
+      set.append(w[0])
+    }
+    for name in set.reversed() {
+      self.set(name)
+    }
+  }
+
+  # a loop around a switch around the blocks. A throw lands in the catch, and what setjmp wrote says whether that try is
+  # this function's, by its frame, and which block goes on from there
+  fn with_trys() {
+    let b = self.b
+    self.local("switch", "i")
+    self.local("thrown", "i")
+    self.op(3)
+    self.op(64)
+    self.op(6)
+    self.op(64)
+    b.around = [-2, -1]
+    let all = b.order
+    for x in all {
+      self.op(2)
+      self.op(64)
+      b.around.append(-1)
+    }
+    self.get("switch")
+    self.with(14, len(all) - 1)
+    for i in 0..len(all) {
+      leb(b.out, i)
+    }
+    for x in all {
+      self.op(11)
+      b.around.pop()
+      self.lines(x)
+    }
+    self.op(7)
+    self.op(0)
+    self.op(26)
+    self.set("thrown")
+    self.get("thrown")
+    self.touch(40, 2, 4)
+    self.get("frame")
+    self.op(70)
+    self.op(4)
+    self.op(64)
+    self.get("frame")
+    self.with(36, 0)
+    self.get("thrown")
+    self.touch(40, 2, 0)
+    self.set("switch")
+    self.with(12, 2)
+    self.op(11)
+    self.with(9, 0)
+    self.op(11)
+    self.op(11)
+  }
+
+  # -- a block's lines
+  fn lines(x: int) {
+    for w in self.b.spots[x].lines {
+      match w[0] {
+        "br" {
+          if len(w) == 3 {
+            self.go(x, w[2])
+          } else {
+            self.push("i1", w[2])
+            self.fork(x, w[4])
+            self.op(5)
+            self.b.around.append(-1)
+            self.go(x, w[6])
+            self.b.around.pop()
+            self.op(11)
+          }
+        }
+        "switch" {
+          var i = 6
+          while w[i] != "]" {
+            self.push(w[1], w[2])
+            self.push(w[1], w[i + 1])
+            self.op(if w[1] == "i64" { 81 } else { 70 })
+            self.fork(x, w[i + 3])
+            self.op(11)
+            i += 4
+          }
+          self.go(x, w[4])
+        }
+        "ret" {
+          if len(w) > 2 {
+            self.push(w[1], w[2])
+          }
+          if "frame" in self.b.slots {
+            self.get("frame")
+            self.whole(self.b.frame)
+            self.op(106)
+            self.with(36, 0)
+          }
+          self.op(15)
+        }
+        "unreachable" { self.op(0) }
+        "store" {
+          if w[4] in self.b.loose {
+            self.push(w[1], w[2])
+            self.set(w[4])
+          } else {
+            self.push("ptr", w[4])
+            self.push(w[1], w[2])
+            self.store(w[1])
+          }
+        }
+        "call" {
+          self.call(x, w)
+          if w[1] != "void" {
+            self.op(26)
+          }
+        }
+        else {
+          if not (w[2] in ["alloca", "phi"]) {
+            self.value(x, w)
+            self.set(w[0])
+          }
+        }
+      }
+    }
+  }
+
+  fn fork(x: int, label: str) {
+    self.op(4)
+    self.op(64)
+    self.b.around.append(-1)
+    self.go(x, label)
+    self.b.around.pop()
+  }
+
+  # %x = something, left on wasm's stack
+  fn value(x: int, w: [str]) {
+    let op = w[2]
+    let ty = w[3]
+    match op {
+      "load" {
+        if w[5] in self.b.loose {
+          self.get(w[5])
+        } else {
+          self.push("ptr", w[5])
+          self.load(ty)
+        }
+      }
+      "call" { self.call(x, w[2..]) }
+      "getelementptr" {
+        let size = if ty in ["i1", "i8"] { 1 } else if ty == "i32" { 4 } else { 8 }
+        self.push("ptr", w[5])
+        if w[7].starts_with("%") {
+          self.push(w[6], w[7])
+          self.op(167)
+          if size > 1 {
+            self.whole(size)
+            self.op(108)
+          }
+        } else {
+          self.whole(int(w[7]) * size)
+        }
+        self.op(106)
+      }
+      "icmp" {
+        self.push(w[4], w[5])
+        self.push(w[4], w[6])
+        let code = 81 + place_of(ty, ["eq", "ne", "slt", "ult", "sgt", "ugt", "sle", "ule", "sge", "uge"])
+        self.op(if w[4] == "i64" { code } else { code - 11 })
+      }
+      "fcmp" {
+        self.push("double", w[5])
+        self.push("double", w[6])
+        if ty == "one" {
+          self.op(99)
+          self.push("double", w[5])
+          self.push("double", w[6])
+          self.op(100)
+          self.op(114)
+        } else {
+          self.op(97 + place_of(ty, ["oeq", "une", "olt", "ogt", "ole", "oge"]))
+        }
+      }
+      "select" {
+        self.push(w[5], w[6])
+        self.push(w[7], w[8])
+        self.push("i1", w[4])
+        self.op(27)
+      }
+      "fneg" {
+        self.push(ty, w[4])
+        self.op(154)
+      }
+      "add", "sub", "mul", "sdiv", "srem", "and", "or", "xor" {
+        self.push(ty, w[4])
+        self.push(ty, w[5])
+        let i = place_of(op, ["add", "sub", "mul", "sdiv", "", "srem", "", "and", "or", "xor"])
+        self.op(if ty == "i64" { 124 + i } else { 106 + i })
+      }
+      "fadd", "fsub", "fmul", "fdiv" {
+        self.push(ty, w[4])
+        self.push(ty, w[5])
+        self.op(160 + place_of(op, ["fadd", "fsub", "fmul", "fdiv"]))
+      }
+      "frem" {
+        self.push(ty, w[4])
+        self.push(ty, w[5])
+        self.with(16, self.funcs["@fmod"])
+      }
+      else { self.turn(op, ty, w[4], w[6]) }
+    }
+  }
+
+  # one type into another
+  fn turn(op: str, ty: str, v: str, to: str) {
+    self.push(ty, v)
+    match op {
+      "trunc" {
+        if ty == "i64" {
+          self.op(167)
+        }
+        if to != "i32" {
+          self.whole(if to == "i1" { 1 } else { 255 })
+          self.op(113)
+        }
+      }
+      "zext", "ptrtoint" {
+        if to == "i64" {
+          self.op(173)
+        }
+      }
+      "inttoptr" { self.op(167) }
+      "sitofp" { self.op(if ty == "i64" { 185 } else { 183 }) }
+      "fptosi" {  # out of range is the nearest int, not a trap
+        self.op(252)
+        self.op(6)
+      }
+      "bitcast" { self.op(if to == "i64" { 189 } else { 191 }) }
+      else { throw "wasm: \(op) is new, this is a Plank bug, please report it" }
+    }
+  }
+
+  # call i64 @f ( ptr %x ), through a pointer, or to printf with ( ptr ... ) in front
+  fn call(x: int, w: [str]) {
+    let open = w[2] == "("
+    let at = if open { seek(w, ")") + 1 } else { 2 }
+    let name = w[at]
+    if name == "@_setjmp" {
+      let b = self.b
+      self.push("ptr", w[at + 3])
+      self.whole(b.place[b.at[b.spots[x].lines[-1][6]]])
+      self.touch(54, 2)
+      self.push("ptr", w[at + 3])
+      self.get("frame")
+      self.touch(54, 2, 4)
+      self.whole(0)
+      return
+    }
+    let math = place_of(name, ["@fabs", "", "@ceil", "@floor", "", "", "@sqrt"])
+    var sig = ""
+    var i = at + 2
+    if open {
+      self.push(w[i], w[i + 1])
+      i += 2
+      var to = self.b.held["spare"]
+      while w[i] != ")" {
+        let wide = w[i] in ["i64", "double"]
+        to = if wide { (to + 7) / 8 * 8 } else { to }
+        self.get("frame")
+        self.whole(to)
+        self.op(106)
+        self.push(w[i], w[i + 1])
+        if w[i] == "ptr" {
+          self.touch(54, 2)
+        } else {
+          self.store(w[i])
+        }
+        to += if wide { 8 } else { 4 }
+        i += 2
+      }
+      self.push("ptr", "spare")
+    }
+    while w[i] != ")" {
+      self.push(w[i], w[i + 1])
+      sig += kind_of(w[i])
+      i += 2
+    }
+    if math >= 0 {
+      self.op(153 + math)
+    } else if name.starts_with("@") {
+      self.with(16, self.funcs[name])
+    } else {
+      self.push("ptr", name)
+      self.with(17, self.type_of(sig + ":" + kind_of(w[1])))
+      self.op(0)
+    }
+  }
+}
+
+# the runtime's own names for what the IR calls in C: with the types the IR gives them, and only what a page can do
+fn libc() -> [str: str] {
+  return [
+    "@strlen": "i:l",
+    "@strcmp": "ii:i",
+    "@strstr": "ii:i",
+    "@abs": "l:l",
+    "@fflush": "l:l",
+    "@isatty": "l:i",
+    "@toupper": "l:l",
+    "@write": "lil:l",
+    "@system": "i:l",
+    "@pow": "dd:d",
+    "@fmod": "dd:d",
+    "@fopen": "ii:l",
+    "@fputc": "ll:l",
+    "@fclose": "l:l",
+    "@printf": "ii:i",
+  ]
+}
+
+fn none_int() -> [int] {
+  return []
+}
+
+fn seek(w: [str], what: str) -> int {
+  var i = 0
+  while w[i] != what {
+    i += 1
+  }
+  return i
+}
+
+fn place_of(x: str, all: [str]) -> int {
+  for i, y in all {
+    if x == y {
+      return i
+    }
+  }
+  return -1
+}
+
+fn kind_of(ty: str) -> str {
+  match ty {
+    "void" { return "" }
+    "i64" { return "l" }
+    "double" { return "d" }
+    else { return "i" }
+  }
+}
+
+fn type_byte(kind: str) -> int {
+  return if kind == "i" { 127 } else if kind == "l" { 126 } else { 124 }
+}
+
+# a count, 7 bits to a byte (LEB128)
+fn leb(out: [int], n: int) {
+  var left = n
+  while left > 127 {
+    out.append(left % 128 + 128)
+    left /= 128
+  }
+  out.append(left)
+}
+
+fn signed(out: [int], n: int) {
+  var left = n
+  while left < -64 or left > 63 {
+    let low = (left % 128 + 128) % 128
+    out.append(low + 128)
+    left = (left - low) / 128
+  }
+  out.append((left + 128) % 128)
+}
+
+# a float as it lies in memory
+fn float_bytes(x: float) -> [int] {
+  let one = 4503599627370496  # 2 to the 52
+  var m = abs(x)
+  var power = 1023
+  if m == 0.0 {
+    power = 0
+  } else if m == m / 2.0 {  # too big to be a number
+    power = 2047
+    m = 1.0
+  } else {
+    while m >= 2.0 {
+      m /= 2.0
+      power += 1
+    }
+    while m < 1.0 and power > 1 {
+      m *= 2.0
+      power -= 1
+    }
+    if m < 1.0 {
+      power = 0
+    }
+  }
+  var bits = power * one + int((if power > 0 { m - 1.0 } else { m }) * float(one))
+  let out: [int] = []
+  for i in 0..8 {
+    out.append(bits % 256)
+    bits /= 256
+  }
+  if x < 0.0 {
+    out[7] += 128
+  }
+  return out
+}
+
+# the byte each letter is, and each pair of hex digits
+fn byte_codes() -> [str: int] {
+  let out: [str: int] = [:]
+  let digits = "0123456789ABCDEF".chars()
+  for i, a in digits {
+    for j, b in digits {
+      out["hex " + a + b] = i * 16 + j
+    }
+  }
+  for i, c in " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~".chars() {
+    out[c] = i + 32
+  }
+  return out
+}
+
+fn label(out: [int], text: str, codes: [str: int]) {
+  leb(out, len(text))
+  for c in text.chars() {
+    out.append(codes[c])
+  }
+}
+
+fn section(out: [int], id: int, body: [int]) {
+  out.append(id)
+  leb(out, len(body))
+  for x in body {
+    out.append(x)
+  }
+}
+
+# the bytes of the module
+fn to_wasm(ir: str) -> [int] {
+  let w = Wasm(codes: byte_codes(), b: Body())
+  let funcs = w.read(ir)
+  let known = libc()
+  let inline = ["@fabs", "@ceil", "@floor", "@sqrt", "@_setjmp"]
+  if " frem " in ir {
+    w.sigs["@fmod"] = "dd:d"
+  }
+  let own: [str: bool] = [:]
+  for f in funcs {
+    own[f.name] = true
+  }
+  w.type_of("ii:")  # the tag a throw carries
+  let imports: [int] = []
+  for name, sig in w.sigs {
+    if name in own or name in inline {
+      continue
+    }
+    if not name.starts_with("@pk_") and known.get(name, "") != sig {
+      throw "0: a browser has no \(name[1..])()"
+    }
+    w.funcs[name] = len(w.funcs)
+    label(imports, "plank", w.codes)
+    label(imports, if name.starts_with("@pk_") { name[1..] } else { "c_" + name[1..] }, w.codes)
+    imports.append(0)
+    leb(imports, w.type_of(sig))
+  }
+  let borrowed = len(w.funcs)
+  for f in funcs {
+    w.funcs[f.name] = len(w.funcs)
+  }
+  let bodies = funcs.map(fn(f) => w.function(f))
+  bodies.append(w.start())
+
+  let out = [0, 97, 115, 109, 1, 0, 0, 0]
+  let heads: [int] = []
+  for f in funcs {
+    leb(heads, w.type_of(f.sig))
+  }
+  leb(heads, w.type_of(":"))
+  let types: [int] = []
+  leb(types, len(w.types))
+  for sig in w.types {
+    types.append(96)
+    for part in sig.split(":") {
+      leb(types, len(part))
+      for kind in part.chars() {
+        types.append(type_byte(kind))
+      }
+    }
+  }
+  section(out, 1, types)
+  let joined: [int] = []
+  leb(joined, borrowed + 6)
+  for x in imports {
+    joined.append(x)
+  }
+  for i, name in ["memory", "table", "tag", "stack", "data", "seats"] {
+    label(joined, "plank", w.codes)
+    label(joined, name, w.codes)
+    for x in [[2, 0, 0], [1, 112, 0, 0], [4, 0, 0], [3, 127, 1], [3, 127, 0], [3, 127, 0]][i] {
+      joined.append(x)
+    }
+  }
+  section(out, 2, joined)
+  section(out, 3, counted(len(bodies), heads))
+  let exports: [int] = []
+  label(exports, "main", w.codes)
+  exports.append(0)
+  leb(exports, w.funcs["@main"])
+  section(out, 7, counted(1, exports))
+  let start: [int] = []
+  leb(start, borrowed + len(funcs))
+  section(out, 8, start)
+  if len(w.tabled) > 0 {
+    let seats = [0, 35, 2, 11]
+    leb(seats, len(w.tabled))
+    for i in w.tabled {
+      leb(seats, i)
+    }
+    section(out, 9, counted(1, seats))
+  }
+  let code: [int] = []
+  leb(code, len(bodies))
+  for b in bodies {
+    leb(code, len(b))
+    for x in b {
+      code.append(x)
+    }
+  }
+  section(out, 10, code)
+  let data = [0, 35, 1, 11]
+  leb(data, len(w.data))
+  for x in w.data {
+    data.append(x)
+  }
+  section(out, 11, counted(1, data))
+  # last, how much room it needs, for whoever loads it
+  let room: [int] = []
+  label(room, "room", w.codes)
+  label(room, "\(len(w.data)) \(len(w.tabled))", w.codes)
+  section(out, 0, room)
+  return out
+}
+
+fn counted(n: int, body: [int]) -> [int] {
+  let out: [int] = []
+  leb(out, n)
+  for x in body {
+    out.append(x)
+  }
+  return out
+}

@@ -82,6 +82,17 @@ A trait is gone by the time code is written: its methods have become ordinary me
 
 In the tree a `uses` is a clause like `requires`, with a list of names where the condition goes; `promises` gives the clauses without it.
 
+## Plank in a page
+
+`compiler/wasm.pk` turns the IR into a WebAssembly module, with no LLVM: the first piece of a backend of Plank's own. It reads only what `codegen.pk` writes, about 30 instructions, so a new one there needs a line here.
+
+- The module joins `site/live/runtime.wasm`, the C runtime with `tools/live.c`, and shares its memory, function table and stack pointer. A pointer is an i32 in a local and 8 bytes in memory, so `codegen.pk`'s offsets hold. In the runtime, a pointer the IR also reads is `_Alignas(8)`.
+- An `alloca` that is only loaded and stored is a local. The rest are in a frame on the runtime's stack.
+- `order_blocks` finds the dominators and `tree` writes nested blocks from them (Ramsey, "Beyond Relooper"). A function with a `try` is a loop around a switch: `longjmp` is a wasm exception, and `setjmp` writes the function's frame and the block to go on from into the `jmp_buf`, so a catch knows whether a throw is its own.
+- The collector cannot see wasm's locals, so in a page nothing is freed.
+
+`tools/gen-live.py` makes `runtime.wasm` with Zig's C compiler, when the runtime has changed, and `compiler.wasm` by having Plank compile itself. `site/live/worker.js` runs the two off the page's thread, for the landing and for every program in the book. `test.py` runs the examples, the tests and the error messages this way too, in Node, and they have to come out the same.
+
 ## Functions in English
 
 Nothing after the loader knows about them. `fill_in` in `compiler/loader.pk` looks at each file as it is read: a function whose body is only strings (`english_of`) gets the body of the function by that name in `main.written.pk`, if the comment over it there is the same English and the first line is the same. The lines keep the numbers of the written file, so a mistake in it is reported there. One with no Plank becomes a function that throws, plus an error, so the rest of the program is still checked.

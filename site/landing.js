@@ -32,40 +32,47 @@
     s.appendChild(document.createElement('em')).textContent = a.about.split(/[:,.]| (?:on|with) /)[0];
   });
 
-  var cur = 0, mode = 'run', timer = null, asked = false, tabs = $('tabs'), term = $('term');
+  // the demo: what each program printed when this page was made, until you press Run. Then the compiler itself comes
+  // down (live/), and what is in the box is compiled and run here
+  var cur = 0, timer = null, stop = null, tabs = $('tabs'), term = $('term'), box = $('code'), run = $('m-run');
+  function draw() { $('src').innerHTML = paint(box.value) + '\n'; follow(); }
+  function follow() { $('src').scrollTop = box.scrollTop; $('src').scrollLeft = box.scrollLeft; }
+  box.oninput = draw; box.onscroll = follow;
+  box.onkeydown = function (e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); live('build'); }
+  };
+  function halt() { clearTimeout(timer); if (stop) { stop(); stop = null; } run.textContent = 'Run'; }
   function show(i) {
-    cur = i; var ex = D.examples[i];
+    halt(); cur = i; var ex = D.examples[i];
     tabs.querySelectorAll('button').forEach(function (b, j) { b.setAttribute('aria-selected', j === i); });
-    $('src').innerHTML = paint(ex.src); $('src').scrollTop = 0;
-    if (mode === 'emit' && !window.PLANK_IR) {  // most of the demo's weight, so it comes when asked for
-      clearTimeout(timer); term.className = ''; term.textContent = '$ plank emit ' + ex.name + '.pk';
-      if (asked) return;
-      asked = true;
-      var more = document.body.appendChild(document.createElement('script')); more.src = 'demo-ir.js';
-      more.onload = function () { show(cur); };
-      more.onerror = function () { asked = false; more.remove(); if (mode === 'emit') term.textContent += '\ncould not load it, try again'; };
-      return;
-    }
-    var lines = (mode === 'emit' ? window.PLANK_IR[ex.name] : ex.out).replace(/\n$/, '').split('\n'), n = 0;
-    var cmd = '$ plank ' + (mode === 'emit' ? 'emit ' : '') + ex.name + '.pk';
-    clearTimeout(timer); term.className = 'cursor'; term.scrollTop = 0;
+    box.value = ex.src; box.scrollTop = 0; draw();
+    var lines = ex.out.replace(/\n$/, '').split('\n'), n = 0, cmd = '$ plank ' + ex.name + '.pk';
+    term.className = 'cursor'; term.scrollTop = 0;
     if (still) { term.textContent = cmd + '\n' + lines.join('\n') + '\n$ '; return; }
     term.textContent = cmd;
     (function tick() {
-      var step = mode === 'emit' ? 4 : 1;
-      term.textContent += '\n' + (n < lines.length ? lines.slice(n, n + step).join('\n') : '$ ');
-      if (n < lines.length) { n += step; timer = setTimeout(tick, mode === 'emit' ? 40 : 70); }
+      term.textContent += '\n' + (n < lines.length ? lines[n] : '$ ');
+      if (n++ < lines.length) timer = setTimeout(tick, 70);
     })();
+  }
+  function live(what) {
+    halt();
+    var name = D.examples[cur].name + '.pk', files = D.files.concat([[name, box.value]]);
+    term.className = ''; term.scrollTop = 0; term.textContent = '$ plank ' + (what === 'emit' ? 'emit ' : '') + name + '\n';
+    run.textContent = 'Stop';
+    stop = window.plankLive(files, name, what, function (text, code) {
+      term.append(text);
+      if (code === undefined) return;
+      stop = null; run.textContent = 'Run'; term.className = 'cursor';
+      term.append((/\n$/.test(term.textContent) ? '' : '\n') + '$ ');
+    });
   }
   D.examples.forEach(function (ex, i) {
     var b = tabs.appendChild(document.createElement('button')); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = ex.name;
     b.onclick = function () { show(i); };
   });
-  $('m-run').onclick = $('m-emit').onclick = function () {
-    mode = this.id === 'm-emit' ? 'emit' : 'run';
-    $('m-run').setAttribute('aria-pressed', mode === 'run'); $('m-emit').setAttribute('aria-pressed', mode === 'emit');
-    show(cur);
-  };
+  run.onclick = function () { if (stop) halt(); else live('build'); };
+  $('m-emit').onclick = function () { live('emit'); };
   show(Math.max(0, D.examples.findIndex(function (e) { return e.name === 'enums'; })));
 
   $('copy').onclick = function () {

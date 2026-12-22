@@ -437,6 +437,24 @@ print(strlen("héllo"), getpid() > 0)   # 6 true
 
 A name the linker cannot find is an error that says so.
 
+## In a page
+
+`plank build game.pk -o game.wasm` writes WebAssembly, for a browser or for Node. It needs no clang: a name that ends in `.wasm` is all it takes. The program runs over the C runtime, which is on the site next to the few lines of JavaScript that start the two:
+
+```
+import { run } from "https://plank.jaybulb.com/live/plank.js"
+
+const get = async at => new Uint8Array(await (await fetch(at)).arrayBuffer())
+const text = new TextDecoder()
+await run(await get("https://plank.jaybulb.com/live/runtime.wasm"), await get("game.wasm"), {
+  out: (fd, bytes) => console.log(text.decode(bytes)),
+})
+```
+
+`run` gives back the exit code. It also takes `args`, `stdin` as bytes, and `files`, a `Map` of path to bytes that the program reads and writes. Start it in a worker if the program may run long, so the page stays awake.
+
+Everything works as it does in a binary except what a page does not have. `run` and `http` give an error text and the status 127, `spawn` and `parallel` stop with an error, and the only `extern fn`s are the few in libc that Plank itself uses. Nothing is freed until the program ends, and it can take 1 GB.
+
 ## Catching errors
 
 Anything that would stop the program at run time can be caught: an index out of range, a missing dict key, `int("x")`, `nil!`, `pop()` on an empty list, and your own `throw`.

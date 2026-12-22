@@ -268,7 +268,11 @@ fn main() {
       print(emit(path, source(path)))
     } else if cmd == "build" {
       let exe = out ?? without_ending(path)
-      build(path, source(path), exe, static)
+      if exe.ends_with(".wasm") {
+        build_wasm(path, source(path), exe)
+      } else {
+        build(path, source(path), exe, static)
+      }
       print(exe)
     } else {
       run_program(path, out, static, passed)

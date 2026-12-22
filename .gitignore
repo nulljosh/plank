@@ -8,3 +8,5 @@ site/book/print.html
 site/book/plank-book.pdf
 .dist/
 .wrangler/
+site/live/compiler.wasm
+site/live/ai.pk
