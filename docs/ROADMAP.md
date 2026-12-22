@@ -22,7 +22,7 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 
 ## Needs Joshua
 
-- [ ] API credit, then run `examples/toolfn.pk` and `plank write` on a real key (#18) `[haiku]`
+- [ ] API credit, then run `plank run examples/toolfn.pk --live` and `plank write` on a real key (#18) `[haiku]`
 - [ ] A VS Code Marketplace account, to publish the extension `[haiku]`
 
 ## The road to 100
