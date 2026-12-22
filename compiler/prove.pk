@@ -419,7 +419,13 @@ struct Prover {
         if let i = self.find(k[0].text) {
           return self.scopes[i][k[0].text]
         }
-        throw "it uses \(k[0].text) as a value on \(self.at(e.line))"
+        return self.constant(swap_names(k[0].text, self.binds), e.line)
+      }
+      "Field" {
+        if k[0].kind == "Name" and self.find(k[0].kids[0].text) == nil {
+          return self.constant(k[0].kids[0].text + "." + k[1].text, e.line)
+        }
+        throw "it uses a field on \(self.at(e.line))"
       }
       "Unary" {
         let v = self.expr(k[1])
@@ -652,6 +658,23 @@ struct Prover {
       got[p.kids[0].text] = Term(got[p.kids[0].text].v, p.kids[1].text)
     }
     return got
+  }
+
+  # a let at the top of a file, worked out where its name stands
+  fn constant(key: str, line: int) -> Term {
+    if not (key in self.fns) or self.fns[key].a.kind != "Let" {
+      throw "it uses \(key) as a value on \(self.at(line))"
+    }
+    let scopes = self.scopes
+    let binds = self.binds
+    let alone: [str: Term] = [:]
+    self.scopes = [alone]
+    self.binds = self.fns[key].binds
+    let k = self.fns[key].a.kids
+    let v = self.expr(k[2])
+    self.scopes = scopes
+    self.binds = binds
+    return if k[1].kind == "s" { Term(v.v, k[1].text) } else { v }
   }
 
   fn call_fn(key: str, args: [Ast], labels: [Ast], line: int) -> Term {
@@ -1049,7 +1072,9 @@ fn prove_file(path: str, out: [str]) -> int {
   for it in prog.items {
     let here = it.a.line < stride()
     let k = it.a.kids
-    if it.a.kind == "Fn" {
+    if it.a.kind == "Let" {
+      fns[it.key] = it
+    } else if it.a.kind == "Fn" {
       fns[it.key] = it
       if here and len(vows(it.a)) > 0 {
         mine.append(it.key)
@@ -1121,7 +1146,7 @@ fn prove_named(path: str, name: str) -> Verdict {
   }
   let fns: [str: Item] = [:]
   for it in prog.items {
-    if it.a.kind == "Fn" {
+    if it.a.kind in ["Fn", "Let"] {
       fns[it.key] = it
     }
   }

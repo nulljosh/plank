@@ -68,7 +68,7 @@ Functions and structs can be declared in any order. A function with a return typ
 | `(A, B)` | a tuple, two or more values of any types | `(1, "one")`, `("ada", 36, true)` |
 | `str` | C string, UTF-8 | `"hello\n"`, `"世界"`, `"n is \(n)"` |
 
-String escapes are `\n`, `\t`, `\"`, `\\` and `\0`. Anything else after a backslash is an error, except `\(`, which starts an interpolation: `"\(name) has \(len(name)) letters"` drops the value of any expression into the string. Ints, floats and bools turn into text the same way `print` shows them. The expression inside can hold its own strings. A float literal needs digits on both sides of the dot.
+String escapes are `\n`, `\t`, `\r`, `\"`, `\\` and `\0`. Anything else after a backslash is an error, except `\(`, which starts an interpolation: `"\(name) has \(len(name)) letters"` drops the value of any expression into the string. Ints, floats and bools turn into text the same way `print` shows them. The expression inside can hold its own strings. A float literal needs digits on both sides of the dot.
 
 `0xF0` is an int in hex, up to sixteen digits. Sixteen are all 64 bits, so `0xFFFFFFFFFFFFFFFF` is -1.
 
@@ -89,6 +89,15 @@ count = count + 1
 `x += 1` is `x = x + 1`. The same goes for `-=`, `*=`, `/=` and `%=`, and `+=` joins strings. In `xs[i] = f()` the right side runs first, so `f` can change `xs`. Ints are 64 bits and wrap around when a result does not fit.
 
 Blocks open a scope. A name cannot be declared twice in the same scope, but an inner block can shadow an outer one.
+
+A `let` at the top of a file is a constant, for every function in it, and for whoever imports it:
+
+```
+let word_cap = 350
+let long: int = word_cap * 2        # made of others is fine, in any order
+```
+
+It is a number, a bool or a str, made from literals, operators and other constants. Its value is worked out where the name is used, so nothing runs before `main` and tasks have nothing to share. For anything else, write a function. There is no `var` at the top of a file.
 
 ## Tuples
 
@@ -150,7 +159,7 @@ for x in xs {
 }
 ```
 
-Lists are shared, like Python's: pass one to a function and the function sees and changes the same list. `let` stops the name from pointing at a new list, not the list from changing. An index past either end stops the program with the line number. `print` and `str` show lists the way you would type them, strings in quotes. Lines can break freely inside `[ ]`. `xs[1..3]` is a new list of items 1 and 2; either end can be left off, negative ends count from the back, and ends past the list are clamped, so a slice never stops the program.
+Lists are shared, like Python's: pass one to a function and the function sees and changes the same list. `let` stops the name from pointing at a new list, not the list from changing. An index past either end stops the program with the line number. `print` and `str` show lists the way you would type them, strings in quotes. Lines can break freely inside `[ ]`. `xs[1..3]` is a new list of items 1 and 2; either end can be left off, negative ends count from the back, and ends past the list are clamped, so a slice never stops the program. `xs + ys` is a new list with the items of both, and `xs += ys` puts that in `xs`.
 
 ## Dicts
 
@@ -399,7 +408,9 @@ Conditions must be `bool`. The `for` variable is an `int` and is a `let` inside 
 | Call | Does |
 |---|---|
 | `print(a, b, ...)` | Prints its arguments separated by spaces, then a newline. `print()` is a blank line. |
+| `warn(a, b, ...)` | `print`, but to the error stream, so it stays out of a pipe or a file. |
 | `str(x)`, `int(x)`, `float(x)` | Convert, see Types. |
+| `char(n)`, `code(s)` | A character by its Unicode number, and the number of the first character: `char(0x2014)`, `code("A")` is 65. |
 | `len(x)` | Items in a list, or characters in a string, so `len("世界")` is 2. |
 | `input(prompt)` | Prints the optional prompt, reads one line, drops the newline. Empty at end of input. |
 | `min(a, b)`, `max(a, b)`, `abs(x)` | Two ints or two floats in, the same type out. |

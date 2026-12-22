@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "40.0.0"
+VERSION = "50.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -68,7 +68,7 @@ class Tok:
     line: int
 
 
-ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "0": "\0"}
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "0": "\0"}
 
 
 def close_paren(src, i, line):
@@ -344,6 +344,13 @@ class Parser:
                     alias = self.expect("name").val
                     self.aliases.add(alias)
                 items.append(Import(line, path, alias))
+            elif self.at("let"):
+                x = self.stmt()
+                if not isinstance(x, Let):
+                    raise PlankError(x.line, "a let at the top of a file names one value")
+                items.append(x)
+            elif self.at("var"):
+                raise PlankError(self.tok.line, "a var at the top of a file could change under anybody; make it a let, or keep it in a function")
             elif self.at("extern"):
                 self.next()
                 f = self.fn(extern=True)
@@ -1089,7 +1096,7 @@ def span_end(node):
 
 
 def quote(text):
-    out = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t").replace("\0", "\\0")
+    out = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r").replace("\0", "\\0")
     return '"' + out + '"'
 
 
@@ -1107,9 +1114,11 @@ class Fmt:
         self.lines = []
 
     def program(self, items):
-        prev = 0
+        prev, was = 0, None
         for it in items:
-            if prev:
+            joined = isinstance(was, Let) and isinstance(it, Let) and it.line - prev == 1  # constants can stand in a block
+            was = it
+            if prev and not joined:
                 self.lines.append("")
             prev = self.leading(it.line, 0, prev, gap=False)
             self.item(it, 0)
@@ -1144,6 +1153,8 @@ class Fmt:
             return self.emit(indent, f'import {quote(it.path)}' + (f" as {it.alias}" if it.alias else ""), it.line)
         if isinstance(it, Fn):
             return self.fn(it, indent)
+        if isinstance(it, Let):
+            return self.stmt(it, indent)
         head = f"{('own ' if it.own else '') + 'struct' if isinstance(it, Struct) else 'enum'} {it.name}{self.tparams(it.tparams)} {{"
         loose = isinstance(it, (Trait, Impl))  # their first method sits under the name, and signatures stay together
         if loose:
@@ -2168,31 +2179,74 @@ PkList *pk_list_slice(PkList *l, long long size, long long a, long long b) {
     my.hold--; return r;
 }
 
+PkList *pk_list_join(PkList *a, PkList *b, long long size) {
+    my.hold++;
+    PkList *r = pk_list_new(a->len + b->len, size);
+    memcpy(r->data, a->data, a->len * size);
+    memcpy(r->data + a->len * size, b->data, b->len * size);
+    r->len = a->len + b->len;
+    my.hold--; return r;
+}
+
+/* a line on the error stream, after whatever print has said so far */
+void pk_warn(const char *text) {
+    fflush(stdout);
+    fprintf(stderr, "%s\n", text);
+}
+
+/* a character by its Unicode number, and the number of a character */
+char *pk_char(long long n, const char *file, long long line) {
+    if (n < 1 || n > 0x10FFFF || (n >= 0xD800 && n < 0xE000)) {
+        PK_OWN char msg[80];
+        snprintf(msg, sizeof msg, "there is no character number %lld", n);
+        pk_panic(file, line, msg);
+    }
+    unsigned c = (unsigned)n;
+    char b[4];
+    int k = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    for (int i = k - 1; i > 0; i--) { b[i] = (char)(0x80 | (c & 63)); c >>= 6; }
+    b[0] = (char)(k == 1 ? c : k == 2 ? 0xC0 | c : k == 3 ? 0xE0 | c : 0xF0 | c);
+    return pk_strndup(b, k);
+}
+
+long long pk_code(const char *s) {
+    const unsigned char *u = (const unsigned char *)s;
+    int more = u[0] < 0x80 ? 0 : u[0] < 0xE0 ? 1 : u[0] < 0xF0 ? 2 : 3;
+    long long n = more == 0 ? u[0] : u[0] & (0x3F >> more);
+    for (int i = 1; i <= more && (u[i] & 0xC0) == 0x80; i++) n = n << 6 | (u[i] & 63);
+    return n;
+}
+
 void pk_sleep(double seconds) {
     if (seconds <= 0) return;
     struct timespec t = { (time_t)seconds, (long)((seconds - (time_t)seconds) * 1e9) };
     nanosleep(&t, 0);
 }
 
-/* ---- regular expressions: POSIX extended, from the C library. One compiled pattern is cached. */
+/* ---- regular expressions: POSIX extended, from the C library. The last few compiled patterns are kept, because a program uses the
+   same ones over and over. */
 static regex_t *pk_re(const char *pat, const char *file, long long line) {
-    PK_OWN regex_t re;
-    PK_OWN char last[512];
-    PK_OWN int have;
-    if (pat && have && !strcmp(last, pat)) return &re;
-    if (have) { regfree(&re); have = 0; }
-    if (!pat) return 0;  /* a task is ending */
-    int err = regcomp(&re, pat, REG_EXTENDED);
+    PK_OWN struct { regex_t re; char text[256]; int have; } kept[16];
+    PK_OWN int next;
+    if (!pat) {  /* a task is ending */
+        for (int i = 0; i < 16; i++) if (kept[i].have) { regfree(&kept[i].re); kept[i].have = 0; }
+        return 0;
+    }
+    for (int i = 0; i < 16; i++) if (kept[i].have == 1 && !strcmp(kept[i].text, pat)) return &kept[i].re;
+    int at = next;
+    next = (next + 1) % 16;
+    if (kept[at].have) { regfree(&kept[at].re); kept[at].have = 0; }
+    int err = regcomp(&kept[at].re, pat, REG_EXTENDED);
     if (err) {
         PK_OWN char msg[256];
         char why[160];
-        regerror(err, &re, why, sizeof why);
+        regerror(err, &kept[at].re, why, sizeof why);
         snprintf(msg, sizeof msg, "bad pattern \"%.60s\": %s", pat, why);
         pk_panic(file, line, msg);
     }
-    snprintf(last, sizeof last, "%s", pat);
-    have = strlen(pat) < sizeof last;
-    return &re;
+    snprintf(kept[at].text, sizeof kept[at].text, "%s", pat);
+    kept[at].have = strlen(pat) < sizeof kept[at].text ? 1 : 2;  /* 2: too long to know again, but still to be freed */
+    return &kept[at].re;
 }
 
 long long pk_matches(const char *s, const char *pat, const char *file, long long line) {
@@ -3541,6 +3595,8 @@ enum Json {
         if self.uses_result:
             items = Parser(lex(self.RESULT_SRC, 902 * STRIDE + 1)).program() + items
         for x in items:  # from 6 on, new features are in compiler/ only
+            if isinstance(x, Let):
+                raise PlankError(x.line, "a let at the top of a file is compiled by the plank written in Plank; plank.py only builds that one")
             if isinstance(x, (Trait, Impl)) or any(":" in t for f in [x] + getattr(x, "methods", []) for t in getattr(f, "tparams", None) or []):
                 raise PlankError(x.line, "traits are compiled by the plank written in Plank; plank.py only builds that one")
             for f in [x] + (getattr(x, "methods", None) or []):
@@ -6166,6 +6222,9 @@ DOCS = {
     "http": ("http(method, url, body = \"\", headers: [str] = []) -> str", "Sends the request through curl and returns the body; status() has the code."),
     "url_encode": ("url_encode(s) -> str", "a b/c as a%20b%2Fc, for building URLs."),
     "json_parse": ("json_parse(text) -> Json", "Text to a Json value, or a throw naming what was wrong."),
+    "warn": ("warn(a, b, ...)", "print, but to the error stream, so it stays out of a pipe or a file."),
+    "char": ("char(n: int) -> str", "A character by its Unicode number: char(0x2014) is a long dash."),
+    "code": ("code(s: str) -> int", "The Unicode number of the first character, 0 for an empty string."),
     "json_quote": ("json_quote(s) -> str", "A string as a JSON string literal."),
     "time": ("time() -> float", "Seconds since 1970, with fractions."),
     "clock": ("clock(fmt = \"%Y-%m-%d %H:%M:%S\", at = now) -> str", "The local time as text in a strftime layout, now or at another moment."),
@@ -6380,7 +6439,7 @@ def check_files(paths):
 
 def show_text(s):
     """A string as one quoted line, so a token dump never spans lines."""
-    return '"' + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace('"', '\\"').replace("\0", "\\0") + '"'
+    return '"' + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r").replace('"', '\\"').replace("\0", "\\0") + '"'
 
 
 def show_tokens(paths):

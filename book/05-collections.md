@@ -43,7 +43,7 @@ fn main() {
 ["ada"]
 ```
 
-Lists are shared. Hand one to a function and the function sees and changes the same list, not a copy. `let` stops the name from pointing at a different list; it does not freeze the list. Figure 5-1 shows why.
+Lists are shared. Hand one to a function and the function sees and changes the same list, not a copy. `let` stops the name from pointing at a different list; it does not freeze the list. Figure 5-1 shows why. When you want a new list instead, `xs + ys` makes one with the items of both.
 
 ![Two names, one list. The names live on the stack and hold a pointer; the list itself lives on the heap.](art/memory.svg)
 

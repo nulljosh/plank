@@ -181,6 +181,10 @@ fn things_in(prog: Program) -> [Thing] {
       }
       continue
     }
+    if t.a.kind == "Let" {
+      out.append(Thing(t.key, 14, "", path, line, line, signature(lines, line)))
+      continue
+    }
     let struct_ = t.a.kind == "Struct"
     let end = last_line(t.a, prog)
     out.append(Thing(t.key, if struct_ { 23 } else if t.a.kind == "Enum" { 10 } else { 11 }, "", path, line, end, signature(lines, line)))

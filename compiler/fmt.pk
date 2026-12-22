@@ -50,8 +50,11 @@ struct Fmt {
 
   fn program(items: [Ast]) -> str {
     var prev = 0
+    var was = ""
     for it in items {
-      if prev > 0 {
+      let joined = was == "Let" and it.kind == "Let" and it.line - prev == 1  # constants can stand in a block
+      was = it.kind
+      if prev > 0 and not joined {
         self.lines.append("")
       }
       self.leading(it.line, 0, prev, false)
@@ -103,6 +106,10 @@ struct Fmt {
     }
     if it.kind == "Fn" {
       self.fn_(it, indent)
+      return
+    }
+    if it.kind == "Let" {
+      self.stmt(it, indent)
       return
     }
     let is_struct = it.kind == "Struct"

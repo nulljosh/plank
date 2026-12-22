@@ -74,6 +74,9 @@ fn goes_outside(f: Ast, items: [Item]) -> str? {
     if it.a.line >= 900 * stride() {  # Json, Set and Result, written in Plank
       continue
     }
+    if it.a.kind == "Let" {
+      continue
+    }
     let own = if it.a.kind == "Fn" { seq([it.a]) } else if it.a.kind == "Struct" { it.a.kids[3] } else { it.a.kids[2] }
     for m in own.kids {
       let name = m.kids[0].text

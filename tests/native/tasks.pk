@@ -29,7 +29,10 @@ fn error_of(f: fn() -> int) -> str {
   return ""
 }
 
+let rounds = 3
+
 fn main() {
+  assert(spawn(fn() => rounds + 1).wait() == 4, "a constant in a task")
   # a task gives back what its function returns
   let t = spawn(fn() => fib(20))
   assert(t.wait() == 6765, "wait")

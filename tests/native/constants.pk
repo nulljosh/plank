@@ -1,0 +1,69 @@
+# a let at the top of a file, lists joined with +, and characters by number
+import "lib/limits.pk" as limits
+
+let cap = 350
+let double_cap: int = cap * 2
+let name = "pla" + "nk"
+let ratio = 1.5
+let small: u8 = 200
+let on = not false
+
+# comments and blank lines stay between them
+let end = "\r"
+
+fn shadow() -> int {
+  let cap = 1
+  return cap + double_cap
+}
+
+fn half(n: int = cap) -> int {
+  return n / 2
+}
+
+struct Box<T> {
+  item: T
+  room: int = double_cap
+}
+
+fn most_of(n: int) -> int
+  requires { n <= limits.twice }
+  ensures { result <= limits.most }
+{
+  return if n > limits.most { limits.most } else { n }
+}
+
+fn main() {
+  assert(cap == 350 and double_cap == 700 and name == "plank" and ratio == 1.5 and small == u8(200) and on)
+  assert(shadow() == 701 and half() == 175 and Box("a").room == 700)
+  let next = fn() => cap + 1
+  assert(next() == 351)
+  assert(limits.twice == 80 and limits.over(41) and not limits.over(limits.most) and most_of(70) == 40)
+  assert(len(end) == 1 and code(end) == 13 and "a\r\nb".split("\r\n") == ["a", "b"])
+
+  let xs = [1, 2]
+  var ys = xs
+  ys += [3]
+  assert(xs == [1, 2] and ys == [1, 2, 3], "+ makes a new list")
+  assert([] + ["a"] == ["a"] and ["a"] + [] == ["a"] and [[1]] + [[2, 3]] == [[1], [2, 3]] and [true] + [false] == [true, false])
+  var long: [str] = []
+  for i in 0..300 {
+    long = long + ["\(i)"]
+  }
+  assert(len(long) == 300 and long[299] == "299")
+
+  assert(char(65) == "A" and char(0xE9) == "é" and char(0x4E16) == "世" and char(0x1F389) == "🎉")
+  assert(code("") == 0)
+  for i in 1..1200 {
+    let n = i * 911
+    if (n < 0xD800 or n > 0xDFFF) and n <= 0x10FFFF {
+      assert(code(char(n)) == n and len(char(n)) == 1, "\(n)")
+    }
+  }
+  for n in [0, -1, 0xD800, 0x110000] {
+    assert(attempt(fn() => char(n)).error() == "there is no character number \(n)")
+  }
+  for i in 0..60 {  # more patterns than are kept at once
+    assert("a\(i)b".matches("^a\(i % 40)b$") == (i < 40))
+  }
+  print("ok")
+}

@@ -132,6 +132,8 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
         c = "\n"
       } else if e == "t" {
         c = "\t"
+      } else if e == "r" {
+        c = "\r"
       } else if e == "\"" or e == "\\" {
         c = e
       } else if e == "0" {
@@ -298,7 +300,7 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
 
 # ---------------------------------------------------------------- the token dump, same format as `plank tokens`
 fn show(s: str) -> str {
-  return "\"" + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\"", "\\\"").replace(nul(), "\\0") + "\""
+  return "\"" + s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r").replace("\"", "\\\"").replace(nul(), "\\0") + "\""
 }
 
 fn dump(t: Tok) -> str {
