@@ -1,0 +1,774 @@
+# Every word Plank has learned since 5.0, as names somebody chose before that. All of this ran on 5.0 and has to go on running
+struct Old {
+  Channel: int = 0
+  Task: int = 1
+  bit_and: int = 2
+  bit_not: int = 3
+  bit_or: int = 4
+  bit_xor: int = 5
+  c: int = 6
+  char: int = 7
+  close: int = 8
+  code: int = 9
+  cores: int = 10
+  decreases: int = 11
+  drop: int = 12
+  eat: int = 13
+  files: int = 14
+  i16: int = 15
+  i32: int = 16
+  i8: int = 17
+  ignore: int = 18
+  impl: int = 19
+  int8: int = 20
+  invariant: int = 21
+  lock: int = 22
+  memory: int = 23
+  network: int = 24
+  own: int = 25
+  parallel: int = 26
+  peek_i16: int = 27
+  peek_i32: int = 28
+  peek_i8: int = 29
+  peek_u16: int = 30
+  peek_u32: int = 31
+  peek_u8: int = 32
+  poke_i16: int = 33
+  poke_i32: int = 34
+  poke_i8: int = 35
+  poke_u16: int = 36
+  poke_u32: int = 37
+  poke_u8: int = 38
+  prove: int = 39
+  rect: int = 40
+  recv: int = 41
+  send: int = 42
+  shared: int = 43
+  shell: int = 44
+  shift_left: int = 45
+  shift_right: int = 46
+  spawn: int = 47
+  trait: int = 48
+  u16: int = 49
+  u32: int = 50
+  u8: int = 51
+  unsafe: int = 52
+  uses: int = 53
+  wait: int = 54
+  warn: int = 55
+  where: int = 56
+  write: int = 57
+}
+
+struct Older {
+  x: int
+
+  fn Channel() -> int {
+    return self.x + 0
+  }
+
+  fn Task() -> int {
+    return self.x + 1
+  }
+
+  fn bit_and() -> int {
+    return self.x + 2
+  }
+
+  fn bit_not() -> int {
+    return self.x + 3
+  }
+
+  fn bit_or() -> int {
+    return self.x + 4
+  }
+
+  fn bit_xor() -> int {
+    return self.x + 5
+  }
+
+  fn c() -> int {
+    return self.x + 6
+  }
+
+  fn char() -> int {
+    return self.x + 7
+  }
+
+  fn close() -> int {
+    return self.x + 8
+  }
+
+  fn code() -> int {
+    return self.x + 9
+  }
+
+  fn cores() -> int {
+    return self.x + 10
+  }
+
+  fn decreases() -> int {
+    return self.x + 11
+  }
+
+  fn drop() -> int {
+    return self.x + 12
+  }
+
+  fn eat() -> int {
+    return self.x + 13
+  }
+
+  fn files() -> int {
+    return self.x + 14
+  }
+
+  fn i16() -> int {
+    return self.x + 15
+  }
+
+  fn i32() -> int {
+    return self.x + 16
+  }
+
+  fn i8() -> int {
+    return self.x + 17
+  }
+
+  fn ignore() -> int {
+    return self.x + 18
+  }
+
+  fn impl() -> int {
+    return self.x + 19
+  }
+
+  fn int8() -> int {
+    return self.x + 20
+  }
+
+  fn invariant() -> int {
+    return self.x + 21
+  }
+
+  fn lock() -> int {
+    return self.x + 22
+  }
+
+  fn memory() -> int {
+    return self.x + 23
+  }
+
+  fn network() -> int {
+    return self.x + 24
+  }
+
+  fn own() -> int {
+    return self.x + 25
+  }
+
+  fn parallel() -> int {
+    return self.x + 26
+  }
+
+  fn peek_i16() -> int {
+    return self.x + 27
+  }
+
+  fn peek_i32() -> int {
+    return self.x + 28
+  }
+
+  fn peek_i8() -> int {
+    return self.x + 29
+  }
+
+  fn peek_u16() -> int {
+    return self.x + 30
+  }
+
+  fn peek_u32() -> int {
+    return self.x + 31
+  }
+
+  fn peek_u8() -> int {
+    return self.x + 32
+  }
+
+  fn poke_i16() -> int {
+    return self.x + 33
+  }
+
+  fn poke_i32() -> int {
+    return self.x + 34
+  }
+
+  fn poke_i8() -> int {
+    return self.x + 35
+  }
+
+  fn poke_u16() -> int {
+    return self.x + 36
+  }
+
+  fn poke_u32() -> int {
+    return self.x + 37
+  }
+
+  fn poke_u8() -> int {
+    return self.x + 38
+  }
+
+  fn prove() -> int {
+    return self.x + 39
+  }
+
+  fn rect() -> int {
+    return self.x + 40
+  }
+
+  fn recv() -> int {
+    return self.x + 41
+  }
+
+  fn send() -> int {
+    return self.x + 42
+  }
+
+  fn shared() -> int {
+    return self.x + 43
+  }
+
+  fn shell() -> int {
+    return self.x + 44
+  }
+
+  fn shift_left() -> int {
+    return self.x + 45
+  }
+
+  fn shift_right() -> int {
+    return self.x + 46
+  }
+
+  fn spawn() -> int {
+    return self.x + 47
+  }
+
+  fn trait() -> int {
+    return self.x + 48
+  }
+
+  fn u16() -> int {
+    return self.x + 49
+  }
+
+  fn u32() -> int {
+    return self.x + 50
+  }
+
+  fn u8() -> int {
+    return self.x + 51
+  }
+
+  fn unsafe() -> int {
+    return self.x + 52
+  }
+
+  fn uses() -> int {
+    return self.x + 53
+  }
+
+  fn wait() -> int {
+    return self.x + 54
+  }
+
+  fn warn() -> int {
+    return self.x + 55
+  }
+
+  fn where() -> int {
+    return self.x + 56
+  }
+
+  fn write() -> int {
+    return self.x + 57
+  }
+}
+
+fn Channel(n: int) -> int {
+  return n + 0
+}
+
+fn Task(n: int) -> int {
+  return n + 1
+}
+
+fn bit_and(n: int) -> int {
+  return n + 2
+}
+
+fn bit_not(n: int) -> int {
+  return n + 3
+}
+
+fn bit_or(n: int) -> int {
+  return n + 4
+}
+
+fn bit_xor(n: int) -> int {
+  return n + 5
+}
+
+fn c(n: int) -> int {
+  return n + 6
+}
+
+fn char(n: int) -> int {
+  return n + 7
+}
+
+fn close(n: int) -> int {
+  return n + 8
+}
+
+fn code(n: int) -> int {
+  return n + 9
+}
+
+fn cores(n: int) -> int {
+  return n + 10
+}
+
+fn decreases(n: int) -> int {
+  return n + 11
+}
+
+fn drop(n: int) -> int {
+  return n + 12
+}
+
+fn eat(n: int) -> int {
+  return n + 13
+}
+
+fn files(n: int) -> int {
+  return n + 14
+}
+
+fn i16(n: int) -> int {
+  return n + 15
+}
+
+fn i32(n: int) -> int {
+  return n + 16
+}
+
+fn i8(n: int) -> int {
+  return n + 17
+}
+
+fn ignore(n: int) -> int {
+  return n + 18
+}
+
+fn impl(n: int) -> int {
+  return n + 19
+}
+
+fn int8(n: int) -> int {
+  return n + 20
+}
+
+fn invariant(n: int) -> int {
+  return n + 21
+}
+
+fn lock(n: int) -> int {
+  return n + 22
+}
+
+fn memory(n: int) -> int {
+  return n + 23
+}
+
+fn network(n: int) -> int {
+  return n + 24
+}
+
+fn own(n: int) -> int {
+  return n + 25
+}
+
+fn parallel(n: int) -> int {
+  return n + 26
+}
+
+fn peek_i16(n: int) -> int {
+  return n + 27
+}
+
+fn peek_i32(n: int) -> int {
+  return n + 28
+}
+
+fn peek_i8(n: int) -> int {
+  return n + 29
+}
+
+fn peek_u16(n: int) -> int {
+  return n + 30
+}
+
+fn peek_u32(n: int) -> int {
+  return n + 31
+}
+
+fn peek_u8(n: int) -> int {
+  return n + 32
+}
+
+fn poke_i16(n: int) -> int {
+  return n + 33
+}
+
+fn poke_i32(n: int) -> int {
+  return n + 34
+}
+
+fn poke_i8(n: int) -> int {
+  return n + 35
+}
+
+fn poke_u16(n: int) -> int {
+  return n + 36
+}
+
+fn poke_u32(n: int) -> int {
+  return n + 37
+}
+
+fn poke_u8(n: int) -> int {
+  return n + 38
+}
+
+fn prove(n: int) -> int {
+  return n + 39
+}
+
+fn rect(n: int) -> int {
+  return n + 40
+}
+
+fn recv(n: int) -> int {
+  return n + 41
+}
+
+fn send(n: int) -> int {
+  return n + 42
+}
+
+fn shared(n: int) -> int {
+  return n + 43
+}
+
+fn shell(n: int) -> int {
+  return n + 44
+}
+
+fn shift_left(n: int) -> int {
+  return n + 45
+}
+
+fn shift_right(n: int) -> int {
+  return n + 46
+}
+
+fn spawn(n: int) -> int {
+  return n + 47
+}
+
+fn trait(n: int) -> int {
+  return n + 48
+}
+
+fn u16(n: int) -> int {
+  return n + 49
+}
+
+fn u32(n: int) -> int {
+  return n + 50
+}
+
+fn u8(n: int) -> int {
+  return n + 51
+}
+
+fn unsafe(n: int) -> int {
+  return n + 52
+}
+
+fn uses(n: int) -> int {
+  return n + 53
+}
+
+fn wait(n: int) -> int {
+  return n + 54
+}
+
+fn warn(n: int) -> int {
+  return n + 55
+}
+
+fn where(n: int) -> int {
+  return n + 56
+}
+
+fn write(n: int) -> int {
+  return n + 57
+}
+
+fn variables() -> int {
+  let Channel = 0
+  let Task = 1
+  let bit_and = 2
+  let bit_not = 3
+  let bit_or = 4
+  let bit_xor = 5
+  let c = 6
+  let char = 7
+  let close = 8
+  let code = 9
+  let cores = 10
+  let decreases = 11
+  let drop = 12
+  let eat = 13
+  let files = 14
+  let i16 = 15
+  let i32 = 16
+  let i8 = 17
+  let ignore = 18
+  let impl = 19
+  let int8 = 20
+  let invariant = 21
+  let lock = 22
+  let memory = 23
+  let network = 24
+  let own = 25
+  let parallel = 26
+  let peek_i16 = 27
+  let peek_i32 = 28
+  let peek_i8 = 29
+  let peek_u16 = 30
+  let peek_u32 = 31
+  let peek_u8 = 32
+  let poke_i16 = 33
+  let poke_i32 = 34
+  let poke_i8 = 35
+  let poke_u16 = 36
+  let poke_u32 = 37
+  let poke_u8 = 38
+  let prove = 39
+  let rect = 40
+  let recv = 41
+  let send = 42
+  let shared = 43
+  let shell = 44
+  let shift_left = 45
+  let shift_right = 46
+  let spawn = 47
+  let trait = 48
+  let u16 = 49
+  let u32 = 50
+  let u8 = 51
+  let unsafe = 52
+  let uses = 53
+  let wait = 54
+  let warn = 55
+  let where = 56
+  let write = 57
+  let f = fn() => Channel + Task + bit_and + bit_not
+  return f() + bit_or + bit_xor + c + char + close + code + cores + decreases + drop + eat + files + i16 + i32 + i8 + ignore + impl + int8 + invariant + lock + memory + network + own + parallel + peek_i16 + peek_i32 + peek_i8 + peek_u16 + peek_u32 + peek_u8 + poke_i16 + poke_i32 + poke_i8 + poke_u16 + poke_u32 + poke_u8 + prove + rect + recv + send + shared + shell + shift_left + shift_right + spawn + trait + u16 + u32 + u8 + unsafe + uses + wait + warn + where + write
+}
+
+fn main() {
+  let a = Old()
+  let b = Older(1)
+  var sum = variables()
+  sum += a.Channel
+  sum += a.Task
+  sum += a.bit_and
+  sum += a.bit_not
+  sum += a.bit_or
+  sum += a.bit_xor
+  sum += a.c
+  sum += a.char
+  sum += a.close
+  sum += a.code
+  sum += a.cores
+  sum += a.decreases
+  sum += a.drop
+  sum += a.eat
+  sum += a.files
+  sum += a.i16
+  sum += a.i32
+  sum += a.i8
+  sum += a.ignore
+  sum += a.impl
+  sum += a.int8
+  sum += a.invariant
+  sum += a.lock
+  sum += a.memory
+  sum += a.network
+  sum += a.own
+  sum += a.parallel
+  sum += a.peek_i16
+  sum += a.peek_i32
+  sum += a.peek_i8
+  sum += a.peek_u16
+  sum += a.peek_u32
+  sum += a.peek_u8
+  sum += a.poke_i16
+  sum += a.poke_i32
+  sum += a.poke_i8
+  sum += a.poke_u16
+  sum += a.poke_u32
+  sum += a.poke_u8
+  sum += a.prove
+  sum += a.rect
+  sum += a.recv
+  sum += a.send
+  sum += a.shared
+  sum += a.shell
+  sum += a.shift_left
+  sum += a.shift_right
+  sum += a.spawn
+  sum += a.trait
+  sum += a.u16
+  sum += a.u32
+  sum += a.u8
+  sum += a.unsafe
+  sum += a.uses
+  sum += a.wait
+  sum += a.warn
+  sum += a.where
+  sum += a.write
+  sum += b.Channel()
+  sum += b.Task()
+  sum += b.bit_and()
+  sum += b.bit_not()
+  sum += b.bit_or()
+  sum += b.bit_xor()
+  sum += b.c()
+  sum += b.char()
+  sum += b.close()
+  sum += b.code()
+  sum += b.cores()
+  sum += b.decreases()
+  sum += b.drop()
+  sum += b.eat()
+  sum += b.files()
+  sum += b.i16()
+  sum += b.i32()
+  sum += b.i8()
+  sum += b.ignore()
+  sum += b.impl()
+  sum += b.int8()
+  sum += b.invariant()
+  sum += b.lock()
+  sum += b.memory()
+  sum += b.network()
+  sum += b.own()
+  sum += b.parallel()
+  sum += b.peek_i16()
+  sum += b.peek_i32()
+  sum += b.peek_i8()
+  sum += b.peek_u16()
+  sum += b.peek_u32()
+  sum += b.peek_u8()
+  sum += b.poke_i16()
+  sum += b.poke_i32()
+  sum += b.poke_i8()
+  sum += b.poke_u16()
+  sum += b.poke_u32()
+  sum += b.poke_u8()
+  sum += b.prove()
+  sum += b.rect()
+  sum += b.recv()
+  sum += b.send()
+  sum += b.shared()
+  sum += b.shell()
+  sum += b.shift_left()
+  sum += b.shift_right()
+  sum += b.spawn()
+  sum += b.trait()
+  sum += b.u16()
+  sum += b.u32()
+  sum += b.u8()
+  sum += b.unsafe()
+  sum += b.uses()
+  sum += b.wait()
+  sum += b.warn()
+  sum += b.where()
+  sum += b.write()
+  sum += Channel(1)
+  sum += Task(1)
+  sum += bit_and(1)
+  sum += bit_not(1)
+  sum += bit_or(1)
+  sum += bit_xor(1)
+  sum += c(1)
+  sum += char(1)
+  sum += close(1)
+  sum += code(1)
+  sum += cores(1)
+  sum += decreases(1)
+  sum += drop(1)
+  sum += eat(1)
+  sum += files(1)
+  sum += i16(1)
+  sum += i32(1)
+  sum += i8(1)
+  sum += ignore(1)
+  sum += impl(1)
+  sum += int8(1)
+  sum += invariant(1)
+  sum += lock(1)
+  sum += memory(1)
+  sum += network(1)
+  sum += own(1)
+  sum += parallel(1)
+  sum += peek_i16(1)
+  sum += peek_i32(1)
+  sum += peek_i8(1)
+  sum += peek_u16(1)
+  sum += peek_u32(1)
+  sum += peek_u8(1)
+  sum += poke_i16(1)
+  sum += poke_i32(1)
+  sum += poke_i8(1)
+  sum += poke_u16(1)
+  sum += poke_u32(1)
+  sum += poke_u8(1)
+  sum += prove(1)
+  sum += rect(1)
+  sum += recv(1)
+  sum += send(1)
+  sum += shared(1)
+  sum += shell(1)
+  sum += shift_left(1)
+  sum += shift_right(1)
+  sum += spawn(1)
+  sum += trait(1)
+  sum += u16(1)
+  sum += u32(1)
+  sum += u8(1)
+  sum += unsafe(1)
+  sum += uses(1)
+  sum += wait(1)
+  sum += warn(1)
+  sum += where(1)
+  sum += write(1)
+  assert(sum == 6728)
+  print("ok")
+}

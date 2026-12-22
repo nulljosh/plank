@@ -1896,5 +1896,5 @@ fn docs_table() -> [[str]] {
 }
 
 fn version() -> str {
-  return "80.0.0"
+  return "100.0.0"
 }

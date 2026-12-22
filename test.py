@@ -1,6 +1,7 @@
 """Compile every example, diff its output. `python3 test.py` tests plank.py and compares the compiler written in Plank
 with it; `python3 test.py path/to/plank` puts another plank, the one people install, through everything but that."""
 import glob, json, os, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 PLANK = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "./plank"
 
@@ -521,6 +522,35 @@ def itself(plank):
     print(f"ok   the compiler proves {sum(ITSELF.values())} promises about itself, the whole lexer among them")
 
 
+def stays(plank):
+    """Every program of every release since 5.0, as it was then, still does what it did then."""
+    tags = [v for v in subprocess.run(["git", "tag"], capture_output=True, text=True).stdout.split() if re.fullmatch(r"v\d+\.\d+\.\d+", v) and int(v[1:].split(".")[0]) >= 5]
+    if "v5.0.0" not in tags:
+        sys.exit("FAIL CI has to have the tags") if os.environ.get("CI") else print("skip programs from old releases: this copy has no git tags")
+        return
+    d, seen, jobs = tempfile.mkdtemp(), set(), []
+    for tag in sorted(tags, key=lambda v: [int(n) for n in v[1:].split(".")]):
+        os.mkdir(f"{d}/{tag}")
+        held = subprocess.run(["git", "archive", tag, "examples", "tests", "lib", "apps"], capture_output=True, check=True).stdout
+        subprocess.run(["tar", "x", "-C", f"{d}/{tag}"], input=held, check=True)
+        for p in sorted(p for g in ("examples/*.pk", "tests/*.pk", "tests/native/*.pk") for p in glob.glob(g, root_dir=f"{d}/{tag}") if not p.endswith(".written.pk")):
+            out = f"{d}/{tag}/{p[:-3]}.out"
+            want = open(out).read() if os.path.exists(out) else None
+            if (p, open(f"{d}/{tag}/{p}").read(), want) not in seen:
+                seen.add((p, open(f"{d}/{tag}/{p}").read(), want))
+                jobs.append((tag, p, want))
+
+    def ran(job):
+        tag, p, want = job
+        got = subprocess.run([os.path.abspath(plank), "run", p], capture_output=True, text=True, cwd=f"{d}/{tag}", stdin=subprocess.DEVNULL, timeout=120)
+        return "" if (got.returncode == 0 if want is None else got.stdout == want) else f"{tag} {p}\n{got.stdout[-500:]}{got.stderr[-500:]}"
+    with ThreadPoolExecutor(3) as pool:
+        bad = [b for b in pool.map(ran, jobs) if b]
+    if bad:
+        sys.exit("FAIL these ran in an old release and do not now\n" + "\n".join(bad))
+    print(f"ok   {len(jobs)} programs from {len(tags)} releases, back to 5.0, do what they did")
+
+
 # the same programs as WebAssembly, compiled by the compiler as WebAssembly: what the landing and the book do.
 # A page has no shell, no other computer and no second thread, so these say so instead
 NOT_LIVE = {"tests/native/run_at_once.pk": "a command went wrong", "examples/interop.pk": "getpid", "examples/scripting.pk": "a browser has no shell", "examples/tuples.pk": "", "examples/packages.pk": "cannot fetch", "examples/world.pk": "",
@@ -706,6 +736,7 @@ if PLANK != "./plank":
     bare(PLANK)
     bounds(PLANK)
     itself(PLANK)
+    stays(PLANK)
     live(PLANK)
     print(f"all good: {PLANK}")
     sys.exit(0)
@@ -784,6 +815,7 @@ newer(selfc)
 bare(selfc)
 bounds(selfc)
 itself(selfc)
+stays(selfc)
 live(selfc)
 
 # one run shows every mistake, and a mistake is told once: what only follows from it stays quiet

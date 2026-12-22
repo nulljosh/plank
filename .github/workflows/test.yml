@@ -16,6 +16,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # with the tags: programs from old releases have to go on working
       - uses: astral-sh/setup-uv@v5
       - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y z3; else brew install z3; fi  # for plank prove
       - run: python3 test.py
@@ -56,6 +58,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # with the tags: programs from old releases have to go on working
       - uses: astral-sh/setup-uv@v5
       - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y z3; else brew install z3; fi  # for plank prove
       - run: tools/pack.sh

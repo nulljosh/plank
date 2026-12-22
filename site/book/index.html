@@ -23,7 +23,7 @@
 <!-- Cover and chapter openers: Katsushika Hokusai, In the Mountains of Totomi Province, about 1830. The Met, CC0. -->
 <div class="cover">
   <div class="cover-in">
-    <p class="label">The Plank Book &middot; v80.0.0</p>
+    <p class="label">The Plank Book &middot; v100.0.0</p>
     <p class="cover-h">Write a language. <em>Then read its compiler.</em></p>
     <p class="cover-sub">Fourteen chapters and two appendices. Every program is compiled and run by the test suite, so what you read is what Plank does.</p>
     <p class="cover-get"><a class="btn" href="plank-book.pdf" download>Download the PDF</a><a class="btn ghost" href="https://github.com/nulljosh/plank/tree/main/book">Source</a></p>
@@ -2045,6 +2045,7 @@ spend: cannot read this line of the log: half a line</code></pre>
 <p>The dict test is kinder to them, since their dicts are written in C and most of the work happens there. C sits it out because it has no dict of its own.</p>
 <p>Small programs do not describe a language. Run <code>python3 bench/run.py</code> to get the numbers for your machine.</p>
 <h2 id="14-inside-where-to-go-next">Where to go next</h2>
+<p>What you have learned stays true. The language is finished since Plank 100, and every new version has to run the programs of every old one, back to 5.0, before it goes out.</p>
 <ul><li>Appendix A is the reference: every rule of the language on one page.</li><li><a href="https://github.com/nulljosh/plank/blob/main/docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a> is the map of the compiler, for when you want to change it.</li><li><code>apps/calc.pk</code> is a calculator with its own tokenizer and parser. It is the first two steps in miniature.</li></ul>
 <aside class="box try"><p class="box-h">Try it yourself</p><ol><li>Run <code>plank tokens</code>, <code>plank ast</code> and <code>plank emit</code> on the same small program and match each line of output to Figure 1-1.</li><li>Find <code>fn lex</code> in <code>compiler/lexer.pk</code> and read it start to finish.</li><li>Make one error message in <code>compiler/codegen.pk</code> friendlier, build it with <code>plank build compiler/plank.pk -o mine</code>, and see <code>./mine</code> say it.</li></ol></aside>
 <a class="edit" href="https://github.com/nulljosh/plank/edit/main/book/14-inside.md">Edit this page</a>
@@ -2321,6 +2322,10 @@ found.receive()                            <span class="c"># a str?, nil once it
 <span class="k">extern</span> <span class="k">fn</span> getpid() -&gt; <span class="t">int</span>
 print(strlen(<span class="s">"héllo"</span>), getpid() &gt; <span class="n">0</span>)   <span class="c"># 6 true</span></code></pre>
 <p>A name the linker cannot find is an error that says so.</p>
+<h2 id="appendix-a-what-stays">What stays</h2>
+<p>A program that ran on 5.0 runs on every version after it and prints the same. That covers the language, the built-ins, the modules in <code>lib</code> and how <code>plank fmt</code> lays a file out. <code>test.py</code> takes the examples and tests out of every release since 5.0, as they were then, and runs them on the plank of today.</p>
+<p>From 100 on the language is finished. New versions make it faster, prove more and run in more places. A new word can still come, but only where it could not have meant anything before, so your own <code>spawn()</code> or a variable called <code>trait</code> goes on being yours.</p>
+<p>What may change: the wording of errors and of what <code>plank check</code> and <code>plank prove</code> print, how fast things are, and which contracts can be proved, which only grows. An error may also come at compile time that used to come as the program ran.</p>
 <h2 id="appendix-a-with-nothing-underneath">With nothing underneath</h2>
 <p><code>plank build --bare port.pk</code> makes <code>port.o</code>, an object file with no runtime in it: for a kernel, a driver, a chip with no system, or a C program. <code>--target aarch64-none-elf</code> builds it for another machine, by any name clang knows.</p>
 <pre class="code"><code><span class="k">fn</span> uart_put(base: <span class="t">int</span>, byte: u8) -&gt; <span class="t">bool</span>

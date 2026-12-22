@@ -456,6 +456,14 @@ print(strlen("héllo"), getpid() > 0)   # 6 true
 
 A name the linker cannot find is an error that says so.
 
+## What stays
+
+A program that ran on 5.0 runs on every version after it and prints the same. That covers the language, the built-ins, the modules in `lib` and how `plank fmt` lays a file out. `test.py` takes the examples and tests out of every release since 5.0, as they were then, and runs them on the plank of today.
+
+From 100 on the language is finished. New versions make it faster, prove more and run in more places. A new word can still come, but only where it could not have meant anything before, so your own `spawn()` or a variable called `trait` goes on being yours.
+
+What may change: the wording of errors and of what `plank check` and `plank prove` print, how fast things are, and which contracts can be proved, which only grows. An error may also come at compile time that used to come as the program ran.
+
 ## With nothing underneath
 
 `plank build --bare port.pk` makes `port.o`, an object file with no runtime in it: for a kernel, a driver, a chip with no system, or a C program. `--target aarch64-none-elf` builds it for another machine, by any name clang knows.

@@ -179,6 +179,7 @@ plank repl</pre></div>
   <p class="sub">Small on purpose.</p>
   <div class="list">
     <details class="spec" id="new" open><summary>What's new</summary><dl>
+      <div><dt>100.0</dt><dd>Stable. The language is finished: every program from every release since 5.0 runs and prints the same, and each new version is tested on all of them.</dd></div>
       <div><dt>80.0</dt><dd>Plank proves promises about its own compiler. <code>plank prove</code> follows how long lists are, and that is enough to show that the part that reads your program never looks past the end of it.</dd></div>
       <div><dt>70.0</dt><dd>One file, any language. A function can be written in C, Python, Swift or Markdown, and <code>plank write</code> turns it into Plank. When it is C, both are run and have to agree. A Markdown file can be a whole program.</dd></div>
       <div><dt>60.0</dt><dd>What is proved is not checked again. <code>plank build --proved</code> finds each list index that can never be out of range and drops its check, which made an insertion sort twice as fast. Promises on a function cost next to nothing now.</dd></div>

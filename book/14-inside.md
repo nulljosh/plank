@@ -92,6 +92,8 @@ Small programs do not describe a language. Run `python3 bench/run.py` to get the
 
 ## Where to go next
 
+What you have learned stays true. The language is finished since Plank 100, and every new version has to run the programs of every old one, back to 5.0, before it goes out.
+
 - Appendix A is the reference: every rule of the language on one page.
 - [docs/ARCHITECTURE.md](https://github.com/nulljosh/plank/blob/main/docs/ARCHITECTURE.md) is the map of the compiler, for when you want to change it.
 - `apps/calc.pk` is a calculator with its own tokenizer and parser. It is the first two steps in miniature.

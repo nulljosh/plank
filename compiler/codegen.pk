@@ -1745,7 +1745,7 @@ struct Gen {
     if key in self.fns or (key in self.generics and self.generics[key].a.kind == "Fn") {
       throw "\(f.line): function '\(key)' defined twice"
     }
-    if key in ["print", "len", "input", "assert"] or key in plain_types() or key in self.structs or key in self.enums {
+    if key in ["print", "len", "input", "assert"] or (key in plain_types() and width(key) == 0) or key in self.structs or key in self.enums {  # a u8() from before 30 still goes
       throw "\(f.line): '\(key)' is a built-in or a struct, pick another name"
     }
     if self.is_own(t.own) and f.kids[0].text == "drop" and (len(f.kids[1].kids) > 0 or f.kids[2].text != "void" or len(tparams_of(f)) > 0) {
