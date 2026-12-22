@@ -6,6 +6,7 @@
     "code": {
       "patterns": [
         { "name": "comment.line.number-sign.plank", "match": "#.*$" },
+        { "name": "string.unquoted.block.plank", "begin": "^\\s*```[A-Za-z0-9+#.-]*\\s*$", "end": "^\\s*```\\s*$" },
         { "include": "#string" },
         { "match": "\\b(fn)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.function.plank" }, "2": { "name": "entity.name.function.plank" } } },
         { "match": "\\b(struct|enum)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.plank" }, "2": { "name": "entity.name.type.plank" } } },

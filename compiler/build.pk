@@ -103,12 +103,12 @@ fn build_bare(path: str, src: str, out: str, target: str) {
 }
 
 # clang turns the IR and the runtime into one binary. static asks for no shared libraries, which macOS cannot do
-fn build(path: str, src: str, out: str, static: bool, gaps: bool = false, first: [fn(Program)] = []) {
+fn build(path: str, src: str, out: str, static: bool, gaps: bool = false, first: [fn(Program)] = [], more: str = "") {
   let ir = emit(path, src, gaps, first: first)
   let dir = run("mktemp -d").trim()
   write_file(dir + "/prog.ll", ir)
   write_file(dir + "/runtime.c", runtime_c())
-  let libs = env("PLANK_LIBS") ?? ""
+  let libs = more + " " + (env("PLANK_LIBS") ?? "")
   let mac = static and run("uname").trim() == "Darwin"
   if mac {
     warn("plank: macOS has no static libc, so --static builds a normal binary here; it works as asked on Linux")
@@ -136,5 +136,26 @@ fn source(path: str) -> str {
     warn("plank: no such file " + path)
     exit(2)
   }
-  return src!
+  return if path.ends_with(".md") { plank_in(src!) } else { src! }
+}
+
+# the Plank in a Markdown file: its ```plank blocks, on the lines they are on. One with a block inside it can start and
+# end with four marks, which is how Markdown wants it
+fn plank_in(text: str) -> str {
+  let out = none()
+  var mark = ""
+  for l in text.split("\n") {
+    if mark != "" and l.starts_with(mark) and l.matches("^`+[ \\t\\r]*$") {
+      mark = ""
+      out.append("")
+    } else {
+      out.append(if mark != "" { l } else { "" })
+      if mark == "" {
+        if let start = l.captures("^(````*)plank[ \\t\\r]*$") {
+          mark = start[1]
+        }
+      }
+    }
+  }
+  return out.join("\n")
 }

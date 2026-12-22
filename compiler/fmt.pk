@@ -300,7 +300,15 @@ struct Fmt {
         let val = if x.text == "" { k[1] } else { k[1].kids[2] }
         self.emit(indent, "\(target) \(if x.text == "" { "=" } else { x.text }) \(self.expr(val, indent))", x.line)
       }
-      "ExprStmt" { self.emit(indent, self.expr(k[0], indent), x.line) }
+      "ExprStmt" {
+        if k[0].kind == "Str" and is_fence(k[0].kids[0].text) {
+          for l in k[0].kids[0].text.split("\n") {
+            self.lines.append(if l == "" { "" } else { pad(indent) + l })
+          }
+          return
+        }
+        self.emit(indent, self.expr(k[0], indent), x.line)
+      }
       "Return" { self.emit(indent, "return" + (if k[0].kind == "r" { "" } else { " " + self.expr(k[0], indent) }), x.line) }
       "Throw" { self.emit(indent, "throw " + self.expr(k[0], indent), x.line) }
       "Break" { self.emit(indent, "break", x.line) }

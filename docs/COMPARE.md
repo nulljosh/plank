@@ -59,6 +59,8 @@ The goal: write the programs you would write in Python, Ruby or Swift, in Plank,
 | A lockfile for packages | uv, poetry | Bundler | SwiftPM | `plank lock` (9.0) |
 | Help from the tool itself | help() | ri | Quick Help | `plank doc` (3.3) |
 | Functions in plain English | no | no | no | `plank write` (10.0) |
+| Functions in another language, translated and compared | no | no | no | a ```` ```c ```` block (70.0) |
+| A Markdown file is a program | with a notebook | no | no | `plank run notes.md` (70.0) |
 | Shared behaviour a generic can ask for | Protocol, ABC | modules | protocols | `trait`, `impl`, `<T: Shape>` (12.0) |
 | Scripting a language model | anthropic SDK | anthropic gem | none | `import "lib/ai.pk"`: model, prompt, ask (4.1) |
 | Tools from a signature | pydantic / decorators | none | none | `tool fn` (4.2) |
@@ -86,4 +88,4 @@ Out of scope, on purpose: async functions, a package registry, a JIT. Each is a 
 
 ## Score
 
-77 of 77. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.
+79 of 79. Every row is a yes. The next rows are on [the roadmap](ROADMAP.md); when one lands it joins the table.

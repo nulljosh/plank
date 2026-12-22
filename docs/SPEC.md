@@ -668,6 +668,39 @@ Any other function with a contract has to keep it on the random arguments `plank
 - A package with functions in English has to bring its `.written.pk`.
 - Methods cannot be in English. `plank test` does not run `.written.pk` files.
 
+### In another language
+
+A body can also be code in another language, between a line with ``` and the name of the language and a line with ```:
+
+````
+fn gcd(a: int, b: int) -> int
+  requires { a >= 0 and b >= 0 }
+{
+  ```c
+  while (b) {
+      long t = a % b;
+      a = b;
+      b = t;
+  }
+  return a;
+  ```
+}
+
+fn last_two(xs: [str]) -> [str] {
+  "This, but the last two."
+  ```python
+  def tail(xs):
+      return xs[-10:]
+  ```
+}
+````
+
+Any language the model knows will do, `markdown` too, and sentences can go before, between and after. The code is the inside of the function, with its parameters by their names, or a whole function. It is part of what the function says, so changing it means `plank write` again. Its indent is that of the first ```, and `plank fmt` moves the block and leaves the code alone. A block is all a function has: it cannot go between lines of Plank.
+
+When the body is one block of C and nothing else, the C is also run. `plank write` builds it with clang, calls it and the new Plank with the same 200 random arguments, and keeps the Plank only if every answer is the same. That works for functions of `int`, `float`, `bool` and `str`, which the C sees as `long long`, `double`, `_Bool` and `const char *`, and not for C that opens files or starts programs. Text is tried with ASCII letters only, since C counts bytes and Plank counts letters. `plank write` says so when it could not compare. The C runs on your computer, so read it first when it is not your own. The program you build has none of the C in it.
+
+A Markdown file can be a program: `plank run notes.md`. Its Plank is what stands in blocks that start with ```plank, in order, and the rest is for people. Start and end one with four marks if there is a block inside it. `build`, `check`, `prove` and `write` take one too.
+
 The model is Anthropic's, with the key in `ANTHROPIC_API_KEY`; `PLANK_MODEL` picks another one by name. Or set `PLANK_WRITER` to any command that reads a question and prints an answer, such as `claude -p` or a script that asks a model on your own machine. It is sent the English, the function's first line and contracts, and from the rest of your program the types, with their methods, and the first line of each function with the comment above it. The bodies of those functions are not sent.
 
 ## JSON

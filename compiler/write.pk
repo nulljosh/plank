@@ -87,7 +87,7 @@ fn lessons(proving: bool) -> str {
     "Rules that catch people out:",
     "- Braces always, even for one line. No semicolons, no ternary: let x = if a { 1 } else { 2 }",
     "- int / int drops the remainder. int and float do not mix: float(n) * 1.5, and int(x) drops the fraction. str(x) makes text.",
-    "- No + on lists: use append or a loop. No list comprehensions: use map and filter. An empty list needs its type: let xs: [int] = []",
+    "- xs + ys makes a new list of both; append adds to one. No list comprehensions: use map and filter. An empty list needs its type: let xs: [int] = []",
     "- Strings use double quotes only, with \\n, \\t, \\\" and \\\\ as escapes. A one-letter string is a character.",
     "- throw \"why\" stops with an error, and try { } catch err { } handles one. match x { 1 { } else { } } needs an else unless x is an enum.",
     "- There are no imports you can use and no methods except the ones listed here.",
@@ -156,7 +156,7 @@ fn ask_writer(question: str) -> str {
     throw "plank write needs a model: set ANTHROPIC_API_KEY, or set PLANK_WRITER to a command that reads a question and prints the answer, such as \"claude -p\""
   }
   let message = Json.object(["role": Json.string("user"), "content": Json.string(question)])
-  let body = Json.object(["model": Json.string(env("PLANK_MODEL") ?? "claude-opus-5-5"), "max_tokens": Json.number(16000.0), "messages": Json.array([message])])
+  let body = Json.object(["model": Json.string(env("PLANK_MODEL") ?? "claude-opus-5-6"), "max_tokens": Json.number(16000.0), "messages": Json.array([message])])
   let reply = http("POST", "https://api.anthropic.com/v1/messages", body.text(), ["x-api-key: " + key, "anthropic-version: 2023-06-01", "content-type: application/json"])
   if status() != 200 {
     var why = ""
@@ -277,6 +277,23 @@ fn mistakes(path: str, file: str, text: str) -> str {
   return if len(prog.errors) > 0 { report(prog) } else { "" }
 }
 
+# what to add when some of it is code in another language
+fn other_tongue(said: str) -> str {
+  if not ("```" in said) {
+    return ""
+  }
+  return [
+    "",
+    "What is between ``` marks is in the language named there. Write the same thing in Plank:",
+    "- The same answer for every argument, the odd ones too: nothing, zero, less than zero, the last one. The sentences around it, if there are any, say what is different.",
+    "- It may be a whole function or only the inside of one that has these parameters. Its helpers become closures.",
+    "- Say it the way Plank would. An int here is 64 bits and a float is a double. Integer division and % round toward zero as in C, where Python rounds down. A str counts letters, where C counts bytes.",
+    "- Where the other language would crash or read past the end, throw.",
+    "- Markdown is a description too: a list is steps in order, and a table is cases.",
+    "",
+  ].join("\n")
+}
+
 # ask for one function until it compiles and keeps its promises, and save it
 fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted], proving: bool) {
   let name = w.f.kids[0].text
@@ -284,7 +301,7 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted], proving: bool)
   let before = read_file(at)
   let others = pieces(before ?? "")
   let promises = w.f.kids[9].kids.map(fn(c) => "\n" + Fmt([]).clause(c, 0)).join("")
-  let task = lessons(proving) + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n"
+  let task = lessons(proving) + surroundings(w) + "\nWrite this function:\n```\n\(w.head)\(promises)\n```\nWhat it does:\n\(w.english)\n\(other_tongue(w.english))"
   var question = task
   var wrong = ""
   var kept = Verdict("ok")
@@ -327,6 +344,23 @@ fn write_one(path: str, w: Wanted, keep: [str], unsure: [Wanted], proving: bool)
 # whether the new function keeps its contract: ok and how that is known, wait, or what is wrong with it. plank check
 # only ever runs one that cannot reach files, the network or a shell
 fn verdict_on(path: str, w: Wanted, proving: bool) -> Verdict {
+  let kept = keeps_contract(path, w, proving)
+  if kept.kind != "ok" or path != w.file {
+    return kept
+  }
+  let c = plain_c(w.f)
+  if c == nil {
+    return kept
+  }
+  let (kind, said) = same_as_c(path, w.f, c!)
+  if kind == "FAIL" {
+    return if "has no Plank yet" in said { Verdict("wait") } else { Verdict("FAIL", "It does not do what the C does:\n" + said) }
+  }
+  let note = if kind == "ok" { "the same as the C on \(said) calls" } else { "not compared with the C: " + said }
+  return Verdict("ok", (if kept.said == "" { "" } else { kept.said + ", " }) + note)
+}
+
+fn keeps_contract(path: str, w: Wanted, proving: bool) -> Verdict {
   let name = w.f.kids[0].text
   if proving {
     let v = prove_named(w.file, name)

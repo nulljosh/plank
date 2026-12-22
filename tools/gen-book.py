@@ -150,9 +150,10 @@ def render(text, chapter_id, label=None, plain="shell", figs=None):
         line = lines[i]
         if line.startswith("```"):
             flush()
-            lang, _, name = (line[3:].strip() or plain).partition(" ")
+            mark = re.match("`+", line).group()  # four when there is a block of three inside
+            lang, _, name = (line[len(mark):].strip() or plain).partition(" ")
             j = i + 1
-            while not lines[j].startswith("```"):
+            while not lines[j].startswith(mark):
                 j += 1
             body = "\n".join(lines[i + 1:j])
             if lang == "plank":

@@ -67,6 +67,25 @@ fn slug(title: str) -> str
 
 `plank write main.pk` asks a model for the Plank, sends it back until it compiles and keeps its contract (proved for every input when it is about ints), and saves it in `main.written.pk`. You read that file and check it in. Builds only use the saved copy, so they need no model and always make the same program. It needs `ANTHROPIC_API_KEY`, or `PLANK_WRITER` set to a command that answers, such as `claude -p`.
 
+The body can be in another language too. This becomes Plank, and is kept only if it gives the same answers as the C on 200 random calls:
+
+````
+fn gcd(a: int, b: int) -> int
+  requires { a >= 0 and b >= 0 }
+{
+  ```c
+  while (b) {
+      long t = a % b;
+      a = b;
+      b = t;
+  }
+  return a;
+  ```
+}
+````
+
+A Markdown file with ```` ```plank ```` blocks runs as it is: `plank run notes.md`.
+
 ## Contracts
 
 Say what a function needs and what it promises. Plank checks both every time it runs, and `plank check` goes looking for arguments that break them.
