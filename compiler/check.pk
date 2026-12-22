@@ -115,8 +115,8 @@ fn goes_outside(f: Ast, items: [Item]) -> str? {
   return nil
 }
 
-# the loop that tries one function
-fn trial(k: int, f: Ast, make: [str: [str]]) -> str {
+# the loop that tries one function. With same, the name of a C function that has to give the same answer
+fn trial(k: int, f: Ast, make: [str: [str]], same: str = "") -> str {
   let needs = none()
   for t in f.kids[9].kids {
     if t.kids[0].text == "requires" {
@@ -128,6 +128,10 @@ fn trial(k: int, f: Ast, make: [str: [str]]) -> str {
   let lets = f.kids[1].kids.map(fn(p) => "    let \(p.kids[0].text) = \(maker(p.kids[1].text, make)!)(plank_size)\n").join("")
   let shown = names.map(fn(n) => "\\(str([\(n)])[1..-1])").join(", ")
   let name = f.kids[0].text
+  let call = "\(name)(\(names.join(", ")))"
+  let near = if f.kids[2].text == "float" { "abs(plank_got - plank_was) <= 0.000000001 * max(1.0, abs(plank_was)) or (plank_got != plank_got and plank_was != plank_was) or plank_got == plank_was" } else { "plank_got == plank_was" }
+  let act = if same == "" { call } else { "let plank_was = \(same)(\(names.join(", ")))\n      let plank_got = \(call)\n      if not (\(near)) { throw \"the C gives \\(plank_was) and this gives \\(plank_got)\" }" }
+
   return [
     "fn plank_try\(k)() {",
     "  var plank_ran = 0",
@@ -138,7 +142,7 @@ fn trial(k: int, f: Ast, make: [str: [str]]) -> str {
     "    plank_ran += 1",
     "    let plank_args = \"\(shown)\"",
     "    try {",
-    "      \(name)(\(names.join(", ")))",
+    "      \(act)",
     "    } catch plank_e {",
     "      print(\"\\nplank: broke\\n\(name)(\" + plank_args + \")\\n\" + plank_e)",
     "      return",
@@ -155,6 +159,95 @@ fn give_it_a_go(exe: str, k: int) -> (str, int) {
   let seed = quote(env("PLANK_SEED") ?? "1")  # the same file gets the same answer every time
   let out = run("exec 2>/dev/null; PLANK_SEED=\(seed) \(quote(exe)) \(k) </dev/null & p=$!; (sleep 20; kill -9 $p) >/dev/null & w=$!; wait $p; c=$?; kill $w; exit $c")
   return (out, status())
+}
+
+# a function whose whole body is one block of C, and that C can be called: the C
+fn plain_c(f: Ast) -> str? {
+  let body = f.kids[3].kids
+  if len(body) != 1 or len(f.kids[5].kids) > 0 or len(f.kids[1].kids) == 0 or c_type(f.kids[2].text) == "" {
+    return nil
+  }
+  let said = english_of(f) ?? ""
+  if not said.starts_with("```c\n") or not is_fence(said) or len(f.kids[1].kids.filter(fn(p) => c_type(p.kids[1].text) == "")) > 0 {
+    return nil
+  }
+  return said.split("\n")[1..-1].join("\n")
+}
+
+# does it do more than work out an answer? Then it is not run
+fn reaches_out(code: str) -> bool {
+  return code.matches("(^|[^A-Za-z0-9_])(system|popen|exec[a-z]*|fork|kill|open|fopen|freopen|remove|unlink|rename|rmdir|mkdir|socket|connect|exit|abort|write|asm|__asm__|syscall)[ \t]*\\(")
+}
+
+fn c_type(ty: str) -> str {
+  match ty {
+    "int" { return "long long" }
+    "float" { return "double" }
+    "bool" { return "_Bool" }
+    "str" { return "const char *" }
+    else { return "" }
+  }
+}
+
+# the block as a C function called plank_c. It is the inside of one, with the parameters by their names, or a whole one
+fn as_c(f: Ast, code: str) -> str {
+  let name = f.kids[0].text
+  let params = f.kids[1].kids.map(fn(p) => c_type(p.kids[1].text) + " " + p.kids[0].text).join(", ")
+  let head = c_type(f.kids[2].text) + " plank_c(" + params + ")"
+  let top = "#include <stdint.h>\n#include <stdbool.h>\n#include <stdlib.h>\n#include <string.h>\n#include <ctype.h>\n#include <math.h>\n"
+  if code.matches("(^|\n)[A-Za-z_][A-Za-z0-9_ \t*]*[ *]\(name)[ \t]*\\([^)]*\\)[ \t\n]*\\{") {
+    return "\(top)#define \(name) plank_whole\n\(code)\n#undef \(name)\n\(head) {\n  return plank_whole(\(f.kids[1].kids.map(fn(p) => p.kids[0].text).join(", ")));\n}\n"
+  }
+  return "\(top)\(head) {\n\(code)\n}\n"
+}
+
+# does the Plank of a function give what its C does, on random arguments? ok, FAIL with the first that differ, or skip
+# with why it could not be told
+fn same_as_c(path: str, f: Ast, code: str) -> (str, str) {
+  if reaches_out(code) {
+    return ("skip", "it reaches outside the program, so it was not run")
+  }
+  let make: [str: [str]] = [:]
+  for p in f.kids[1].kids {
+    maker(p.kids[1].text, make)
+  }
+  let lines = source(path).split("\n")
+  for i, l in lines {
+    if l.matches("^fn[ \t]+main[^A-Za-z0-9_]") {
+      lines[i] = l.replace("fn main", "fn plank_main")
+    }
+  }
+  let k = f.kids
+  let ext = "extern fn plank_c(\(k[1].kids.map(fn(p) => p.kids[0].text + ": " + p.kids[1].text).join(", "))) -> \(k[2].text)\n"
+  # C counts bytes and Plank counts letters, so they can only agree on letters of one byte
+  let makers = make.values().map(fn(m) => m[1]).join("").replace("é世", "x~")
+  let whole = lines.join("\n") + "\n" + ext + makers + trial(0, f, make, "plank_c") + "fn main() {\n  plank_try0()\n}\n"
+  let dir = run("mktemp -d").trim()
+  let c = dir + "/same.c"
+  let object = dir + "/same.o"
+  let exe = dir + "/same"
+  write_file(c, as_c(f, code))
+  run("clang -w -O1 -fwrapv -c \(quote(c)) -o \(quote(object)) 2>&1")
+  var got = ("skip", "clang does not take the C as it stands")
+  if status() == 0 {
+    build(path, whole, exe, false, true, more: quote(object))
+    let (heard, code) = give_it_a_go(exe, 0)
+    let last = heard.split("\nplank: ")[-1].split("\n")
+    let said = last[1..].join("\n").trim()
+    if last[0] == "broke" {
+      got = ("FAIL", said)
+    } else if last[0] == "ran" and said != "0" {
+      got = ("ok", said)
+    } else {
+      got = ("skip", if last[0] == "ran" { "no random arguments met its requires" } else if code == 137 { "it was still running after 20 seconds" } else { "the C crashes on some arguments; a requires can rule them out" })
+    }
+  }
+  for file in [c, object, exe, dir] {
+    if exists(file) {
+      remove_file(file)
+    }
+  }
+  return got
 }
 
 # say what happened to each function in out; with only, try just that one

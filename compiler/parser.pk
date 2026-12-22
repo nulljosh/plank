@@ -1059,7 +1059,8 @@ struct Parser {
     }
     if k == "str" {
       if len(t.holes) == 0 {
-        return node("Str", t.line, [s(t.parts[0])])
+        let whole = node("Str", t.line, [s(t.parts[0])])
+        return if is_fence(t.parts[0]) and self.tok().line > t.line { upto(whole, self.tok().line) } else { whole }
       }
       let bits = noasts()
       for i, p in t.parts {

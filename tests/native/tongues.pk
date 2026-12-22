@@ -1,0 +1,30 @@
+# Two functions in other languages. Their Plank is in tongues.written.pk, and no model is asked
+fn gcd(a: int, b: int) -> int
+  requires { a >= 0 and b >= 0 }
+{
+  ```c
+  // a "quote", a } and a \ mean nothing to Plank in here
+  while (b) {
+      long t = a % b;
+
+      a = b;
+      b = t;
+  }
+  return a;
+  ```
+}
+
+fn longest(words: [str]) -> str {
+  "What this does, and nothing for no words."
+  ```python
+  # the first of the longest
+  def longest(words):
+      return max(words, key=len)
+  ```
+}
+
+fn main() {
+  assert(gcd(12, 18) == 6 and gcd(0, 7) == 7)
+  assert(longest(["a", "ccc", "bbb"]) == "ccc" and longest([]) == "")
+  print("ok")
+}

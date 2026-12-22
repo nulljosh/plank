@@ -427,6 +427,35 @@ fn main() {
     want(read("asked0"), "struct Box {", "fn ages(text: str) -> [int]", "  fn num() -> float", "  object(fields: [str: Json])", "  fn has(x: T) -> bool")
     if "secret" in read("asked0") or "lib." in read("asked0"):
         bad.append("plank write told lib.pk about app.pk\n" + read("asked0")[-600:])
+    # code in another language: the C is run too, so a wrong answer is caught without a contract. Then a Markdown program
+    c = "  ```c\n  while (b) {\n      long t = a % b;\n\n      a = b;  // } \"\n      b = t;\n  }\n  return a;\n  ```\n"
+    page = "# Numbers\n\n````plank\nfn gcd(a: int, b: int) -> int\n  requires { a >= 0 and b >= 0 }\n{\n" + c + "}\n````\n\n```js\nnothing()\n```\n\n```plank\nfn vowels(s: str) -> int {\n  ```c\n  static int one(char c) { return strchr(\"aeiou\", c) != 0; }\n  int vowels(const char *s) {\n    int n = 0;\n    for (; *s; s++) n += one(*s);\n    return n;\n  }\n  ```\n}\n\nfn tail(xs: [str]) -> [str] {\n  \"This, but two:\"\n  ```python\n  def tail(xs):\n      return xs[-10:]\n  ```\n}\n\nfn main() {\n  print(gcd(12, 18), vowels(\"a plank\"), tail([\"a\", \"b\", \"c\"]))\n}\n```\n"
+    put("page.md", page)
+    want(ask("page.md"), "page.md:4: gcd is in English and has no Plank yet; run plank write page.md", "exit 1")
+    gcd = "fn gcd(a: int, b: int) -> int {\n  return if b == 0 { %s } else { gcd(b, a %% b) }\n}\n"
+    answers(gcd % "0", gcd % "a", "fn vowels(s: str) -> int {\n  return len(s.chars().filter(fn(c) => c in \"aeiou\"))\n}\n", "fn tail(xs: [str]) -> [str] {\n  return xs[max(0, len(xs) - 2)..]\n}\n")
+    want(ask("write", "--checked", "page.md"), "wrote gcd in page.written.pk, 3 lines, checked on 200 calls, not proved, the same as the C on 200 calls", "wrote vowels in page.written.pk, 3 lines, the same as the C on 200 calls", "wrote tail in page.written.pk, 3 lines\n", "exit 0")
+    want(read("asked0"), "```c\nwhile (b) {\n    long t = a % b;\n\n    a = b;", "The same answer for every argument")
+    want(read("asked1"), "It does not do what the C does:\ngcd(", "the C gives ")
+    want(ask("page.md"), '6 2 ["b", "c"]\nexit 0')
+    want(ask("fmt", "--check", "page.written.pk"), "exit 0")
+    put("page.md", page.replace("      return xs", "    return xs"))  # an indent means something in Python
+    want(ask("page.md"), "the Plank for tail was made from other words")
+    put("odd.pk", "fn f(a: int) -> int {\n  ```c\n  return 10 / a;;; }\n  ```\n}\n\nfn main() {\n  print(f(1))\n}\n")
+    answers("fn f(a: int) -> int {\n  return 10 / a\n}\n")
+    want(ask("write", "odd.pk"), "not compared with the C: clang does not take the C as it stands", "exit 0")
+    put("odd.pk", "fn f(s: str) -> str {\n  ```c\n  char *r = strdup(s);\n  if (strlen(r) > 3) r[3] = 0;\n  return r;\n  ```\n}\n\nfn g(a: int) -> int {\n  ```c\n  system(\"touch ran\");\n  return a;\n  ```\n}\n\nfn main() {\n  print(f(\"abcd\"), g(1))\n}\n")
+    answers("fn f(s: str) -> str {\n  return s[..min(3, len(s))]\n}\n", "fn g(a: int) -> int {\n  return a\n}\n")
+    want(ask("write", "--checked", "odd.pk"), "wrote f in odd.written.pk, 3 lines, the same as the C on 200 calls", "wrote g in odd.written.pk, 3 lines, not compared with the C: it reaches outside", "exit 0")
+    if os.path.exists(d + "/ran"):
+        bad.append("plank write ran C that starts a program")
+    put("odd.pk", "fn f(a: int) -> int {\n  let b = 1\n  ```c\n  return a;\n  ```\n  return b\n}\n\nfn main() {\n  print(f(1))\n}\n")
+    want(ask("odd.pk"), "odd.pk:3: a ``` block is all a function has", "exit 1")
+    for text, why in (("```c\n  return a;\n}\n", "odd.pk:2: this ``` block never ends"), ("```c return a;\n  ```\n}\n", "odd.pk:2: a ``` block starts with a line that has only ```")):
+        put("odd.pk", "fn f(a: int) -> int {\n  " + text)
+        want(ask("odd.pk"), why, "exit 1")
+        mine = subprocess.run(["./plank", "fmt", d + "/odd.pk"], capture_output=True, text=True)
+        want(mine.stdout + mine.stderr, why)
     # English that is gone takes its Plank with it; a mistake elsewhere comes before any asking; methods cannot be English
     put("out.pk", 'fn main() {\n  print("made")\n}\n')
     want(ask("write", "out.pk"), "removed out.written.pk", "nothing here is in English")

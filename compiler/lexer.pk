@@ -149,6 +149,52 @@ fn unescape(body: [str], line: int) -> ([str], [str]) {
   return (parts, holes)
 }
 
+# "```c", some lines and "```": code in another language, as the text it stands for
+fn is_fence(text: str) -> bool {
+  let lines = text.split("\n")
+  if len(lines) < 2 or lines[-1] != "```" or not lines[0].matches("^```[A-Za-z0-9+#.-]*$") {
+    return false
+  }
+  return len(lines[1..-1].filter(fn(l) => l.trim() == "```" or l != l.replace_all("[ \t\r]+$", ""))) == 0
+}
+
+# the block that opens at start, the first thing on its line: what it says without its indent, where it ends, and how
+# many lines down that is
+fn fenced(cs: [str], start: int, line: int) -> (str, int, int) {
+  var from = start
+  while from > 0 and cs[from - 1] != "\n" {
+    from -= 1
+  }
+  var to = start
+  var at = 0  # the line inside it
+  let said = none()
+  while true {
+    var next = to
+    while next < len(cs) and cs[next] != "\n" {
+      next += 1
+    }
+    var skip = to
+    while at > 0 and skip < next and skip - to < start - from and cs[skip] in [" ", "\t"] {
+      skip += 1
+    }
+    let l = text(cs, skip, next).replace_all("[ \t\r]+$", "")
+    if at == 0 and not l.matches("^```[A-Za-z0-9+#.-]*$") {
+      throw "\(line): a ``` block starts with a line that has only ``` and the name of a language, like ```c"
+    }
+    if at > 0 and l.trim() == "```" {
+      said.append("```")
+      return (said.join("\n"), next, at)
+    }
+    said.append(l)
+    if next >= len(cs) {
+      throw "\(line): this ``` block never ends, add a line with ```"
+    }
+    to = next + 1
+    at += 1
+  }
+  return ("", start, 0)
+}
+
 # notes collects the comments, for plank fmt
 fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
   let cs = src.chars()
@@ -179,6 +225,15 @@ fn lex(src: str, first: int = 1, notes: [Tok] = []) -> [Tok] {
         }
       }
       pos = end
+      continue
+    }
+    if c == "`" and bare and text(cs, pos, min(pos + 3, n)) == "```" {
+      docs = none()
+      bare = false
+      let (said, end, down) = fenced(cs, pos, line)
+      toks.append(Tok("str", "", line, parts: [said]))
+      pos = end
+      line += down
       continue
     }
     if c == " " or (c < " " and c != "\n") {  # spaces, tabs and carriage returns; Plank has no \r escape

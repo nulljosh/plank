@@ -18,7 +18,7 @@
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
     plank lsp               what an editor talks to: mistakes as you type, hover, completion (see editors/)
-    plank write files...    give every function written in plain English its Plank, from a model, once; proved when its contract is about ints
+    plank write files...    give every function written in plain English, or in C, Python or another language between ``` lines, its Plank, from a model, once; proved when its contract is about ints
     plank lock [--update] files...   pin every package they import to one commit, in plank.lock
     plank tokens files...   the tokens the lexer sees, one per line (compiler/plank.pk prints the same)
     plank ast files...      the tree the parser builds, one top-level item per line (compiler/plank.pk prints the same)
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "60.0.0"
+VERSION = "70.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"
@@ -132,6 +132,36 @@ class Hex(int):
         return self.text
 
 
+FENCE = re.compile(r"```[A-Za-z0-9+#.-]*")
+
+
+def is_fence(text):
+    """"```c", some lines and "```": code in another language, as the text it stands for."""
+    lines = text.split("\n")
+    return (len(lines) > 1 and lines[-1] == "```" and FENCE.fullmatch(lines[0]) is not None
+            and not any(l.strip(" \t\r") == "```" or l != l.rstrip(" \t\r") for l in lines[1:-1]))
+
+
+def fenced(src, start, line):
+    """The block that opens at start: what it says without its indent, where it ends, and how many lines down that is."""
+    indent, said, to, at = start - (src.rfind("\n", 0, start) + 1), [], start, 0
+    while True:
+        end = src.find("\n", to)
+        end = len(src) if end < 0 else end
+        l = src[to:end]
+        if at:
+            l = l[min(indent, len(l) - len(l.lstrip(" \t"))):]
+        l = l.rstrip(" \t\r")
+        if at == 0 and not FENCE.fullmatch(l):
+            raise PlankError(line, "a ``` block starts with a line that has only ``` and the name of a language, like ```c")
+        if at and l.strip(" \t") == "```":
+            return "\n".join(said + ["```"]), end, at
+        said.append(l)
+        if end >= len(src):
+            raise PlankError(line, "this ``` block never ends, add a line with ```")
+        to, at = end + 1, at + 1
+
+
 def lex(src, line=1, comments=None):
     toks, pos, depth, blocks = [], 0, 0, []
     docs, bare = [], True  # the comment lines just above, and whether this line has had a token yet
@@ -142,6 +172,12 @@ def lex(src, line=1, comments=None):
             toks.append(Tok("str", unescape(src[pos + 1:end - 1], line), line))
             line += src.count("\n", pos, end)
             pos = end
+            continue
+        if bare and src.startswith("```", pos):
+            docs, bare = [], False
+            said, pos, down = fenced(src, pos, line)
+            toks.append(Tok("str", said, line))
+            line += down
             continue
         m = TOKEN_RE.match(src, pos)
         if not m:
@@ -993,7 +1029,10 @@ class Parser:
             return n
         if t.kind == "str":
             if isinstance(t.val, str):
-                return Str(t.line, t.val)
+                whole = Str(t.line, t.val)
+                if is_fence(t.val) and self.tok.line > t.line:
+                    whole.end = self.tok.line
+                return whole
             return Interp(t.line, [Str(t.line, p) if isinstance(p, str) else interp_expr(*p) for p in t.val])
         if t.kind == "nil":
             return Nil(t.line)
@@ -1279,6 +1318,9 @@ class Fmt:
             if isinstance(s.expr, Binary) and s.expr.left is s.target and s.expr.op in "+-*/%":
                 return self.emit(indent, f"{e(s.target)} {s.expr.op}= {e(s.expr.right)}", s.line)
             return self.emit(indent, f"{e(s.target)} = {e(s.expr)}", s.line)
+        if isinstance(s, ExprStmt) and isinstance(s.expr, Str) and is_fence(s.expr.val):
+            self.lines += [l and " " * indent + l for l in s.expr.val.split("\n")]
+            return
         if isinstance(s, ExprStmt):
             return self.emit(indent, e(s.expr), s.line)
         if isinstance(s, Return):

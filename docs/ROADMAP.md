@@ -27,9 +27,8 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 
 ## The road to 100
 
-Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`. 14 `plank prove`, for ints and bools. 16 `uses { files }`: what a function may touch. 18 `invariant` and `decreases`: loops that prove. 20 runs in a page: `plank build x.pk -o x.wasm`, and the landing and the book run code live. 25 `plank write` keeps only what is proved. 30 `--bare`: no OS and no runtime, sized ints, bits, and raw memory inside `unsafe`. 40 `own struct`: one owner, borrows checked, dropped at the closing brace. 50 Joshua's own tools: the journal's linter and the commit graphs, and the constants, `+` on lists, `warn`, `char` and `code` they asked for. 60 `plank build --proved`: an index that is proved to be in range, and an invariant that is proved, cost nothing at run time, and an `ensures` costs next to nothing anywhere.
+Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`. 14 `plank prove`, for ints and bools. 16 `uses { files }`: what a function may touch. 18 `invariant` and `decreases`: loops that prove. 20 runs in a page: `plank build x.pk -o x.wasm`, and the landing and the book run code live. 25 `plank write` keeps only what is proved. 30 `--bare`: no OS and no runtime, sized ints, bits, and raw memory inside `unsafe`. 40 `own struct`: one owner, borrows checked, dropped at the closing brace. 50 Joshua's own tools: the journal's linter and the commit graphs, and the constants, `+` on lists, `warn`, `char` and `code` they asked for. 60 `plank build --proved`: an index that is proved to be in range, and an invariant that is proved, cost nothing at run time, and an `ensures` costs next to nothing anywhere. 70 one file, any language: a function's body can be C, Python, Swift or Markdown, `plank write` turns it into Plank and compares it with the C, and a Markdown file is a program.
 
-- **70** one file, any language. C, Swift or markdown beside the English, and the writer turns each into Plank (#51) `[opus]`
 - **80** the compiler's own passes carry contracts, and they are proved `[fable]`
 - **100** stable. Code from 5.0 still compiles, and the language has stopped changing `[sonnet]`
 
@@ -43,6 +42,6 @@ Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS 
 
 ## Rules
 
-- Nothing starts until something real needs it. 70 is the next number
+- Nothing starts until something real needs it. 80 is the next number
 - Ownership and proofs are things you ask for. A plain script still looks like 10
 - `plank.py` stays one readable file, the bootstrap, fixed but not grown. Features go in `compiler/`

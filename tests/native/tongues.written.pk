@@ -1,0 +1,40 @@
+# Made by plank write. Read it and check it in: builds use this. Delete a function here to have it written again.
+# ```c
+# // a "quote", a } and a \ mean nothing to Plank in here
+# while (b) {
+#     long t = a % b;
+# 
+#     a = b;
+#     b = t;
+# }
+# return a;
+# ```
+fn gcd(a: int, b: int) -> int {
+  var x = a
+  var y = b
+  while y > 0
+    invariant { x >= 0 and y >= 0 }
+    decreases { y }
+  {
+    let t = x % y
+    x = y
+    y = t
+  }
+  return x
+}
+
+# What this does, and nothing for no words.
+# ```python
+# # the first of the longest
+# def longest(words):
+#     return max(words, key=len)
+# ```
+fn longest(words: [str]) -> str {
+  var best = ""
+  for w in words {
+    if len(w) > len(best) {
+      best = w
+    }
+  }
+  return best
+}
