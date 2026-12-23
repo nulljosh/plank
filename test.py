@@ -107,10 +107,10 @@ if fails:
 # plank check finds the two functions in tests/contracts.pk that are wrong on purpose, and passes the rest;
 # it never calls a function that could write a file, and it survives a crash, a hang and a requires nothing can meet
 import tempfile
-want = {"divide": "ok", "largest": "FAIL", "biggest": "skip", "push": "FAIL", "half": "ok", "quarter": "ok", "count": "ok", "Account.take": "skip"}
+want = {"divide": "ok", "largest": "FAIL", "biggest": "skip", "push": "FAIL", "half": "ok", "quarter": "ok", "count": "ok", "Account.take": "ok"}
 def verdicts(path):
     out = subprocess.run([PLANK, "check", path], capture_output=True, text=True)
-    return out.returncode, {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|skip) +([\w.]+)", out.stdout, re.M)}, out.stdout + out.stderr
+    return out.returncode, {m[2]: m[1] for m in re.finditer(r"^(ok|FAIL|skip) +([\w.<>]+)", out.stdout, re.M)}, out.stdout + out.stderr
 odd = os.path.join(tempfile.mkdtemp(), "odd.pk")
 open(odd, "w").write("""fn helper(p: str) {
   write_file(p, "x")
@@ -122,8 +122,25 @@ fn big(a: int, q: float?, d: [str: int]) -> int requires { a > 900 } ensures { r
   print("plank: noise")
   return a
 }
+struct Pot {
+  n: int
+  fn less(by: int) -> int requires { by > 0 } ensures { result < self.n } { return self.n - by }
+  fn half() -> int ensures { result * 2 == self.n } { return self.n / 2 }
+}
+struct Box<T> {
+  xs: [T]
+  fn put(x: T) ensures { len(self.xs) == old(len(self.xs)) + 1 } { self.xs.append(x) }
+}
+struct Link {
+  next: Link?
+  fn end() -> bool ensures { result == (self.next == nil) } { return self.next == nil }
+}
+fn rest<T>(xs: [T]) -> [T] requires { len(xs) > 0 } ensures { len(result) == len(xs) } { return xs[1..] }
+fn minus<T>(a: T, b: T) -> T ensures { result + b == a } { return a - b }
 """)
-for path, hope in ((("tests/contracts.pk"), want), (odd, {"danger": "skip", "never": "skip", "mean": "FAIL", "big": "ok"})):
+odd_hope = {"danger": "skip", "never": "skip", "mean": "FAIL", "big": "ok", "Pot.less": "ok", "Pot.half": "FAIL", "Box<int>.put": "ok", "Box<str>.put": "ok",
+            "Link.end": "skip", "rest<int>": "FAIL", "rest<str>": "FAIL", "minus<int>": "ok", "minus<str>": "skip"}
+for path, hope in ((("tests/contracts.pk"), want), (odd, odd_hope)):
     code, got, said = verdicts(path)
     ok = code == 1 and got == hope
     print(("ok   " if ok else "FAIL ") + "plank check " + os.path.basename(path))

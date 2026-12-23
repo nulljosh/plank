@@ -14,12 +14,46 @@ fn outside() -> [str] {
   return ["input", "read_stdin", "write_file", "append_file", "mkdir", "remove_file", "run", "http", "sleep", "exit", "peek_u8", "peek_u16", "peek_u32", "peek_i8", "peek_i16", "peek_i32", "poke_u8", "poke_u16", "poke_u32", "poke_i8", "poke_i16", "poke_i32"]
 }
 
-# the name of a function that makes a random ty no bigger than n, with its source and that of any it needs added to out;
-# nil for a type nobody can make up
-fn maker(ty: str, out: [str: [str]]) -> str? {
-  if ty in out {
-    return out[ty][0]
+# one call to try. on is the type it is a method of, and binds says what its type parameters stand for
+struct Tried {
+  f: Ast
+  name: str
+  on: str = ""
+  binds: [str: str] = [:]
+
+  # the types it has to be given: its own when it is a method, then its parameters
+  fn wants() -> [str] {
+    let types = none()
+    if self.on != "" {
+      types.append(self.on)
+    }
+    for p in self.f.kids[1].kids {
+      types.append(swap_names(p.kids[1].text, self.binds))
+    }
+    return types
   }
+}
+
+# the struct ty is, when its fields can be filled in here: not an own struct, one from a named module, or a Set
+fn struct_of(ty: str, items: [Item]) -> Ast? {
+  let parts = generic_parts(ty)
+  let base = if len(parts) > 0 { parts[0] } else { ty }
+  for it in items {
+    if it.a.kind == "Struct" and it.key == base and len(tparams_of(it.a)) == max(len(parts) - 1, 0) and len(it.binds) == 0 and it.a.kids[5].text != "true" and it.a.line < 900 * stride() {
+      return it.a
+    }
+  }
+  return nil
+}
+
+# the name of a function that makes a random ty no bigger than n, with its source and that of any it needs added to out;
+# nil for a type nobody can make up, which out remembers with no name. A struct that holds its own type is one of those
+fn maker(ty: str, out: [str: [str]], items: [Item] = []) -> str? {
+  if ty in out {
+    return if out[ty][0] != "" { out[ty][0] } else { nil }
+  }
+  let name = "plank_make\(len(out))"
+  out[ty] = ["", ""]
   var body = ""
   let kv = kv_of(ty)
   if ty == "int" {
@@ -33,26 +67,48 @@ fn maker(ty: str, out: [str: [str]]) -> str? {
   } else if ty == "str" {
     body = "var s = \"\"\n  for i in 0..random(0, min(n, 12)) { s += \"ab zQ09,-\\n\\\"é世\"[random(0, 12)] }\n  return s"
   } else if is_opt(ty) {
-    if let part = maker(inside(ty), out) {
+    if let part = maker(inside(ty), out, items) {
       body = "return if random(0, 3) == 0 { nil } else { \(part)(n) }"
     }
   } else if len(kv) > 0 {
-    if let key = maker(kv[0], out) {
-      if let val = maker(kv[1], out) {
+    if let key = maker(kv[0], out, items) {
+      if let val = maker(kv[1], out, items) {
         body = "let d: \(ty) = [:]\n  for i in 0..random(0, min(n, 12)) { d[\(key)(n)] = \(val)(n) }\n  return d"
       }
     }
   } else if is_list(ty) {
-    if let part = maker(elem_of(ty), out) {
+    if let part = maker(elem_of(ty), out, items) {
       body = "let xs: \(ty) = []\n  for i in 0..random(0, min(n, 12)) { xs.append(\(part)(n)) }\n  return xs"
+    }
+  } else if let st = struct_of(ty, items) {
+    let binds: [str: str] = [:]
+    let parts = generic_parts(ty)
+    for i, t in tparams_of(st) {
+      binds[t] = parts[i + 1]
+    }
+    let fields = none()
+    for p in st.kids[1].kids {
+      if let part = maker(swap_names(p.kids[1].text, binds), out, items) {
+        fields.append(part + "(n)")
+      }
+    }
+    if len(fields) == len(st.kids[1].kids) {
+      body = "return \(ty)(\(fields.join(", ")))"
     }
   }
   if body == "" {
     return nil
   }
-  let name = "plank_make\(len(out))"
   out[ty] = [name, "fn \(name)(n: int) -> \(ty) {\n  \(body)\n}\n"]
   return name
+}
+
+fn copy_makers(d: [str: [str]]) -> [str: [str]] {
+  let out: [str: [str]] = [:]
+  for k, v in d {
+    out[k] = v
+  }
+  return out
 }
 
 # every name a piece of the tree mentions, in the order it was written
@@ -137,14 +193,14 @@ fn limits(cond: Ast, name: str, out: [str: int]) {
 }
 
 # Plank that makes one argument. An int its requires keeps between two numbers is picked there, half of them near the first
-fn argument(p: Ast, needs: [Ast], make: [str: [str]]) -> str {
-  let any = "\(maker(p.kids[1].text, make)!)(plank_size)"
-  if p.kids[1].text != "int" {
+fn argument(name: str, ty: str, needs: [Ast], make: [str: [str]]) -> str {
+  let any = "\(maker(ty, make)!)(plank_size)"
+  if ty != "int" {
     return any
   }
   let found: [str: int] = [:]
   for t in needs {
-    limits(t, p.kids[0].text, found)
+    limits(t, name, found)
   }
   let low = found.get("low", 0)
   let high = found.get("high", 0)
@@ -154,21 +210,30 @@ fn argument(p: Ast, needs: [Ast], make: [str: [str]]) -> str {
   return if "low" in found { "\(low) + abs(\(any))" } else if "high" in found { "\(high) - abs(\(any))" } else { any }
 }
 
-# the loop that tries one function. With same, the name of a C function that has to give the same answer
-fn trial(k: int, f: Ast, make: [str: [str]], same: str = "") -> str {
+# the loop that tries one function. With same, the name of a C function that has to give the same answer. A method is
+# called on a self made up like any other argument, so its requires reads as it was written
+fn trial(k: int, t: Tried, make: [str: [str]], same: str = "") -> str {
+  let f = t.f
   let needs = none()
-  let clauses = f.kids[9].kids.filter(fn(t) => t.kids[0].text == "requires").map(fn(t) => t.kids[2])
-  for t in f.kids[9].kids {
-    if t.kids[0].text == "requires" {
-      needs.append("(" + Fmt([]).expr(t.kids[2], 0) + ")")
+  let clauses = f.kids[9].kids.filter(fn(c) => c.kids[0].text == "requires").map(fn(c) => c.kids[2])
+  for c in f.kids[9].kids {
+    if c.kids[0].text == "requires" {
+      needs.append("(" + Fmt([]).expr(c.kids[2], 0) + ")")
     }
   }
   let ok = if len(needs) > 0 { needs.join(" and ") } else { "true" }
   let names = f.kids[1].kids.map(fn(p) => p.kids[0].text)
-  let lets = f.kids[1].kids.map(fn(p) => "    let \(p.kids[0].text) = \(argument(p, clauses, make))\n").join("")
-  let shown = names.map(fn(n) => "\\(str([\(n)])[1..-1])").join(", ")
+  let given = if t.on != "" { ["self"] } else { none() }
+  for n in names {
+    given.append(n)
+  }
+  var lets = ""
+  for i, ty in t.wants() {
+    lets += "    let \(given[i]) = \(argument(given[i], ty, clauses, make))\n"
+  }
   let name = f.kids[0].text
-  let call = "\(name)(\(names.join(", ")))"
+  let shown = (if t.on != "" { "\\(str([self])[1..-1])." } else { "" }) + name + "(" + names.map(fn(n) => "\\(str([\(n)])[1..-1])").join(", ") + ")"
+  let call = (if t.on != "" { "self." } else { "" }) + "\(name)(\(names.join(", ")))"
   let near = if f.kids[2].text == "float" { "abs(plank_got - plank_was) <= 0.000000001 * max(1.0, abs(plank_was)) or (plank_got != plank_got and plank_was != plank_was) or plank_got == plank_was" } else { "plank_got == plank_was" }
   let act = if same == "" { call } else { "let plank_was = \(same)(\(names.join(", ")))\n      let plank_got = \(call)\n      if not (\(near)) { throw \"the C gives \\(plank_was) and this gives \\(plank_got)\" }" }
 
@@ -184,7 +249,7 @@ fn trial(k: int, f: Ast, make: [str: [str]], same: str = "") -> str {
     "    try {",
     "      \(act)",
     "    } catch plank_e {",
-    "      print(\"\\nplank: broke\\n\(name)(\" + plank_args + \")\\n\" + plank_e)",
+    "      print(\"\\nplank: broke\\n\" + plank_args + \"\\n\" + plank_e)",
     "      return",
     "    }",
     "  }",
@@ -192,6 +257,17 @@ fn trial(k: int, f: Ast, make: [str: [str]], same: str = "") -> str {
     "}",
     "",
   ].join("\n")
+}
+
+# the program, with a main that runs the trial its argument names
+fn with_trials(text: str, make: [str: [str]], jobs: [Tried]) -> str {
+  var trials = ""
+  var pick = ""
+  for k, t in jobs {
+    trials += trial(k, t, make)
+    pick += "  if args()[0] == \"\(k)\" { plank_try\(k)() }\n"
+  }
+  return text + make.values().map(fn(m) => m[1]).join("") + trials + "fn main() {\n\(pick)}\n"
 }
 
 # run one trial for at most 20 seconds: its output and its exit code
@@ -261,7 +337,7 @@ fn same_as_c(path: str, f: Ast, code: str) -> (str, str) {
   let ext = "extern fn plank_c(\(k[1].kids.map(fn(p) => p.kids[0].text + ": " + p.kids[1].text).join(", "))) -> \(k[2].text)\n"
   # C counts bytes and Plank counts letters, so they can only agree on letters of one byte
   let makers = make.values().map(fn(m) => m[1]).join("").replace("é世", "x~")
-  let whole = lines.join("\n") + "\n" + ext + makers + trial(0, f, make, "plank_c") + "fn main() {\n  plank_try0()\n}\n"
+  let whole = lines.join("\n") + "\n" + ext + makers + trial(0, Tried(f, k[0].text), make, "plank_c") + "fn main() {\n  plank_try0()\n}\n"
   let dir = run("mktemp -d").trim()
   let c = dir + "/same.c"
   let object = dir + "/same.o"
@@ -305,16 +381,16 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
     fail(explain(err, prog.files))
   }
   let lines = src.split("\n")
-  let make: [str: [str]] = [:]
-  let jobs = noasts()
-  let skipped = none()
+  var make: [str: [str]] = [:]
+  let found: [Tried] = []  # on still has its T here
+  let owners: [[str]] = []  # and these are the type parameters of on
   for f in items {
     let k = f.kids
     if f.kind in ["Struct", "Enum", "Trait", "Impl"] {
+      let ts = tparams_of(f)
       for m in (if f.kind == "Struct" { k[3] } else { k[2] }).kids {
-        if len(promises(m)) > 0 {
-          skipped.append("\(k[0].text).\(m.kids[0].text): methods are only checked as they run")
-        }
+        found.append(Tried(m, "\(k[0].text).\(m.kids[0].text)", k[0].text + (if len(ts) > 0 { "<" + ts.join(", ") + ">" } else { "" })))
+        owners.append(ts)
       }
     }
     if f.kind != "Fn" {
@@ -325,42 +401,85 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
       let at = lines[f.line - 1].find(word)!
       lines[f.line - 1] = lines[f.line - 1][..at] + "fn plank_main" + lines[f.line - 1][at + len(word)..]
     }
-    if len(promises(f)) == 0 or (only != "" and k[0].text != only) {
+    found.append(Tried(f, k[0].text))
+    owners.append(none())
+  }
+  let jobs: [Tried] = []
+  let generic: [Tried] = []
+  let skipped = none()
+  for i, t in found {
+    let name = t.name
+    if len(promises(t.f)) == 0 or (only != "" and name != only) {
       continue
     }
-    if k[0].text == "main" {
+    if name == "main" {
       skipped.append("main: it is the program")
       continue
     }
+    let own = tparams_of(t.f)
+    let plain = len(own) == 0 and len(owners[i]) == 0
+    let tries: [Tried] = []
+    for ty in if plain { [""] } else { ["int", "str"] } {
+      let binds: [str: str] = [:]
+      for p in owners[i] {
+        binds[p] = ty
+      }
+      for p in own {
+        binds[p] = ty
+      }
+      let on = swap_names(t.on, binds)
+      let called = (if on != "" { on + "." } else { "" }) + t.f.kids[0].text + (if len(own) > 0 { "<" + own.map(fn(p) => ty).join(", ") + ">" } else { "" })
+      tries.append(Tried(t.f, called, on, binds))
+    }
+    let scratch = if plain { make } else { copy_makers(make) }
     var odd: str? = nil
-    for p in k[1].kids {
-      if odd == nil and maker(p.kids[1].text, make) == nil {
-        odd = p.kids[1].text
+    for ty in tries[0].wants() {
+      if odd == nil and maker(ty, scratch, prog.items) == nil {
+        odd = ty
       }
     }
-    let whole = prog.items.filter(fn(it) => it.key == k[0].text)  # with its Plank, if it is in English
-    let touches = goes_outside(if len(whole) > 0 { whole[0].a } else { f }, prog.items)
-    if len(k[5].kids) > 0 {
-      skipped.append(k[0].text + ": it is generic, so there is no one type to try")
-    } else if len(k[1].kids) == 0 {
-      skipped.append(k[0].text + ": it takes no arguments")
+    let whole = prog.items.filter(fn(it) => it.key == name)  # with its Plank, if it is in English
+    let touches = goes_outside(if len(whole) > 0 { whole[0].a } else { t.f }, prog.items)
+    if len(tries[0].wants()) == 0 {
+      skipped.append(name + ": it takes no arguments")
     } else if odd != nil {
-      skipped.append("\(k[0].text): cannot make up a random \(odd!)")
+      skipped.append("\(name): cannot make up a random \(odd!)")
     } else if touches != nil {
-      skipped.append("\(k[0].text): it can reach \(touches!)(), which is not safe to call with made-up arguments")
+      skipped.append("\(name): it can reach \(touches!)(), which is not safe to call with made-up arguments")
     } else {
-      jobs.append(f)
+      for x in tries {
+        if plain {
+          jobs.append(x)
+        } else {
+          generic.append(x)
+        }
+      }
+    }
+  }
+  let text = lines.join("\n") + "\n"
+  if len(generic) > 0 {
+    try {
+      emit(path, with_trials(text, make, jobs), gaps)  # a mistake in the file itself is not one of int or str
+    } catch err {
+      fail(err)
+    }
+  }
+  for t in generic {  # not every body takes every type: a - b is nothing for a str
+    let more = copy_makers(make)
+    for ty in t.wants() {
+      maker(ty, more, prog.items)
+    }
+    try {
+      emit(path, with_trials(text, more, [t]), gaps)
+      make = more
+      jobs.append(t)
+    } catch err {
+      skipped.append(t.name + ": it does not compile for this type")
     }
   }
   var broke = 0
   if len(jobs) > 0 {
-    var trials = ""
-    var pick = ""
-    for k, f in jobs {
-      trials += trial(k, f, make)
-      pick += "  if args()[0] == \"\(k)\" { plank_try\(k)() }\n"
-    }
-    let whole = lines.join("\n") + "\n" + make.values().map(fn(m) => m[1]).join("") + trials + "fn main() {\n\(pick)}\n"
+    let whole = with_trials(text, make, jobs)
     let dir = run("mktemp -d").trim()
     let exe = dir + "/check"
     try {
@@ -368,8 +487,8 @@ fn check_file(path: str, out: [str], only: str = "") -> int {
     } catch err {
       fail(err)
     }
-    for k, f in jobs {
-      let name = f.kids[0].text
+    for k, t in jobs {
+      let name = t.name
       let (heard, code) = give_it_a_go(exe, k)
       let last = heard.split("\nplank: ")[-1].split("\n")
       let said = last[1..].join("\n").trim()
