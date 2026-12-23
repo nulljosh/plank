@@ -6400,7 +6400,7 @@ def makers(ty, out, items=()):
         body = f"let xs: {ty} = []\n  for i in 0..random(0, min(n, 12)) {{ xs.append({makers(ty[1:-1], out)}(n)) }}\n  return xs"
     elif struct_of(ty, items):
         st = struct_of(ty, items)
-        binds = dict(zip(st.tparams or [], (generic_name(ty) or ("", []))[1]))
+        binds = dict(zip([t.split(":")[0] for t in st.tparams or []], (generic_name(ty) or ("", []))[1]))  # without the bound
         parts = [makers(stand_in(t, binds), out, items) for _, t in st.fields]
         if None in parts:
             return None
