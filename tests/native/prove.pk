@@ -469,7 +469,30 @@ fn ten(a: i8) -> i8
   return if a < 0 { bit_and(a, 0x7F) } else { bit_xor(a, 1) }
 }
 
+# a match used as a value keeps the size of what it gives
+fn narrow(y: u8) -> u8
+  requires { y == 200 }
+  ensures { result >= 200 }
+{
+  let v = match y {
+    0 { y }
+    else { y }
+  }
+  return v + 100
+}
+
+fn picked(n: int) -> bool
+  ensures { result == (n == 0) }
+{
+  let hit = match n {
+    0 { true }
+    else { false }
+  }
+  return hit
+}
+
 fn main() {
+  assert(picked(0) and not picked(3))
   assert(sum(10) == 55 and product(-3, 7) == -21 and nested(3, 4) == 12 and gcd(12, 18) == 6 and fact(5) == 120 and down(4) == 0)
   assert(middle(2, 9) == 5 and percent(500) == 100 and clamp(3, 5) == 5)
   assert(days(2) == 28 and quarter_of(12) == 4 and even(10) and doubled(4) == 8)

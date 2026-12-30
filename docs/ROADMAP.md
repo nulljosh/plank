@@ -1,6 +1,6 @@
 # Roadmap
 
-Plank is at 40. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
+Plank is at 80. These numbers are milestones, not versions: releases were renumbered to 3.0.0 at milestone 100. Each number below is one idea finished, not a date. The direction from here: Rust's safety and Rattle's proofs, kept as easy to read as Swift.
 
 ## Who does what
 
@@ -28,7 +28,13 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 
 Done: 5 compiles itself. 6 shows every error in one run. 7 `plank lsp` and a VS Code extension. 8 `spawn`, `Channel`, `parallel`. 9 `plank lock` and the benchmark page. 10 functions in English with `plank write`. 12 traits: `trait`, `impl` and `<T: Shape>`. 14 `plank prove`, for ints and bools. 16 `uses { files }`: what a function may touch. 18 `invariant` and `decreases`: loops that prove. 20 runs in a page: `plank build x.pk -o x.wasm`, and the landing and the book run code live. 25 `plank write` keeps only what is proved. 30 `--bare`: no OS and no runtime, sized ints, bits, and raw memory inside `unsafe`. 40 `own struct`: one owner, borrows checked, dropped at the closing brace. 50 Joshua's own tools: the journal's linter and the commit graphs, and the constants, `+` on lists, `warn`, `char` and `code` they asked for. 60 `plank build --proved`: an index that is proved to be in range, and an invariant that is proved, cost nothing at run time, and an `ensures` costs next to nothing anywhere. 70 one file, any language: a function's body can be C, Python, Swift or Markdown, `plank write` turns it into Plank and compares it with the C, and a Markdown file is a program. 80 the compiler proves promises about itself: the whole lexer, the numbers in a wasm file, and where a line is. `plank prove` follows how long lists are for that.
 
-- **100** stable. Code from 5.0 still compiles, and the language has stopped changing `[sonnet]`
+What 81 to 99 borrow from [Rattle](https://github.com/anthropics/rattle): say what is trusted, leave evidence someone else can check, and measure it.
+
+- **84** what `plank prove` trusts, and its known holes, written down in `docs/TRUST.md` `[opus]`
+- **88** certificates: `plank prove --cert DIR` keeps every question it asked Z3, so anyone can ask them again without Plank `[opus]`
+- **92** the prover is tested against the compiler: random contracts, and nothing it calls proved ever breaks when run `[fable]`
+- **96** how well a model writes proved Plank: a fixed set of problems, a score per model, and a skill that teaches it `[sonnet]`
+- **100** stable, released as 3.0.0. Old code still compiles, and the language has stopped changing `[sonnet]`
 
 ## The road to 1000
 

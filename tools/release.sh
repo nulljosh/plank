@@ -30,6 +30,8 @@ if ! python3 test.py "$try/plank" >/tmp/plank-native-test.log; then
     echo "the native plank failed, nothing released"
     exit 1
 fi
+python3 tools/compat.py "$try/plank"  # old code still runs
+python3 tools/soundness.py "$try/plank"  # and nothing it calls proved breaks
 
 # the VS Code extension, packed from the locked versions CI tested
 vsix=.dist/plank-vscode-$v.vsix

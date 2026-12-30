@@ -8,6 +8,7 @@ class PlankLang < Formula
   url "$1"
   sha256 "$sum"
   license "MIT"
+  version_scheme 1  # 3.0.0 is newer than the 70.0.0 before it: the numbers were brought down once
 
   # clang builds Plank, and Plank uses it to build your programs; macOS has it already
   on_linux do

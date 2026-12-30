@@ -1,0 +1,114 @@
+# tools/eval.py gives these to a model one at a time through plank write, which keeps only what is proved.
+# Each is one function: its contract is the question, the English says what it is for.
+fn gap(a: int, b: int) -> int
+  requires { a >= -1000000 and a <= 1000000 and b >= -1000000 and b <= 1000000 }
+  ensures { result >= 0 and (result == a - b or result == b - a) }
+{
+  "How far apart two numbers are."
+}
+
+fn middle(a: int, b: int) -> int
+  requires { a >= 0 and a <= b }
+  ensures { a <= result and result <= b and result - a <= b - result and b - result <= result - a + 1 }
+{
+  "The number halfway between a and b, rounded down. It must work for numbers as big as an int holds."
+}
+
+fn biggest(a: int, b: int, c: int) -> int
+  ensures { result >= a and result >= b and result >= c }
+  ensures { result == a or result == b or result == c }
+{
+  "The largest of three numbers."
+}
+
+fn leap(year: int) -> bool
+  requires { year > 0 }
+  ensures { result == ((year % 4 == 0 and year % 100 != 0) or year % 400 == 0) }
+{
+  "Is this a leap year?"
+}
+
+fn month_days(month: int, year: int) -> int
+  requires { month >= 1 and month <= 12 and year > 0 }
+  ensures { result >= 28 and result <= 31 }
+  ensures { month != 2 or result == 28 or result == 29 }
+{
+  "How many days the month has."
+}
+
+fn pages(items: int, each: int) -> int
+  requires { items >= 0 and each > 0 }
+  ensures { result >= 0 }
+  ensures { items == 0 or (result - 1) * each < items }
+  ensures { result * each >= items or result * each < 0 }
+{
+  "How many pages it takes to show items, each page holding at most each of them. Numbers can be as big as an int holds."
+}
+
+fn add_capped(a: u8, b: u8) -> u8
+  ensures { int(result) == min(int(a) + int(b), 255) }
+{
+  "a plus b, stopping at 255 instead of wrapping round."
+}
+
+fn low_byte(n: u32) -> u8
+  ensures { int(result) == int(n) % 256 }
+{
+  "The lowest eight bits of n."
+}
+
+fn triangle(n: int) -> int
+  requires { n >= 0 and n < 1000000 }
+  ensures { result * 2 == n * (n + 1) }
+{
+  "Add up 1 to n with a loop."
+}
+
+fn times(a: int, b: int) -> int
+  requires { a >= -1000 and a <= 1000 and b >= 0 and b <= 1000 }
+  ensures { result == a * b }
+{
+  "Multiply a by b by adding, without using *."
+}
+
+fn root(n: int) -> int
+  requires { n >= 0 and n < 1000000000000 }
+  ensures { result * result <= n and (result + 1) * (result + 1) > n }
+{
+  "The whole part of the square root of n. Make it quick."
+}
+
+fn common(a: int, b: int) -> int
+  requires { a > 0 and b >= 0 }
+  ensures { result > 0 }
+{
+  "The greatest common divisor of a and b."
+}
+
+fn digits(n: int) -> int
+  requires { n >= 0 }
+  ensures { result >= 1 and result <= 19 }
+{
+  "How many digits n has when written out."
+}
+
+fn halvings(n: int) -> int
+  requires { n >= 1 }
+  ensures { result >= 0 and result <= 62 }
+{
+  "How many times n can be halved, rounding down, before it is 1."
+}
+
+fn next_multiple(n: int, step: int) -> int
+  requires { n >= 0 and n < 1000000000 and step > 0 and step < 1000000 }
+  ensures { result >= n and result < n + step and result % step == 0 }
+{
+  "The first multiple of step that is not below n."
+}
+
+fn down_from(n: int) -> int
+  requires { n >= 0 and n < 10000 }
+  ensures { result == 0 }
+{
+  "Call yourself with a smaller number until there is nothing left, then give back 0."
+}
