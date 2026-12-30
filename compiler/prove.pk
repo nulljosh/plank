@@ -1748,13 +1748,13 @@ fn ask_z3(script: str) -> [str] {
   let dir = run("mktemp -d").trim()
   let at = dir + "/ask.smt2"
   write_file(at, script)
-  let said = run("z3 -T:120 \(quote(at)) 2>&1")
+  let said = run("z3 -T:120 -memory:4096 \(quote(at)) 2>&1")
   remove_file(at)
   remove_file(dir)
   let lines = said.split("\n")
   # a question that runs out of time can cancel the push after it, and from there on the answers are about other things
   for i, l in lines {
-    if l.starts_with("(error") and "canceled" in l {
+    if "out of memory" in l or (l.starts_with("(error") and "canceled" in l) {
       return lines[..i]
     }
   }

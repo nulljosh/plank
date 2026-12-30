@@ -249,6 +249,7 @@ class Broken(Exception):
 
 
 def plank(*args):
+    print("     " + " ".join([args[1] if len(args) > 1 else "run"] + [os.path.basename(a) for a in args[2:] or args[:1]]), flush=True)
     return subprocess.run(args, capture_output=True, text=True, timeout=900)
 
 
@@ -304,7 +305,7 @@ def numbers(binary, r, dir, batch, count):
 
 # what may make a list shorter or longer in the middle of being walked, by its own name or another
 MOVES = ["", "", "", "if len(xs) > 0 {\n      let _g = xs.pop()\n    }", "if len(ys) > 0 {\n      let _g = ys.pop()\n    }",
-         "xs.append(7)", "ys.append(7)", "cut(xs)", "cut(ys)", "let c = fn() => cut(xs)\n    c()", "let box = Box(xs)\n    cut(box.items)",
+         "if len(xs) < 9 {\n      xs.append(7)\n    }", "if len(ys) < 9 {\n      ys.append(7)\n    }", "cut(xs)", "cut(ys)", "let c = fn() => cut(xs)\n    c()", "let box = Box(xs)\n    cut(box.items)",
          "let all = [xs]\n    cut(all[0])", "let two = (ys, 1)\n    cut(two.0)", "for one in [xs] {\n      cut(one)\n    }",
          "idle(xs)", "let zs = keep(ys)\n    cut(zs)", "if let zs = [xs].first() {\n      cut(zs)\n    }"]
 LISTS = """struct Box {

@@ -65,7 +65,8 @@ jobs:
       - name: old code still runs
         run: git fetch -q --depth 1 origin 8bb355bf566efebb54eef3d56e5d6bb0d4c011c2 && python3 tools/compat.py /tmp/new/plank
       - name: nothing proved breaks when run
-        run: python3 tools/soundness.py /tmp/new/plank --batches 3
+        # a cap, so something that eats memory fails by name instead of taking the runner with it
+        run: if [ "$RUNNER_OS" = Linux ]; then ulimit -v 8000000; fi; python3 tools/soundness.py /tmp/new/plank --batches 3
       - name: try the extension in a real VS Code
         if: runner.os == 'Linux'
         working-directory: editors/vscode
