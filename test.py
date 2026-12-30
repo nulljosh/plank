@@ -488,7 +488,7 @@ fn main() {
 
 # plank prove, on functions it can settle, ones that are wrong and ones it has to turn down. Arguments it says break a
 # contract have to break it when the program really runs
-PROVED = {"fold": "ok", "join": "ok", "wraps_bad": "FAIL", "bit": "ok", "shift_bad": "FAIL", "ten": "ok",
+PROVED = {"narrow": "FAIL", "picked": "ok", "fold": "ok", "join": "ok", "wraps_bad": "FAIL", "bit": "ok", "shift_bad": "FAIL", "ten": "ok",
           "middle": "ok", "middle_wrong": "FAIL", "size": "ok", "size_wrong": "FAIL", "clamp": "ok", "percent": "ok", "backwards": "FAIL",
           "sign_times": "ok", "guarded": "ok", "unguarded": "FAIL", "days": "ok", "quarter_of": "ok", "only_small": "ok", "only_small_wrong": "FAIL",
           "swapped": "ok", "shadow": "ok", "even": "ok", "odd": "ok", "on_sand": "open", "doubled": "ok", "never": "skip", "looped": "open",
@@ -511,7 +511,11 @@ def prover(plank):
     open(again, "w").write(open(src).read().split("fn main()")[0].replace("lib/scale.pk", lib).replace("-9223372036854775808", "-9223372036854775807 - 1") + "fn main() {\n" + calls.replace("-9223372036854775808", "-9223372036854775807 - 1") + "}\n")
     ran = subprocess.run([plank, again], capture_output=True, text=True)
     alone = subprocess.run([plank, "prove", "examples/fib.pk"], capture_output=True, text=True)
-    ok = got == PROVED and out.returncode == 1 and ran.stdout.split() == ["broke"] * list(PROVED.values()).count("FAIL") and alone.returncode == 0 and "endless: proved for every input it finishes on" in out.stdout and "gcd: proved for every input\n" in out.stdout
+    certs = tempfile.mkdtemp()  # what --cert keeps, asked again with Z3 alone
+    subprocess.run([plank, "prove", "--cert", certs, src], capture_output=True)
+    again_said = [subprocess.run(["z3", f], capture_output=True, text=True).stdout.split() for f in glob.glob(certs + "/*.smt2")]
+    held = len(again_said) >= list(PROVED.values()).count("ok") and {w for said in again_said for w in said} == {"unsat"}
+    ok = held and got == PROVED and out.returncode == 1 and ran.stdout.split() == ["broke"] * list(PROVED.values()).count("FAIL") and alone.returncode == 0 and "endless: proved for every input it finishes on" in out.stdout and "gcd: proved for every input\n" in out.stdout
     print(("ok   " if ok else "FAIL ") + f"plank prove settles {len(PROVED)} contracts, and the {len(broken)} it breaks do break")
     if not ok:
         print(out.stdout + out.stderr + ran.stdout + ran.stderr + alone.stdout + alone.stderr)
@@ -630,6 +634,12 @@ def bounds(plank):
     ran = subprocess.run([exe], capture_output=True, text=True) if got.returncode == 0 else got
     if got.stderr != want or ran.stdout != "ok\n":
         sys.exit(f"FAIL --proved\nwanted {want}got {got.stderr}{ran.stdout}{ran.stderr}")
+    slow = tempfile.mkdtemp()  # a Z3 that runs out of time part way keeps every check, and the build goes on
+    open(os.path.join(slow, "z3"), "w").write("#!/bin/sh\necho '(error \"line 1 column 5: push canceled\")'\n")
+    os.chmod(os.path.join(slow, "z3"), 0o755)
+    cut = subprocess.run([plank, "build", "--proved", src, "-o", exe], capture_output=True, text=True, env={**os.environ, "PATH": slow + os.pathsep + os.environ["PATH"]})
+    if cut.returncode or "0 of 21 index checks" not in cut.stderr:
+        sys.exit(f"FAIL --proved with a Z3 that gives up\n{cut.stderr}")
     no = subprocess.run([plank, "build", "--proved", "--bare", src], capture_output=True, text=True)
     if no.returncode != 2 or "--proved is for a normal binary" not in no.stderr:
         sys.exit(f"FAIL --proved --bare\n{no.stderr}")

@@ -45,6 +45,7 @@ struct Verdict {
   said: str = ""
   leans: [str] = []
   endless: bool = false  # nothing shows that it finishes
+  cert: str = ""  # of an ok one: every question that came back unsat, for a solver to be asked again
 }
 
 # a loop being walked: how many scopes there were outside it, and every way out of it or on to its next round
@@ -516,7 +517,7 @@ struct Prover {
       }
       "CallValue" {  # match as a value is a closure called on the spot
         if k[0].kind == "Lambda" and len(k[0].kids[0].kids) == 0 and len(k[0].kids[2].kids) == 1 and k[0].kids[2].kids[0].kind == "Match" and not contains_kind(k[0].kids[2], "Assign") {
-          return self.walk(k[0].kids[2], "int")
+          return self.walk(k[0].kids[2], "")
         }
         throw "it calls a closure on \(self.at(e.line))"
       }
@@ -1318,12 +1319,17 @@ struct Prover {
     self.loops = loops
     self.scopes = scopes
     self.live = true
+    var ty = ret
+    if ty == "" {  # a match used as a value: what its ways give says what it is, a u8 or a bool
+      let sized = mine.filter(fn(m) => width(m.v.ty) > 0)
+      ty = if len(sized) > 0 { sized[0].v.ty } else if len(mine) > 0 { mine[-1].v.ty } else { "int" }
+    }
     if len(mine) == 0 {  # every way through throws, so nothing after this happens
       self.path = "false"
-      return Term(if ret == "bool" { "false" } else { "0" }, ret)
+      return Term(if ty == "bool" { "false" } else { "0" }, ty)
     }
     self.path = self.name("(or \(mine.map(fn(m) => m.path).join(" ")))", "bool").v
-    var v = if mine[-1].v.ty == "void" { mine[-1].v } else { Term(mine[-1].v.v, ret) }
+    var v = if mine[-1].v.ty == "void" { mine[-1].v } else { Term(mine[-1].v.v, ty) }
     if v.ty == "void" {
       return v
     }
@@ -1742,10 +1748,17 @@ fn ask_z3(script: str) -> [str] {
   let dir = run("mktemp -d").trim()
   let at = dir + "/ask.smt2"
   write_file(at, script)
-  let said = run("z3 -T:120 \(quote(at)) 2>&1")
+  let said = run("z3 -T:120 -memory:4096 \(quote(at)) 2>&1")
   remove_file(at)
   remove_file(dir)
-  return said.split("\n")
+  let lines = said.split("\n")
+  # a question that runs out of time can cancel the push after it, and from there on the answers are about other things
+  for i, l in lines {
+    if "out of memory" in l or (l.starts_with("(error") and "canceled" in l) {
+      return lines[..i]
+    }
+  }
+  return lines
 }
 
 # the line after a marker
@@ -1858,9 +1871,11 @@ fn prove_one(key: str, fns: [str: Item], files: [str], world: Reach? = nil) -> V
   }
   var unsure = ""
   let checked: [str] = []
+  var cert = prelude() + p.out.join("\n") + "\n"
   for i, g in p.goals {
     let got = verdict_after(said, "goal \(i)")
     if got == "unsat" {
+      cert += "(push)\n(assert \(g.path))\n(assert (not \(g.cond)))\n(check-sat)\n(pop)\n"
       continue
     }
     let (file, line) = locate(g.line, files)
@@ -1890,7 +1905,7 @@ fn prove_one(key: str, fns: [str: Item], files: [str], world: Reach? = nil) -> V
     }
   }
   let still = if len(checked) == 0 { "" } else { ". Still checked as it runs: the index on line \(checked.join(", "))" }
-  return if unsure == "" { Verdict("ok", still, p.leans, p.endless) } else { Verdict("open", unsure, p.leans) }
+  return if unsure == "" { Verdict("ok", still, p.leans, p.endless, cert) } else { Verdict("open", unsure, p.leans) }
 }
 
 # does key, or anything it leans on, have a loop or a call that nothing shows an end to?
@@ -1913,7 +1928,7 @@ fn can_go_on(key: str, done: [str: Verdict]) -> bool {
 }
 
 # say what is known about each function with a contract in out, and give back how many are not proved
-fn prove_file(path: str, out: [str]) -> int {
+fn prove_file(path: str, out: [str], certs: str = "") -> int {
   let src = source(path)
   let prog = Program([path])
   let fns: [str: Item] = [:]
@@ -1946,6 +1961,14 @@ fn prove_file(path: str, out: [str]) -> int {
     }
   }
   let done = settle(mine, fns, prog.files, world_of(prog, fns, []))
+  if certs != "" {  # those it leans on too
+    let stem = path.split("/")[-1].replace(".pk", "")
+    for key in done.keys() {
+      if done[key].kind == "ok" {
+        write_file("\(certs)/\(stem).\(key.replace("/", "_")).smt2", done[key].cert)
+      }
+    }
+  }
   for key in mine {
     let v = done[key]
     if v.kind == "ok" {
@@ -2047,7 +2070,23 @@ fn has_z3() -> bool {
   return status() == 0
 }
 
-fn prove_files(paths: [str]) {
+fn prove_files(args: [str]) {
+  var certs = ""
+  let paths: [str] = []
+  var i = 0
+  while i < len(args) {
+    if args[i] == "--cert" {
+      if i + 1 >= len(args) {
+        warn("plank prove: --cert needs a folder")
+        exit(2)
+      }
+      certs = args[i + 1]
+      i += 2
+      continue
+    }
+    paths.append(args[i])
+    i += 1
+  }
   if len(paths) == 0 {
     warn("plank prove: need a .pk file")
     exit(2)
@@ -2056,10 +2095,17 @@ fn prove_files(paths: [str]) {
     warn("plank prove: this needs Z3, the prover: brew install z3, or apt install z3")
     exit(2)
   }
+  if certs != "" {
+    run("mkdir -p \(quote(certs))")
+    if status() != 0 {
+      warn("plank prove: cannot make the folder \(certs)")
+      exit(2)
+    }
+  }
   var missing = 0
   for path in paths {
     let said = none()
-    missing += prove_file(path, said)
+    missing += prove_file(path, said, certs)
     for l in said {
       print(l)
     }

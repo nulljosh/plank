@@ -46,6 +46,7 @@ plank build --proved file.pk leave out the index checks that are proved never to
 plank emit file.pk           print the LLVM IR
 plank check file.pk          try contracts on random arguments
 plank prove file.pk          show a contract holds for every argument there is
+plank prove --cert dir a.pk  keep the questions it asked Z3, to ask again without Plank
 plank repl                   try it a line at a time
 plank lsp                    what your editor talks to
 plank write file.pk          give functions written in English their Plank
@@ -110,6 +111,8 @@ FAIL middle
 ```
 
 That is `(a + b) / 2`, which goes wrong when the sum no longer fits. `plank check` never finds it.
+
+What an `ok` takes on trust is written down in [docs/TRUST.md](docs/TRUST.md), and how often a model can write code that gets one is in [docs/EVAL.md](docs/EVAL.md). There is a [skill](skills/plank-proofs/SKILL.md) that teaches it to.
 
 A loop says what stays true in it, and why it ends:
 

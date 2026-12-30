@@ -13,7 +13,7 @@
     plank emit hello.pk     print the LLVM IR
     plank test [dir]        run every .pk in dir (default tests/); each must print ok
     plank check files...    try every function that has a contract on random arguments, and show any that break it
-    plank prove files...    show that a contract on ints and bools holds for every argument there is (needs z3)
+    plank prove files...    show that a contract on ints and bools holds for every argument there is (needs z3); --cert DIR keeps the questions, to be asked again
     plank repl              type Plank a line at a time and see what it does
     plank doc [name]        every built-in in one line each, or one of them in full
     plank fmt [--check] [files]   lay out .pk files the house way; --check only reports
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, fields
 
 from llvmlite import binding, ir
 
-VERSION = "80.0.0"
+VERSION = "3.0.0"
 TRIPLE = binding.get_default_triple()
 if sys.platform == "darwin":  # the default triple names a darwin the linker has not heard of
     TRIPLE = f"{platform.machine()}-apple-macosx{platform.mac_ver()[0]}"

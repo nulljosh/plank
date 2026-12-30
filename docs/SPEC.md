@@ -2,6 +2,12 @@
 
 Everything the compiler accepts, in one page.
 
+## Stability
+
+From 3.0.0 the language has stopped changing. A program that compiles with 3.0 compiles with every later 3.x and does the same thing. Code written for the first self-hosted Plank still does: CI runs every example and test from then with each new compiler (`tools/compat.py`). The exception is something that should never have been accepted, a bad program that compiled or a proof that passed and should not have. Those are bugs and get fixed.
+
+A fix is 3.0.1 and an addition is 3.1.0.
+
 ## Program
 
 A program is a list of functions, structs and enums, and any number of `import "other.pk"` lines, which pull in everything another file defines. Paths are relative to the importing file, and a file is only read once however many times it is imported. Errors and runtime messages name the file they come from. One run lists every mistake, in the order of the file and up to 20, and what only follows from another mistake is left out. A mistake in the syntax hides the rest of its function, struct or enum.
@@ -555,6 +561,8 @@ A broken clause is an ordinary error, so `try` catches it. It names the clause's
 - `skip`: outside what it can read, with the reason.
 
 It reads ints of every size and bools: `let` and `var`, `if`, `while`, `for` over a range, `match` on numbers and bools, arithmetic, the bit functions, `abs`, `min`, `max`, `assert`, `print`, and calls to other such functions, in this file or an imported one. What `peek` reads and what an `extern fn` gives back can be anything of its type, so a proof holds whatever the hardware does. That C changes nothing it was not given is taken on trust. It does not read methods, generics or floats. Lists and text are below. An int is 64 bits and wraps, as it does when the program runs, so `(a + b) / 2` is not proved to be between `a` and `b`. A function with a contract is known by that contract alone; one without is walked into. It exits 0 only when every contract in the file is proved.
+
+`plank prove --cert proofs/ file.pk` also writes down the evidence: one `.smt2` file for each function it proved, holding every question it asked that came back `unsat`. Anyone with a solver can ask them again without Plank: `z3 proofs/file.divide.smt2` should print `unsat` and nothing else. That checks Z3's answers, not that Plank asked the right questions; [TRUST.md](TRUST.md) says what is taken on trust.
 
 ### Lists
 
