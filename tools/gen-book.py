@@ -27,8 +27,8 @@ CHAPTERS = sorted(glob.glob("book/*.md"))
 OUT = "site/book/index.html"
 PDF = "site/book/plank-book.pdf"
 APPENDICES = [("docs/SPEC.md", "A", "The language reference")]
-# chapter openers: details of the hero print (site/art/sawyers.webp), as zoom, x and y in percent
-ART = [(230, 47, 22), (300, 22, 66), (250, 100, 62), (330, 60, 34), (280, 14, 96), (300, 78, 22), (320, 36, 88), (260, 92, 92), (340, 4, 72), (300, 60, 92)]
+# chapter openers: details of the hero planks (site/art/planks.svg), as zoom, x and y in percent
+ART = [(112, 50, 34), (150, 0, 40), (150, 100, 16), (112, 50, 62), (150, 0, 68), (150, 100, 46), (112, 50, 84), (150, 100, 76), (150, 0, 92), (150, 40, 52)]
 
 KW = r"\b(fn|tool|let|var|if|else|while|for|in|return|break|continue|true|false|and|or|not|struct|enum|match|nil|import|as|try|catch|throw|extern|self|own(?= struct| [A-Z])|unsafe(?= \{)|requires(?= \{)|ensures(?= \{)|uses(?= \{)|invariant(?= \{)|decreases(?= \{))\b"
 TY = r"\b(int|float|bool|str|Result|Json|Set)\b|\b[A-Z]\w*\b"
@@ -231,7 +231,7 @@ def render(text, chapter_id, label=None, plain="shell", figs=None):
 
 
 def section(cid, number, title, body, n):
-    """A chapter opener in the No Starch way: a big number, the title, a halftone plate; then the text."""
+    """A chapter opener in the No Starch way: a big number, the title, a plate; then the text."""
     big = number.split()[-1] if number else ""
     z, x, y = ART[n % len(ART)]
     head = f'<header class="opener"><div class="plate" style="--z: {z}%; --x: {x}%; --y: {y}%" aria-hidden="true"></div>'

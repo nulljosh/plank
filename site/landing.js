@@ -18,13 +18,13 @@
     return '<span class="ln' + (marks.indexOf(String(i + 1)) < 0 ? '' : ' bad') + '" data-n="' + (i + 1) + '">' + (paint(l) || ' ') + '</span>';
   }).join('');
 
-  // one tile per app: name, what it is, the start of its real output, each on its own ink from the print
-  var INK = { agent: '#0c1f47', calc: '#85480f', todo: '#1c4a3a', wordfreq: '#1d5b8f', maze: '#16181d', ledger: '#0c1f47', life: '#85480f' };
+  // one tile per app: name, what it is, the start of its real output, each on its own ink from the icon
+  var INK = { agent: '#06254a', calc: '#a82e1b', todo: '#14602a', wordfreq: '#1d5b8f', maze: '#16181d', ledger: '#06254a', life: '#14602a' };
   var WIDE = { agent: 'wide first', ledger: 'wide' }, MAP = { maze: 1, life: 1 };
   var order = Object.keys(INK);
   D.apps.slice().sort(function (a, b) { return (order.indexOf(a.name) + 1 || 99) - (order.indexOf(b.name) + 1 || 99); }).forEach(function (a) {
     var t = $('wall').appendChild(document.createElement('a'));
-    t.className = 'out ' + (WIDE[a.name] || '') + (MAP[a.name] ? ' map' : ''); t.style.setProperty('--ink', INK[a.name] || '#0c1f47');
+    t.className = 'out ' + (WIDE[a.name] || '') + (MAP[a.name] ? ' map' : ''); t.style.setProperty('--ink', INK[a.name] || '#06254a');
     t.href = 'https://github.com/nulljosh/plank/blob/main/apps/' + a.name + '.pk';
     t.appendChild(document.createElement('pre')).textContent = a.out.split('\n').slice(0, 9).join('\n');
     var s = t.appendChild(document.createElement('span'));
