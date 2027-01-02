@@ -1,38 +1,29 @@
-/* Hero, after Joshua Tree's painted card: Hokusai's sawyers at the bottom, their navy sky carried up behind the
-   title, and frosted tiles floating in it. Joshua Tree's tiles are blank; Plank's carry its own syntax. */
-.hero { padding: 12px 12px 0; text-align: center; }
-.card { position: relative; isolation: isolate; overflow: hidden; border-radius: 28px; background: var(--night); color: #fff; }
-.copy { position: relative; z-index: 2; padding: clamp(104px, 15vh, 144px) 20px 0; }
-.hero h1 { font-size: clamp(42px, 7vw, 92px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; max-width: 12em; margin: 0 auto; text-shadow: 0 2px 24px rgba(6, 14, 38, .4); }
+/* Hero: what Plank is on the left, what it does on the right. The planks are the icon's, and land one by one, last stage first. */
+.hero { padding: 12px 12px 0; }
+.card { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 48px; min-height: min(100vh - 24px, 860px); padding: 88px clamp(32px, 6vw, 104px) 48px; border-radius: 28px; background: linear-gradient(#0b2a4a, #001f3f); color: #fff; }
+.copy { min-width: 0; }
+.hero h1 { font-size: clamp(40px, 5.4vw, 84px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; }
 .hero h1 em { font-style: normal; color: var(--plank); }
-.lead { text-wrap: balance; max-width: 42ch; margin: 18px auto 0; color: rgba(255, 255, 255, .88); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; letter-spacing: 0; }
-.cta { margin: 30px 0 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.lead { text-wrap: balance; max-width: 42ch; margin: 24px 0 0; color: rgba(255, 255, 255, .88); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; letter-spacing: 0; }
+.cta { margin: 32px 0 0; display: flex; gap: 12px; flex-wrap: wrap; }
 .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 24px; border-radius: 999px; font-weight: 600; text-decoration: none; }
 .btn.solid { background: #fff; color: #16181d; }
-.btn.ghost { color: #fff; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .42); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.btn.ghost { color: #fff; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .42); }
 .btn:hover { opacity: .9; }
 .btn:focus-visible { outline-color: var(--plank); }
-.ran { display: inline-flex; align-items: center; gap: 10px; height: 36px; max-width: min(100%, 620px); margin: 26px auto 0; padding: 0 14px 0 6px; border-radius: 999px; background: rgba(6, 14, 38, .62); border: 1px solid rgba(255, 255, 255, .2);
-       -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font: 500 14px/34px var(--mono); letter-spacing: 0; white-space: nowrap; text-align: left; }
-.ran b { flex: none; height: 24px; line-height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(255, 180, 138, .2); color: var(--plank); font-size: 13px; font-weight: 600; }
+.ran { display: inline-flex; align-items: center; gap: 10px; height: 36px; max-width: min(100%, 620px); margin: 24px 0 0; padding: 0 14px 0 6px; border-radius: 999px; background: rgba(0, 10, 24, .5); border: 1px solid rgba(255, 255, 255, .2);
+       font: 500 14px/34px var(--mono); letter-spacing: 0; white-space: nowrap; text-align: left; }
+.ran b { flex: none; height: 24px; line-height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(255, 214, 51, .16); color: var(--plank); font-size: 13px; font-weight: 600; }
 .ran span { overflow: hidden; text-overflow: ellipsis; }
 .ran span::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -.15em; background: var(--plank); animation: blink 1s steps(1) infinite; }
 
-/* the print already carries its sky (tools/hero-art.py), and its first row is exactly --night, so there is no seam */
-.print { position: relative; z-index: 0; margin-top: clamp(-120px, -7.5vw, -56px); }
-.print img { display: block; width: 100%; height: auto; -webkit-mask-image: linear-gradient(transparent, #000 5%); mask-image: linear-gradient(transparent, #000 5%); }
-
-.glass { position: absolute; inset: 0; z-index: 1; pointer-events: none; --s: clamp(40px, 5vw, 68px); }
-.glass i { position: absolute; display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .18); font: 600 calc(var(--s) * .27)/1 var(--mono); color: rgba(255, 255, 255, .92);
-           background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .36); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 24px -14px rgba(6, 14, 38, .6);
-           -webkit-backdrop-filter: blur(8px) saturate(1.3); backdrop-filter: blur(8px) saturate(1.3);
-           top: calc(var(--y) * var(--s) * 1.06 + 96px); animation: drift calc(6s + var(--d) * 1s) ease-in-out calc(var(--d) * -1.3s) infinite alternate; }
-.glass .l { left: calc(2% + var(--x) * var(--s) * 1.06); } .glass .r { right: calc(2% + var(--x) * var(--s) * 1.06); }
-.glass .hot { color: var(--plank); border-color: rgba(255, 180, 138, .6); }
-@keyframes drift { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
-@media (max-width: 1100px) { .glass { display: none; } }
-@media (max-width: 640px) {
-  .copy { padding-top: 112px; }
-  .btn { min-width: 240px; }
-  .print { overflow: hidden; margin-top: -56px; } .print img { width: 170%; margin-left: -36%; max-width: none; }
+.planks { display: block; width: 100%; max-height: min(100vh - 160px, 720px); overflow: visible; }
+.planks use { animation: land .7s cubic-bezier(.2, .9, .3, 1) backwards; }
+.planks use:nth-child(2) { animation-delay: .14s; } .planks use:nth-child(3) { animation-delay: .28s; }
+@keyframes land { from { transform: translateY(-120px); opacity: 0; } }
+@media (max-width: 860px) {
+  .card { grid-template-columns: minmax(0, 1fr); gap: 40px; min-height: 0; padding: 104px 24px 40px; text-align: center; }
+  .lead { margin-inline: auto; } .cta { justify-content: center; }
+  .planks { max-height: 560px; }
 }
+@media (max-width: 640px) { .btn { min-width: 240px; } }

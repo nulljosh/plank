@@ -12,8 +12,8 @@
 @import url("tokens.css");
 /* written by make_brand_page.py; white paper in light mode, the shared tokens in dark */
 @media (prefers-color-scheme: light) { :root { --color-bg: #fff; --color-bg2: #f5f5f7; --color-hairline: #e5e5ea; } }
-:root { --a: #85480f; --a-light: #99560f; --a-deep: #6b390b; --a-solid: #85480f; --a-link: #85480f; --ink: var(--color-text, #1d1d1f); --paper: var(--color-bg, #fff); --surface: var(--color-bg2, #f5f5f7); --line: var(--color-hairline, #e5e5ea); --sub: var(--color-secondary, rgba(0,0,0,.64)); }
-@media (prefers-color-scheme: dark) { :root { --a-link: #d6924c; } }
+:root { --a: #c2361f; --a-light: #0b2a4a; --a-deep: #001f3f; --a-solid: #c2361f; --a-link: #c2361f; --ink: var(--color-text, #1d1d1f); --paper: var(--color-bg, #fff); --surface: var(--color-bg2, #f5f5f7); --line: var(--color-hairline, #e5e5ea); --sub: var(--color-secondary, rgba(0,0,0,.64)); }
+@media (prefers-color-scheme: dark) { :root { --a-link: #ff8a66; } }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 17px; line-height: 24px; color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
 a { color: var(--a-link); }
@@ -39,7 +39,7 @@ code { font: 13px/18px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .marks figcaption { font-size: 13px; color: var(--sub); }
 .mark-on { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 32px; }
 .mark-on div { height: 160px; border-radius: 20px; display: grid; place-items: center; border: 1px solid var(--line); }
-.mark-on i { display: block; width: 112px; height: 112px; background: currentColor; -webkit-mask: url(mark.svg) center / contain no-repeat; mask: url(mark.svg) center / contain no-repeat; }
+.mark-on i { display: block; width: 112px; height: 112px; background: currentColor; -webkit-mask: url(mark.svg?v=2) center / contain no-repeat; mask: url(mark.svg?v=2) center / contain no-repeat; }
 .mark-on .on-accent { background: linear-gradient(var(--a-light), var(--a-deep)); color: #fff; border: 0; }
 .mark-on .on-paper { color: var(--a-link); }
 .sw { height: 96px; border-radius: 12px; margin-bottom: 12px; border: 1px solid var(--line); }
@@ -72,14 +72,14 @@ footer { padding: 48px 0; text-align: center; font-size: 13px; color: var(--sub)
 <main class="wrap">
   <header>
     <p class="label">Plank, brand kit and design system</p>
-    <h1>One plank. Paper and ink.</h1>
+    <h1>Three planks, one language.</h1>
     <p>The mark, the colour, the type, the space and the parts the app is built from. Free to use when you write about Plank.</p>
   </header>
 
   <section aria-labelledby="mark-h">
     <p class="label">The mark</p>
-    <h2 id="mark-h">The plank</h2>
-    <p class="intro">A cream plank on an ink tile, rings on the cut end. Brown is the only colour Plank owns.</p>
+    <h2 id="mark-h">The planks</h2>
+    <p class="intro">Three planks on a navy tile: red, yellow and green. No text, no outline.</p>
     <div class="marks">
       <figure><img src="icon-1024.png" width="160" height="160" alt="The Plank icon at 160 pixels"><figcaption>160</figcaption></figure>
       <figure><img src="icon-1024.png" width="64" height="64" alt="The Plank icon at 64 pixels"><figcaption>64</figcaption></figure>
@@ -94,13 +94,13 @@ footer { padding: 48px 0; text-align: center; font-size: 13px; color: var(--sub)
 
   <section aria-labelledby="colour-h">
     <p class="label">Colour</p>
-    <h2 id="colour-h">One colour, and paper</h2>
-    <p class="intro">The accent is the only colour Plank owns. It marks actions, links and the icon. The rest is paper and ink, from the shared system.</p>
+    <h2 id="colour-h">Three planks on navy</h2>
+    <p class="intro">The red plank, a shade deeper, marks actions and links. The rest is white, grey and navy.</p>
     <div class="grid">
-      <div class="card"><div class="sw" style="background:#85480f"></div><b>Accent</b><small><code>#85480f</code>. Actions, links, focus.</small></div>
-      <div class="card"><div class="sw" style="background:#99560f"></div><b>Accent light</b><small><code>#99560f</code>. The top of the icon.</small></div>
-      <div class="card"><div class="sw" style="background:#6b390b"></div><b>Accent deep</b><small><code>#6b390b</code>. The foot of the icon.</small></div>
-      <div class="card"><div class="sw" style="background:linear-gradient(#99560f,#6b390b)"></div><b>Icon gradient</b><small><code>#99560f</code> to <code>#6b390b</code>, top to bottom.</small></div>
+      <div class="card"><div class="sw" style="background:#c2361f"></div><b>Accent</b><small><code>#c2361f</code>. Actions, links, focus.</small></div>
+      <div class="card"><div class="sw" style="background:#ffdc00"></div><b>Yellow plank</b><small><code>#ffdc00</code>. In the icon and the art.</small></div>
+      <div class="card"><div class="sw" style="background:#2ecc40"></div><b>Green plank</b><small><code>#2ecc40</code>. In the icon and the art.</small></div>
+      <div class="card"><div class="sw" style="background:linear-gradient(#0b2a4a,#001f3f)"></div><b>Navy</b><small><code>#0b2a4a</code> to <code>#001f3f</code>, top to bottom. The icon and the hero.</small></div>
       <div class="card"><div class="sw" style="background:#fff"></div><b>Paper</b><small><code>#ffffff</code> light, <code>#1c1a17</code> dark.</small></div>
       <div class="card"><div class="sw" style="background:#f5f5f7"></div><b>Surface</b><small><code>#f5f5f7</code> light, <code>#26231f</code> dark.</small></div>
       <div class="card"><div class="sw" style="background:#e5e5ea"></div><b>Hairline</b><small><code>#e5e5ea</code> light, <code>#3a352e</code> dark.</small></div>
@@ -113,7 +113,7 @@ footer { padding: 48px 0; text-align: center; font-size: 13px; color: var(--sub)
     <h2 id="type-h">The system font</h2>
     <p class="intro">San Francisco on Apple, Helvetica or Arial elsewhere. No custom faces. Headlines bold and tight, everything else regular.</p>
     <div class="type">
-      <p><span class="t34">One plank. Paper and ink.</span><span>34 / 41 bold</span></p>
+      <p><span class="t34">Three planks, one language.</span><span>34 / 41 bold</span></p>
       <p><span class="t22">A section heading</span><span>22 / 28 semibold</span></p>
       <p><span>Body copy sits at seventeen points with room to breathe.</span><span>17 / 24 body</span></p>
       <p><span class="t15">Secondary lines and list values</span><span>15 / 20</span></p>
