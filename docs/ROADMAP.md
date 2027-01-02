@@ -16,7 +16,6 @@ Every line ends with the Claude model that should do it. Filter with `grep -F '[
 - [ ] Book: an index at the back of the web page and the PDF, and check the wood plates at phone width `[sonnet]`
 - [ ] Book: put the benchmark graphs in, and a short recording where one helps `[sonnet]`
 - [ ] Samantha as the writer: point `PLANK_WRITER` at her and see whether her Plank passes (#55) `[sonnet]`
-- [ ] Colour: more of a clrs.cc brown, not red or burgundy `[haiku]`
 
 ## Needs Joshua
 
